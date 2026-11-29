@@ -108,6 +108,16 @@ async function main() {
   assert.equal(exports.hidden.sections[0].columns.length, 1);
   if (exports.adf) { assert.match(JSON.stringify(exports.adf), /"type":"status"/); assert.equal(await page.evaluate(() => JSON.stringify(generateAdfDocument()) === JSON.stringify(generateAdfDocument())), true); }
   await page.getByRole('button', { name: 'Отбор пунктов по меткам', exact: true }).click();
+  const tagBackground = locator => locator.evaluate(element => getComputedStyle(element).backgroundColor);
+  const mixedTags = page.locator('[data-row-id="mixed"] .qa-tag');
+  const frontendChoice = page.getByRole('button', { name: 'Показать: Frontend', exact: true });
+  for (const theme of ['light', 'dark', 'graphite']) {
+    await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
+    const frontend = await tagBackground(mixedTags.filter({ hasText: 'Frontend' }));
+    assert.notEqual(frontend, await tagBackground(mixedTags.filter({ hasText: 'Backend' })));
+    assert.equal(frontend, await tagBackground(frontendChoice));
+    assert.equal(frontend, await tagBackground(page.locator('[data-row-id="form"] .qa-tag')));
+  }
   await page.getByRole('button', { name: 'Показать: Frontend', exact: true }).click();
   await page.getByRole('button', { name: 'Скрыть метки', exact: true }).click();
   await page.getByRole('button', { name: 'Скрыть: Backend', exact: true }).click();

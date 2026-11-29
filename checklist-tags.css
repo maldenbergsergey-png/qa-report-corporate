@@ -1,17 +1,24 @@
 /* One tag language in the editor, previews and shared reports. */
 .qa-tags { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; min-width: 0; }
-.qa-tag { --tag-ink: #285fba; --tag-tint: #eaf1fd; display: inline-flex; align-items: center; max-width: 100%; padding: 3px 9px; border: 1px solid color-mix(in srgb, var(--tag-ink) 12%, transparent); border-radius: 7px; background: var(--tag-tint); color: var(--tag-ink); font-family: inherit; font-size: 12px; font-weight: 550; line-height: 1.45; overflow-wrap: anywhere; text-align: left; white-space: normal; }
-.qa-tag[data-tone="1"] { --tag-ink: #7846ac; --tag-tint: #f2ecfa; }
-.qa-tag[data-tone="2"] { --tag-ink: #15735f; --tag-tint: #e8f5ef; }
-.qa-tag[data-tone="3"] { --tag-ink: #a65b13; --tag-tint: #fdf1df; }
-.qa-tag[data-tone="4"] { --tag-ink: #ae466a; --tag-tint: #fbeaf0; }
-.qa-tag[data-tone="5"] { --tag-ink: #246b82; --tag-tint: #e8f3f7; }
-:root[data-theme="dark"] .qa-tag, :root[data-theme="graphite"] .qa-tag { --tag-ink: #adcaff; --tag-tint: #293b55; }
-:root[data-theme="dark"] .qa-tag[data-tone="1"], :root[data-theme="graphite"] .qa-tag[data-tone="1"] { --tag-ink: #d1b9f2; --tag-tint: #3b304b; }
-:root[data-theme="dark"] .qa-tag[data-tone="2"], :root[data-theme="graphite"] .qa-tag[data-tone="2"] { --tag-ink: #99d9c1; --tag-tint: #244239; }
-:root[data-theme="dark"] .qa-tag[data-tone="3"], :root[data-theme="graphite"] .qa-tag[data-tone="3"] { --tag-ink: #eac28c; --tag-tint: #493c29; }
-:root[data-theme="dark"] .qa-tag[data-tone="4"], :root[data-theme="graphite"] .qa-tag[data-tone="4"] { --tag-ink: #edb1c7; --tag-tint: #49323e; }
-:root[data-theme="dark"] .qa-tag[data-tone="5"], :root[data-theme="graphite"] .qa-tag[data-tone="5"] { --tag-ink: #9bd1e1; --tag-tint: #283f49; }
+.qa-tag { --tag-hue: 220; --tag-ink: hsl(var(--tag-hue) 58% 30%); --tag-tint: hsl(var(--tag-hue) 55% 95%); display: inline-flex; align-items: center; max-width: 100%; padding: 3px 9px; border: 1px solid color-mix(in srgb, var(--tag-ink) 12%, transparent); border-radius: 7px; background: var(--tag-tint); color: var(--tag-ink); font-family: inherit; font-size: 12px; font-weight: 550; line-height: 1.45; overflow-wrap: anywhere; text-align: left; white-space: normal; }
+.qa-tag[data-tone="1"] { --tag-hue: 280; }
+.qa-tag[data-tone="2"] { --tag-hue: 160; }
+.qa-tag[data-tone="3"] { --tag-hue: 40; }
+.qa-tag[data-tone="4"] { --tag-hue: 320; }
+.qa-tag[data-tone="5"] { --tag-hue: 200; }
+.qa-tag[data-tone="6"] { --tag-hue: 100; }
+.qa-tag[data-tone="7"] { --tag-hue: 0; }
+.qa-tag[data-tone="8"] { --tag-hue: 140; }
+.qa-tag[data-tone="9"] { --tag-hue: 240; }
+.qa-tag[data-tone="10"] { --tag-hue: 20; }
+.qa-tag[data-tone="11"] { --tag-hue: 300; }
+.qa-tag[data-tone="12"] { --tag-hue: 60; }
+.qa-tag[data-tone="13"] { --tag-hue: 180; }
+.qa-tag[data-tone="14"] { --tag-hue: 120; }
+.qa-tag[data-tone="15"] { --tag-hue: 340; }
+.qa-tag[data-tone="16"] { --tag-hue: 80; }
+.qa-tag[data-tone="17"] { --tag-hue: 260; }
+:root:is([data-theme="dark"], [data-theme="graphite"]) .qa-tag { --tag-ink: hsl(var(--tag-hue) 62% 79%); --tag-tint: hsl(var(--tag-hue) 25% 21%); }
 .qa-tags-cell { display: block; width: 100%; min-height: 54px; padding: 12px; border: 0; border-radius: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; font: inherit; }
 .qa-tags-cell:hover, .qa-tags-cell:focus-visible { background: color-mix(in srgb, var(--primary, #579dff) 6%, transparent); }
 .qa-tags-placeholder { color: var(--muted, #6b778c); font-size: 12px; }
@@ -61,7 +68,6 @@
 .report-filter-controls .qa-tags-toolbar > button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; width: auto; min-width: 86px; height: 34px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: var(--surface); font-size: 13px; font-weight: 600; white-space: nowrap; }
 .report-filter-controls .qa-tags-toolbar > button .ui-icon { width: 14px; height: 14px; flex: 0 0 14px; }
 #selectionTagsButton { display: inline-flex; align-items: center; gap: 6px; }
-.report-filter-controls .qa-tags-toolbar > button.filter-active { border-color: var(--purple); color: var(--ink); }
 .editor-toolbar .qa-tags-modes button { width: auto; min-width: 0; height: auto; min-height: 28px; padding: 4px 7px; font-size: 11px; }
 .editor-toolbar .qa-tags-reset { width: auto; height: auto; min-width: 0; padding: 0; color: var(--primary, #579dff); font-size: 12px; }
 

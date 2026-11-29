@@ -10,7 +10,11 @@ function updateTagToolbar() {
   const api = window.QaReportTags, scope = api.editorScope;
   const count = scope.include.length + scope.exclude.length;
   button.querySelector("[data-tag-filter-label]").textContent = count ? `Метки · ${count}` : "Метки";
-  button.classList.toggle("filter-active", api.active(scope));
+  const active = api.active(scope);
+  button.classList.toggle("filter-active", active);
+  button.title = active ? "Отбор по меткам включён" : "Отбор пунктов по меткам";
+  if (active) button.setAttribute("aria-description", button.title);
+  else button.removeAttribute("aria-description");
   button.setAttribute("aria-expanded", String(Boolean(document.getElementById("tagFilterPanel").firstElementChild?.open)));
   document.getElementById("selectionTagsButton").disabled = !selectedRowIds.size;
 }
@@ -470,10 +474,11 @@ let pinnedColumns = draft.pinnedColumns;
 let selectionMode = false;
 let reportStatusFilter = null;
 let selectedRowIds = new Set();
+let appliedSelectionStatuses = new Set();
 let selectionDraftId = null;
 let selectionTransferAction = "copy";
 const selectionUi = Object.fromEntries([
-  "Toggle", "Toolbar", "All", "Count", "StatusButton", "StatusMenu", "StatusOptions", "StatusCount", "StatusApply",
+  "Toggle", "Toolbar", "All", "Count", "StatusButton", "StatusBadge", "StatusMenu", "StatusOptions", "StatusCount", "StatusApply",
   "FilterButton", "FilterMenu", "FilterOptions", "FilterAll", "FilterApply", "FilterReset",
   "MoveButton", "MoveMenu", "TransferHint", "Search", "Destinations", "NewSection", "CreateForm", "CreateSubmit", "NewTitle", "CopyButton", "Delete", "Exit",
 ].map((name) => [name, document.getElementById(`selection${name}`)]));
@@ -1891,6 +1896,16 @@ function updateSelectionUi() {
   const currentIds = new Set(rows.map((row) => row.id));
   selectedRowIds = new Set([...selectedRowIds].filter((id) => currentIds.has(id)));
   const count = selectedRowIds.size;
+  if (appliedSelectionStatuses.size && (!count || !rows.every(row => selectedRowIds.has(row.id) === appliedSelectionStatuses.has(row.status)))) {
+    appliedSelectionStatuses.clear();
+  }
+  const statusCount = appliedSelectionStatuses.size;
+  selectionUi.StatusBadge.hidden = !statusCount;
+  selectionUi.StatusBadge.textContent = statusCount ? statusCount : "";
+  selectionUi.StatusButton.classList.toggle("filter-active", Boolean(statusCount));
+  selectionUi.StatusButton.title = statusCount ? `Выбраны пункты со статусами: ${[...appliedSelectionStatuses].join(", ")}` : "Выбрать показанные пункты по статусу";
+  if (statusCount) selectionUi.StatusButton.setAttribute("aria-description", selectionUi.StatusButton.title);
+  else selectionUi.StatusButton.removeAttribute("aria-description");
   selectionUi.Count.textContent = `Выбрано: ${count}`;
   selectionUi.All.checked = count > 0 && count === rows.length;
   selectionUi.All.indeterminate = count > 0 && count < rows.length;
@@ -1935,6 +1950,10 @@ function openSelectionMenu(name) {
     updateReportStatusFilterOptions();
     selectionUi.FilterAll.focus();
   } else {
+    selectionUi.StatusOptions.querySelectorAll("input").forEach(input => {
+      input.checked = appliedSelectionStatuses.has(input.value);
+    });
+    updateSelectionStatusCount();
     selectionUi.StatusOptions.querySelector("input")?.focus();
   }
   updateSelectionMenuLayout();
@@ -3819,7 +3838,7 @@ function generateVisualPreview(sourceDraft = draft, compareDraft = null, options
             rowOnlyHere ||
             columnOnlyHere ||
             (oppositeDraft && cellText(row.cells?.[column.id] || "") !== cellText(oppositeRow?.cells?.[column.id] || ""));
-          return `<td class="${changed ? "version-diff-cell" : ""}">${column.type === "tags" ? window.QaReportTags.html(window.QaReportTags.read(row.cells[column.id]), true) : previewEditorHtml(row.cells[column.id] || "")}</td>`;
+          return `<td class="${changed ? "version-diff-cell" : ""}">${column.type === "tags" ? window.QaReportTags.html(window.QaReportTags.read(row.cells[column.id])) : previewEditorHtml(row.cells[column.id] || "")}</td>`;
         })
         .join("")}<td class="${sectionOnlyHere || rowOnlyHere || (oppositeDraft && row.status !== oppositeRow?.status) ? "version-diff-cell" : ""}"><strong style="color:${STATUS_META[row.status]?.jiraColor || STATUS_META["НЕ ПРОВЕРЕНО"].jiraColor}">${row.status}</strong></td>`;
       tbody.append(tr);
@@ -9684,29 +9703,25 @@ selectionUi.All.addEventListener("change", () => {
   selectedRowIds = selectionUi.All.checked ? new Set(draft.sections.flatMap(checklistRows).map((row) => row.id)) : new Set();
   updateSelectionUi();
 });
-for (const status of Object.keys(STATUS_META)) {
-  const label = document.createElement("label");
-  const checkbox = createSelectionCheckbox(status);
-  checkbox.value = status;
-  checkbox.checked = false;
-  checkbox.addEventListener("change", updateSelectionStatusCount);
-  label.append(checkbox, document.createTextNode(status));
-  selectionUi.StatusOptions.append(label);
-}
-function updateSelectionStatusCount() {
-  selectionUi.StatusCount.textContent = `Статусов: ${selectionUi.StatusOptions.querySelectorAll("input:checked").length}`;
-}
-updateSelectionStatusCount();
-for (const [status, meta] of Object.entries(STATUS_META)) {
+function createStatusOption(status, color) {
   const label = document.createElement("label");
   const checkbox = createSelectionCheckbox(status);
   checkbox.value = status;
   const dot = document.createElement("span");
   dot.className = "summary-color";
-  dot.style.background = meta.color;
+  dot.style.background = color;
   label.append(checkbox, dot, document.createTextNode(status));
-  selectionUi.FilterOptions.append(label);
+  return label;
 }
+for (const [status, meta] of Object.entries(STATUS_META)) {
+  selectionUi.StatusOptions.append(createStatusOption(status, meta.color));
+  selectionUi.FilterOptions.append(createStatusOption(status, meta.color));
+}
+selectionUi.StatusOptions.addEventListener("change", updateSelectionStatusCount);
+function updateSelectionStatusCount() {
+  selectionUi.StatusCount.textContent = `Статусов: ${selectionUi.StatusOptions.querySelectorAll("input:checked").length}`;
+}
+updateSelectionStatusCount();
 selectionUi.FilterButton.addEventListener("click", () => openSelectionMenu("Filter"));
 selectionUi.FilterOptions.addEventListener("change", updateReportStatusFilterOptions);
 selectionUi.FilterAll.addEventListener("change", () => {
@@ -9741,8 +9756,8 @@ selectionUi.StatusButton.addEventListener("click", () => openSelectionMenu("Stat
 selectionUi.MoveButton.addEventListener("click", () => openSelectionMenu("Move"));
 selectionUi.StatusApply.addEventListener("click", () => {
   flushDraftFromDom();
-  const statuses = new Set([...selectionUi.StatusOptions.querySelectorAll("input:checked")].map((input) => input.value));
-  selectedRowIds = window.QaReportSelection.selectByStatus(draft.sections, statuses);
+  appliedSelectionStatuses = new Set([...selectionUi.StatusOptions.querySelectorAll("input:checked")].map((input) => input.value));
+  selectedRowIds = window.QaReportSelection.selectByStatus(draft.sections, appliedSelectionStatuses);
   updateSelectionUi();
   closeSelectionMenus();
   selectionUi.StatusButton.focus();

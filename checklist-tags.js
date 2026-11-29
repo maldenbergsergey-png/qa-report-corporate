@@ -17,6 +17,12 @@
     return (Array.isArray(values) ? values : []).map(name).filter(value => value && !seen.has(key(value)) && seen.add(key(value))).slice(0, 100);
   }
   function tone(value) {
+    let hash = 2166136261;
+    for (const char of key(value)) hash = Math.imul(hash ^ char.codePointAt(0), 16777619);
+    // Keep the palette in sync with the tones in checklist-tags.css.
+    return ((hash ^ (hash >>> 16)) >>> 0) % 18;
+  }
+  function jiraTone(value) {
     let hash = 0;
     for (const char of key(value)) hash = ((hash * 31) + char.codePointAt(0)) >>> 0;
     return hash % 6;
@@ -30,8 +36,8 @@
   function wiki(value) {
     return name(value).replace(/\\/g, "&#92;").replace(/([!{}\[\]|*_+\-^~])/g, "\\$1");
   }
-  function html(values, portable = false) {
-    return unique(values).map(value => `<span class="qa-tag" data-qa-tag="${escape(value)}" data-tone="${tone(value)}"${portable ? ` style="display:inline-block;padding:2px 8px;border-radius:6px;background:#edf2fa;color:#253858;font-size:12px"` : ""}>${escape(value)}</span>`).join("<br>");
+  function html(values) {
+    return unique(values).map(value => `<span class="qa-tag" data-qa-tag="${escape(value)}" data-tone="${tone(value)}">${escape(value)}</span>`).join("<br>");
   }
   const isColumn = column => column?.type === "tags";
   const isTitle = title => /^(метки|теги|tags|labels)$/i.test(String(title || "").trim());
@@ -291,5 +297,5 @@
     const priority = node("p", "qa-tags-hint qa-tags-priority", "Исключение имеет приоритет, если у пункта несколько меток."); root.append(priority); priority.hidden = editor;
     paint(); return root;
   }
-  return { name, key, unique, tone, read, wiki, html, isColumn, isTitle, rowNames, allNames, scope, active, matches, filter, normalizeSections, view, cell, picker, createFilter, createPublicationFilter, editorScope: scope() };
+  return { name, key, unique, tone, jiraTone, read, wiki, html, isColumn, isTitle, rowNames, allNames, scope, active, matches, filter, normalizeSections, view, cell, picker, createFilter, createPublicationFilter, editorScope: scope() };
 });

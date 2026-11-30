@@ -9810,7 +9810,6 @@ const INTRO_HEIGHT_KEY = "qa-report-intro-height";
 function closeIntroQuickPanel(restoreFocus = false) {
   if (introQuickPanel.hidden) return;
   introHome.append(introPanel);
-  introHome.style.height = "";
   introQuickPanel.hidden = true;
   introQuickToggle.setAttribute("aria-expanded", "false");
   introQuickToggle.setAttribute("aria-label", "Открыть вводный текст");
@@ -9823,7 +9822,7 @@ function updateIntroQuickVisibility() {
   const inFocusMode = document.querySelector(".app-shell").classList.contains("focus-mode");
   const toolbarBottom = document.querySelector(".editor-toolbar").getBoundingClientRect().bottom;
   editorDock.style.setProperty("--intro-quick-available", `${Math.max(120, innerHeight - toolbarBottom - 100)}px`);
-  // Opening the panel also shifts the inline placeholder down by the panel's height and margin.
+  // Opening the panel also shifts the inline position down by the panel's height and margin.
   const coverBottom = introQuickPanel.hidden ? toolbarBottom : introQuickPanel.getBoundingClientRect().bottom;
   const covered = introHome.getClientRects().length && introHome.getBoundingClientRect().top < coverBottom;
   const showToggle = inFocusMode || covered;
@@ -9833,7 +9832,6 @@ function updateIntroQuickVisibility() {
 
 introQuickToggle.addEventListener("click", () => {
   if (!introQuickPanel.hidden) { closeIntroQuickPanel(true); return; }
-  introHome.style.height = `${introHome.getBoundingClientRect().height}px`;
   introQuickPanel.hidden = false;
   introQuickPanel.append(introPanel);
   introQuickToggle.setAttribute("aria-expanded", "true");
@@ -9852,13 +9850,7 @@ document.querySelector(".editor-toolbar").addEventListener("keydown", (event) =>
   event.stopPropagation();
   closeIntroQuickPanel(true);
 });
-new ResizeObserver(() => {
-  if (!introQuickPanel.hidden) {
-    const height = `${introPanel.getBoundingClientRect().height}px`;
-    if (introHome.style.height !== height) introHome.style.height = height;
-  }
-  scheduleStickySectionUpdate();
-}).observe(introPanel);
+new ResizeObserver(scheduleStickySectionUpdate).observe(introPanel);
 
 const introResize = document.getElementById("introResize");
 try {

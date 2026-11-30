@@ -483,6 +483,11 @@ let codeEditorInitialValue = "";
 let codeEditorTextViews = null;
 let stickyUpdateFrame = 0;
 const editorDock = document.querySelector(".editor-toolbar-dock");
+const editorTopbar = document.querySelector(".topbar");
+const reportHeaderToggle = document.getElementById("reportHeaderToggle");
+const reportHeaderAreas = [document.getElementById("reportHeadingArea")];
+let reportHeaderDraftId = draft.publicId;
+let reportHeaderCollapsedBeforeFocus = false;
 let pinnedColumns = draft.pinnedColumns;
 let selectionMode = false;
 let reportStatusFilter = null;
@@ -1724,6 +1729,7 @@ function validateReportMetadata() {
     if (message && !firstInvalid) firstInvalid = control;
   }
   if (!firstInvalid) return true;
+  setReportHeaderCollapsed(false);
   environmentPicker.close();
   firstInvalid.scrollIntoView({ block: "center", behavior: "smooth" });
   firstInvalid.focus({ preventScroll: true });
@@ -1743,6 +1749,7 @@ async function validateReportPublication() {
   );
   if (edit) {
     setFocusMode(false);
+    setReportHeaderCollapsed(false);
     elements.issueUrl.scrollIntoView({ block: "center", behavior: "smooth" });
     elements.issueUrl.focus({ preventScroll: true });
   } else {
@@ -1798,6 +1805,11 @@ function flushDraftFromDom() {
 }
 
 function render() {
+  if (reportHeaderDraftId !== draft.publicId) {
+    reportHeaderDraftId = draft.publicId;
+    reportHeaderCollapsedBeforeFocus = false;
+    setReportHeaderCollapsed(editorTopbar.parentElement.classList.contains("focus-mode"));
+  }
   elements.issueUrl.value = draft.issueUrl || "";
   window.QaReportTaskUI?.render();
   setReportMetadataError(elements.issueUrl);
@@ -2501,6 +2513,16 @@ function updateSelectionMenuLayout() {
 
 function updateStickyOffsets() {
   updatePinnedColumnOffsets();
+  const topbar = editorTopbar.getBoundingClientRect();
+  const toggleHeight = reportHeaderToggle.offsetHeight;
+  const dockTop = Math.ceil(topbar.bottom) + (toggleHeight ? toggleHeight + 4 : 0);
+  editorDock.style.setProperty("--report-dock-top", `${dockTop}px`);
+  const dock = editorDock.getBoundingClientRect();
+  if (dock.width) {
+    const inFocusMode = editorTopbar.parentElement.classList.contains("focus-mode");
+    const anchor = inFocusMode ? dock.left + dock.width / 2 : dock.right;
+    reportHeaderToggle.style.right = `${topbar.right - editorTopbar.clientLeft - anchor}px`;
+  }
   updateIntroQuickVisibility();
   const stickyTop = getStickyOffset();
   // Gap covers follow their own panels, including while section headers change.
@@ -4892,6 +4914,7 @@ function runTrackerPublicationAction() {
   if (!target) {
     if (draft.issueUrl.trim()) setReportMetadataError(elements.issueUrl, "Проверьте ссылку на задачу");
     setFocusMode(false);
+    setReportHeaderCollapsed(false);
     elements.issueUrl.focus();
     return;
   }
@@ -5189,12 +5212,58 @@ function closeImport() {
 }
 
 function setFocusMode(enabled) {
-  document.querySelector(".app-shell").classList.toggle("focus-mode", enabled);
+  const shell = editorTopbar.parentElement;
+  if (enabled !== shell.classList.contains("focus-mode")) {
+    if (enabled) reportHeaderCollapsedBeforeFocus = reportHeaderToggle.getAttribute("aria-expanded") === "false";
+    setReportHeaderCollapsed(enabled || reportHeaderCollapsedBeforeFocus);
+  }
+  shell.classList.toggle("focus-mode", enabled);
   document.body.classList.toggle("focus-mode-active", enabled);
   elements.focusExitButton.hidden = !enabled;
   elements.focusModeButton.querySelector("span:last-child").textContent = enabled ? "Выйти" : "Фокус";
   requestAnimationFrame(scheduleStickySectionUpdate);
 }
+
+function setReportHeaderCollapsed(collapsed, animate = false) {
+  if (collapsed) {
+    closeHeaderDropdowns();
+    environmentPicker.close();
+    if (reportHeaderAreas.some(area => area.contains(document.activeElement))) {
+      reportHeaderToggle.focus({ preventScroll: true });
+    }
+  }
+  const frames = animate ? reportHeaderAreas.map(area => ({
+    height: `${area.getBoundingClientRect().height}px`,
+    opacity: getComputedStyle(area).opacity,
+    overflow: "clip",
+  })) : [];
+
+  const label = collapsed ? "Показать шапку отчёта" : "Свернуть шапку отчёта";
+  reportHeaderToggle.classList.toggle("is-animated", animate);
+  reportHeaderToggle.setAttribute("aria-expanded", String(!collapsed));
+  reportHeaderToggle.setAttribute("aria-label", label);
+  reportHeaderToggle.title = label;
+  for (const area of reportHeaderAreas) {
+    area.getAnimations().forEach(animation => animation.cancel());
+    area.inert = collapsed;
+  }
+
+  if (animate) {
+    reportHeaderAreas.forEach((area, index) => {
+      area.animate([frames[index], {
+        height: `${area.getBoundingClientRect().height}px`,
+        opacity: collapsed ? 0 : 1,
+        overflow: "clip",
+      }], { duration: 200, easing: "cubic-bezier(.23, 1, .32, 1)" });
+    });
+  }
+  scheduleStickySectionUpdate();
+}
+
+reportHeaderToggle.addEventListener("click", event => {
+  const animate = event.detail > 0 && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  setReportHeaderCollapsed(reportHeaderToggle.getAttribute("aria-expanded") === "true", animate);
+});
 
 function updateHistorySelectionUi() {
   const busy = historyLoading || historyDeleting;
@@ -9927,6 +9996,7 @@ selectionUi.Toolbar.addEventListener("keydown", (event) => {
 });
 new ResizeObserver(scheduleStickySectionUpdate).observe(selectionUi.Toolbar);
 new ResizeObserver(scheduleStickySectionUpdate).observe(editorDock);
+new ResizeObserver(scheduleStickySectionUpdate).observe(editorTopbar);
 
 elements.addSectionButton.addEventListener("click", () => {
   flushDraftFromDom();

@@ -10,7 +10,7 @@
     <script src="/pwa.js?v=6" defer></script>
     <script src="/usage.js?v=2" defer></script>
     <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=171" />
+    <link rel="stylesheet" href="/styles.css?v=172" />
     <link rel="stylesheet" href="/share-exclusions.css?v=1" />
     <link rel="stylesheet" href="/checklist-tags.css?v=14" />
     <link rel="stylesheet" href="/report-view.css?v=9" />
@@ -231,6 +231,10 @@
             <svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg>
           </button>
         </div>
+        <button class="report-header-toggle" id="reportHeaderToggle" type="button" aria-expanded="true"
+          aria-controls="reportHeadingArea" aria-label="Свернуть шапку отчёта" title="Свернуть шапку отчёта">
+          <svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
+        </button>
       </header>
 
 
@@ -242,6 +246,7 @@
     </section>
       <main class="workspace" id="reportWorkspace">
         <section class="report-card">
+          <div class="report-header-area" id="reportHeadingArea">
           <div class="report-heading">
             <div><div class="eyebrow">Отчёт о тестировании</div><h1>Чек-лист</h1></div>
             <div class="retest-entry" id="editorRetestEntry" aria-live="polite"></div>
@@ -313,6 +318,7 @@
               </div>
               <p id="overallStatusError" class="field-error" role="alert" hidden></p>
             </div>
+          </div>
           </div>
 
           <div class="editor-toolbar-dock">
@@ -1359,7 +1365,7 @@
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
     <script src="/checklist-numbering.js?v=4"></script>
-    <script src="/release-notes.js?v=159"></script>
+    <script src="/release-notes.js?v=160"></script>
     <script src="/jira-upload-client.js?v=1"></script>
     <script src="/jira-attachment-reuse.js?v=5"></script>
     <script src="/attachment-limits.js?v=1"></script>
@@ -1488,7 +1494,7 @@
     <script src="/personal-cloud-client.js?v=3"></script>
     <script src="/task-context-ui.js?v=3"></script>
     <script src="/retest.js?v=2"></script>
-    <script src="/app.js?v=195"></script>
+    <script src="/app.js?v=196"></script>
     <script src="/corporate-profile.js?v=1"></script>
     <script src="/shared-mcp-setup.js?v=8"></script>
     <script src="/local-import-client.js?v=14"></script>

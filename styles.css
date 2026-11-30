@@ -536,8 +536,9 @@ body.focus-mode-active .floating-help-button {
 }
 
 .report-card {
+  --report-card-padding: 32px;
   min-width: 0;
-  padding: 32px;
+  padding: 0 var(--report-card-padding) var(--report-card-padding);
 }
 
 .report-heading {
@@ -3264,14 +3265,13 @@ body.resizing-code * {
 }
 
 .app-shell.focus-mode .report-card {
+  --report-card-padding: 0px;
   padding: 0;
   border: 0;
   background: transparent;
   box-shadow: none;
 }
 
-.app-shell.focus-mode .report-heading,
-.app-shell.focus-mode .metadata-grid,
 .app-shell.focus-mode .intro-home,
 .app-shell.focus-mode .summary-card {
   display: none;
@@ -3391,7 +3391,7 @@ body.resizing-code * {
   }
 
   .report-card {
-    padding: 24px;
+    --report-card-padding: 24px;
   }
 }
 
@@ -3607,7 +3607,7 @@ body.resizing-code * {
   }
 
   .report-card {
-    padding: 14px;
+    --report-card-padding: 14px;
   }
 
   .metadata-grid {
@@ -6307,3 +6307,48 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
   border-radius: var(--radius-surface, 8px); background: var(--canvas);
 }
 :root:has(.intro-quick-panel:not([hidden])) { overflow-anchor: none; }
+
+.app-shell {
+  --report-header-toggle-height: 16px;
+  --report-header-clearance: calc(var(--report-header-toggle-height) + 4px);
+}
+.app-shell .workspace, .app-shell.focus-mode .workspace {
+  margin-top: var(--report-header-clearance);
+}
+.report-header-area { display: flow-root; min-width: 0; }
+.report-header-area > .report-heading { margin-top: var(--report-card-padding); }
+.report-header-area[inert] { height: 0; overflow: clip; opacity: 0; }
+.report-header-toggle {
+  position: absolute;
+  z-index: 1;
+  top: 100%;
+  right: 16px;
+  display: grid;
+  place-items: center;
+  width: 58px;
+  height: var(--report-header-toggle-height);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-top: 0;
+  border-radius: 0 0 6px 6px;
+  color: var(--muted);
+  background: var(--surface);
+}
+.report-header-toggle::after { content: ""; position: absolute; inset: -4px 0; }
+.report-header-toggle:hover { background: var(--line-soft); color: var(--ink); }
+.report-header-toggle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.report-header-toggle .ui-icon { width: 15px; height: 15px; }
+.report-header-toggle[aria-expanded="true"] .ui-icon { rotate: 180deg; }
+.report-header-toggle.is-animated .ui-icon { transition: rotate 200ms cubic-bezier(.23, 1, .32, 1); }
+.focus-mode .report-header-toggle { translate: 50% 0; }
+.app-shell:has(#reportWorkspace[hidden]) .report-header-toggle,
+:root[data-cloud-access="locked"] .report-header-toggle { display: none; }
+.editor-toolbar-dock { top: var(--report-dock-top, 72px); isolation: isolate; }
+.editor-toolbar-dock.is-stuck::after {
+  content: "";
+  position: absolute;
+  z-index: -1;
+  inset: calc(-1 * var(--report-header-clearance) - 2px) -12px 100%;
+  background: var(--canvas);
+  pointer-events: none;
+}

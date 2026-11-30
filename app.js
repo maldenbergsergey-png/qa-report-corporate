@@ -134,6 +134,33 @@ function showTagColumns() {
     renderSummary();
   }
 }
+function revealTagColumns() {
+  const revision = renderSectionsRevision;
+  requestAnimationFrame(() => {
+    // The section render restores the previous scroll positions in the same frame.
+    if (revision !== renderSectionsRevision) return;
+    const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+    for (const section of elements.sections.querySelectorAll(".check-section:not(.collapsed)")) {
+      const header = section.querySelector(".qa-tags-column-header");
+      if (!header) continue;
+
+      const scroll = section.querySelector(".table-scroll");
+      const left = scroll.getBoundingClientRect().left + scroll.clientLeft;
+      const headerWidth = selector => [...header.parentElement.querySelectorAll(selector)]
+        .reduce((width, cell) => width + cell.getBoundingClientRect().width, 0);
+      const visibleLeft = left + (pinnedColumns.number ? headerWidth(".number-header, .selection-cell") : 0);
+      const visibleRight = left + scroll.clientWidth -
+        headerWidth(pinnedColumns.status ? ".status-header, .actions-header" : ".actions-header");
+      const column = header.getBoundingClientRect();
+      const delta = column.left < visibleLeft || column.width > visibleRight - visibleLeft
+        ? column.left - visibleLeft : Math.max(0, column.right - visibleRight);
+
+      const selector = `[data-column-id="${CSS.escape(header.dataset.columnId)}"]`;
+      section.querySelectorAll(selector).forEach(cell => cell.classList.add("qa-tags-column-highlight"));
+      if (delta) scroll.scrollTo({ left: scroll.scrollLeft + delta, behavior });
+    }
+  });
+}
 function openTagFilter() {
   const host = document.getElementById("tagFilterPanel");
   if (host.firstElementChild?.open) { host.replaceChildren(); document.getElementById("tagFilterButton").setAttribute("aria-expanded", "false"); return; }
@@ -142,6 +169,7 @@ function openTagFilter() {
     flushDraftFromDom();
     if (field === "showTags" && value.showTags) {
       showTagColumns();
+      revealTagColumns();
       return;
     }
     api.editorScope = value;
@@ -2355,6 +2383,16 @@ async function deleteSelectedRows() {
 
 let renderSectionsRevision = 0;
 
+function clearTagColumnHighlight(event) {
+  if (!event.target.closest(".qa-tags-column-highlight")) return;
+  elements.sections.querySelectorAll(".qa-tags-column-highlight")
+    .forEach(cell => cell.classList.remove("qa-tags-column-highlight"));
+}
+
+elements.sections.addEventListener("pointermove", clearTagColumnHighlight);
+elements.sections.addEventListener("pointerdown", clearTagColumnHighlight);
+elements.sections.addEventListener("focusin", clearTagColumnHighlight);
+
 function captureChecklistViewport() {
   const page = document.scrollingElement || document.documentElement;
   return {
@@ -2507,6 +2545,7 @@ function renderTable(fragment, section, rowNumbers) {
     bodyColgroup.append(createColumnElement("dynamic-col", column.width));
     headerColgroup.append(createColumnElement("dynamic-col", column.width));
     const th = createColumnHeader(section, column, index);
+    th.classList.toggle("qa-tags-column-header", column.type === "tags");
     th.dataset.columnId = column.id;
     header.append(th);
     totalWidth += column.width;

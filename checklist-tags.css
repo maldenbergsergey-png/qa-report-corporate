@@ -25,6 +25,14 @@
 .qa-tags-cell:hover, .qa-tags-cell:focus-visible { background: color-mix(in srgb, var(--primary, #579dff) 6%, transparent); }
 .qa-tags-placeholder { color: var(--muted, #6b778c); font-size: 12px; }
 .qa-tags-column { vertical-align: top; }
+:root .check-table td.qa-tags-column-highlight {
+  background: color-mix(in srgb, var(--purple) 16%, var(--surface));
+  box-shadow: inset 2px 0 var(--purple), inset -2px 0 var(--purple);
+}
+:root .section-header-table th.qa-tags-column-highlight {
+  background: color-mix(in srgb, var(--purple) 27%, var(--surface));
+  box-shadow: inset 2px 0 var(--purple), inset -2px 0 var(--purple), inset 0 2px var(--purple);
+}
 .qa-tags-picker { position: fixed; inset: auto; box-sizing: border-box; width: min(320px, calc(100vw - 24px)); max-height: min(360px, calc(100dvh - 24px)); margin: 0; overflow: auto; padding: 12px; border: 1px solid var(--line, #75819544); border-radius: 10px; background: var(--surface, #fff); color: var(--ink, var(--text, #172b4d)); box-shadow: 0 16px 56px #091e4238; font: 14px/1.5 system-ui, sans-serif; }
 .qa-tags-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 16px; color: var(--muted, #6b778c); font-size: 12px; }
 .qa-tags-search { box-sizing: border-box; width: 100%; min-height: 36px; border: 1px solid var(--line, #75819566); border-radius: 8px; padding: 7px 9px; background: var(--canvas, #f7f8fa); color: inherit; font: inherit; }

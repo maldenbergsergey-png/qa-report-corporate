@@ -60,13 +60,59 @@ async function main() {
   await page.evaluate(() => closeFloatingMenu());
 
   // The report-level switch also updates tables hidden by a status filter.
+  // A wide table with pinned columns needs to reveal Tags inside the unobscured area.
+  const pinning = await page.evaluate(() => {
+    const previous = draft.pinnedColumns;
+    draft.pinnedColumns = { number: true, status: true };
+    draft.sections[0].columns[0].width = 1320;
+    renderSections();
+    return previous;
+  });
   await page.click('#selectionFilterButton');
   await page.uncheck('#selectionFilterAll');
   await page.check('#selectionFilterOptions input[value="НЕ ОК"]');
   await page.click('#selectionFilterApply');
   assert.equal(await page.locator('[data-section-id="hidden-tags"]').count(), 0);
   await page.click('#tagFilterButton');
+  const pageTop = await page.evaluate(() => window.scrollY);
   await tagColumns.check();
+  const waitForTagColumn = () => page.waitForFunction(() => {
+    const section = document.querySelector('[data-section-id="test-section"]');
+    const table = section.querySelector('.table-scroll');
+    const header = section.querySelector('.section-header-scroll');
+    const tags = header.querySelector('.qa-tags-column-header').getBoundingClientRect();
+    const number = header.querySelector('.number-header').getBoundingClientRect();
+    const rightColumn = document.body.classList.contains('pin-status-columns') ? '.status-header' : '.actions-header';
+    const right = header.querySelector(rightColumn).getBoundingClientRect();
+    return table.scrollLeft > 0 && Math.abs(table.scrollLeft - header.scrollLeft) <= 1 &&
+      tags.left >= number.right - 1 && tags.right <= right.left + 1;
+  });
+  await waitForTagColumn();
+  assert.equal(await page.evaluate(() => window.scrollY), pageTop);
+  const highlight = page.locator('#sections .qa-tags-column-highlight');
+  assert.equal(await highlight.count(), 4);
+  assert.ok(await page.locator('[data-row-id="api"]').evaluate(row =>
+    getComputedStyle(row.querySelector('.qa-tags-column')).backgroundColor !==
+    getComputedStyle(row.querySelector('[data-column-id="check"]')).backgroundColor));
+  await page.screenshot({ path: path.join(artifacts, 'revealed-tag-column.png') });
+  await highlight.filter({ has: page.locator('.qa-tags-cell') }).first().hover();
+  assert.equal(await highlight.count(), 0);
+  await tagColumns.uncheck();
+  await page.evaluate(async () => {
+    draft.pinnedColumns.status = false;
+    renderSections();
+    await new Promise(requestAnimationFrame);
+    const section = document.querySelector('[data-section-id="test-section"]');
+    section.querySelector('.table-scroll').scrollLeft = 0;
+    section.querySelector('.section-header-scroll').scrollLeft = 0;
+  });
+  await tagColumns.check();
+  await waitForTagColumn();
+  await page.evaluate(previous => {
+    draft.pinnedColumns = previous;
+    draft.sections[0].columns[0].width = 500;
+    renderSections();
+  }, pinning);
   assert.deepEqual(await page.evaluate(() => draft.sections.map(section => {
     const tags = section.columns.filter(QaReportTags.isColumn);
     return [tags.length, section.rows.every(row => row.cells[tags[0].id] === '')];

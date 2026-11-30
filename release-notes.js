@@ -1,5 +1,9 @@
 window.QaReportReleases = [
   {
+    version: "0.41.0", date: "2026-11-30",
+    changes: { new: [], improvements: [], fixes: [] }
+  },
+  {
     version: "0.40.0", date: "2026-11-29",
     changes: {
       new: [],

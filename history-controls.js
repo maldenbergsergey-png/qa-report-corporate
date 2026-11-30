@@ -11,6 +11,7 @@
     trigger.type = "button";
     trigger.id = `${select.id}Button`;
     trigger.setAttribute("aria-haspopup", "dialog");
+    trigger.setAttribute("aria-label", select.getAttribute("aria-label"));
     select.hidden = true;
     select.after(trigger);
     const content = node("div", "", "history-filter-content");
@@ -59,6 +60,7 @@
     }
     trigger.addEventListener("click", () => { search.value = ""; renderOptions(); search.focus(); });
     select.addEventListener("change", sync);
+    document.getElementById("historyResetFilters").addEventListener("click", sync);
     new MutationObserver(sync).observe(select, { childList: true, subtree: true, attributes: true });
     panel.addEventListener("keydown", event => {
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) || event.target === search && !event.key.startsWith("Arrow")) return;
@@ -147,5 +149,5 @@
     return panel;
   }
   window.QaHistoryControls = { ai };
-  for (const id of ["historyProjectFilter", "historyParentFilter"]) filter(document.getElementById(id));
+  document.querySelectorAll("select[data-history-filter]").forEach(filter);
 })();

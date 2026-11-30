@@ -17,8 +17,8 @@
     <link rel="stylesheet" href="/status-palette.css?v=1" />
     <link rel="stylesheet" href="/bug-wizard.css?v=25" />
     <link rel="stylesheet" href="/mcp-settings.css?v=6" />
-      <link rel="stylesheet" href="/task-context.css?v=3" />
-    <link rel="stylesheet" href="/history-controls.css?v=2" />
+      <link rel="stylesheet" href="/task-context.css?v=4" />
+    <link rel="stylesheet" href="/history-controls.css?v=3" />
   </head>
   <body>
     <svg class="icon-sprite" aria-hidden="true">
@@ -1007,15 +1007,19 @@
           <button class="toolbar-icon-button history-selection-toggle" id="historySelectionToggle" type="button" title="Выделить чек-листы" aria-label="Выделить чек-листы" aria-pressed="false" aria-controls="historySelectionToolbar">
             <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m7 12 3 3 7-7" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
           </button>
-          <select class="history-project-filter" id="historyProjectFilter" aria-label="Фильтр по проекту"><option value="">Все проекты</option></select>
+          <select class="history-project-filter" id="historyProjectFilter" data-history-filter aria-label="Фильтр по проекту"><option value="">Все проекты</option></select>
           <input id="historySearch" type="search" aria-label="Поиск в истории" placeholder="Поиск по задаче или названию" />
           <span id="historyUsage"></span>
           <select class="history-sort" id="historySort" aria-label="Сортировка истории" title="Сначала новые">
             <option value="updated">Последние изменения</option><option value="created">Дата создания</option>
           </select>
-          <div class="history-parent-toolbar"><span>Родитель</span>
-          <select class="history-parent-filter" id="historyParentFilter" aria-label="Фильтр по родительской задаче"><option value="">Все родительские задачи</option></select>
-          <button class="button button-ghost history-load-tasks" id="historyLoadTasks" type="button" hidden>Загрузить задачи родителя</button>
+          <div class="history-related-filters">
+            <div class="history-related-filter-group">
+              <span>Родитель</span>
+              <select class="history-related-filter" id="historyParentFilter" data-history-filter aria-label="Фильтр по родительской задаче"><option value="">Все родительские задачи</option></select>
+            </div>
+            <button class="button button-ghost history-reset-filters" id="historyResetFilters" type="button" disabled>Сбросить фильтры</button>
+            <button class="button button-ghost history-load-tasks" id="historyLoadTasks" type="button" hidden>Загрузить задачи родителя</button>
           </div>
           <div class="history-selection-toolbar" id="historySelectionToolbar" hidden>
             <label class="history-select-all"><input id="historySelectAll" type="checkbox" title="Выделить чек-листы в текущем списке" /> Выбрать всё</label>
@@ -1365,7 +1369,7 @@
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
     <script src="/checklist-numbering.js?v=4"></script>
-    <script src="/release-notes.js?v=161"></script>
+    <script src="/release-notes.js?v=162"></script>
     <script src="/jira-upload-client.js?v=1"></script>
     <script src="/jira-attachment-reuse.js?v=5"></script>
     <script src="/attachment-limits.js?v=1"></script>
@@ -1492,13 +1496,13 @@
       <a id="corporateProfileAdmin" class="corporate-profile-admin" hidden>Админ-панель · отдельный вход администратора</a>
     </dialog>
     <script src="/personal-cloud-client.js?v=3"></script>
-    <script src="/task-context-ui.js?v=3"></script>
+    <script src="/task-context-ui.js?v=4"></script>
     <script src="/retest.js?v=2"></script>
-    <script src="/app.js?v=198"></script>
+    <script src="/app.js?v=199"></script>
     <script src="/corporate-profile.js?v=1"></script>
     <script src="/shared-mcp-setup.js?v=8"></script>
     <script src="/local-import-client.js?v=14"></script>
-    <script src="/history-controls.js?v=2"></script>
+    <script src="/history-controls.js?v=3"></script>
 
     <script src="/mcp-settings.js?v=6"></script>
     <script src="/project-mcp-settings.js?v=4"></script>

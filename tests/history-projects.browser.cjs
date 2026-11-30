@@ -209,11 +209,27 @@ async function main() {
     const report = await getReportRecord('fixture-1');
     report.document.taskInfo = { issueUrl: report.document.issueUrl, summary: 'Оплата с длинным названием задачи',
       parent: { issueUrl: 'https://tasks.example.test/project/Task/SHOP-100', summary: 'Оформление заказа' } };
-    await dbTransaction('readwrite', store => store.put(report));
+    const appReport = await getReportRecord('fixture-2');
+    appReport.document.issueUrl = 'https://tasks.example.test/project/Task/APP-3';
+    appReport.document.taskInfo = { issueUrl: appReport.document.issueUrl,
+      parent: { issueUrl: 'https://tasks.example.test/project/Task/APP-100' } };
+    await dbTransaction('readwrite', store => { store.put(report); store.put(appReport); });
     await renderHistoryList();
   });
+  await chooseFilter('historyProjectFilter', 'APP');
+  await page.waitForFunction(() => document.querySelectorAll('.history-item').length === 1);
+  assert.equal(await page.locator('#historyParentFilter option[value="none"]').count(), 0);
+  await chooseFilter('historyProjectFilter', '');
+  await page.waitForFunction(() => document.querySelectorAll('.history-item').length === 5);
   await page.click('#historyParentFilterButton');
   assert.equal(await page.locator('.history-filter-popover:popover-open button').filter({ hasText: /^Без родительской задачи$/ }).count(), 1);
+  await page.locator('.history-filter-popover:popover-open button[data-value="none"]').click();
+  await page.waitForFunction(() => document.querySelectorAll('.history-item').length === 3);
+  assert.match(await page.locator('#historyUsage').innerText(), /Показано: 3 из 5/);
+  await page.click('#historyResetFilters');
+  await page.waitForFunction(() => document.querySelectorAll('.history-item').length === 5);
+  assert.equal(await page.inputValue('#historyParentFilter'), '');
+  assert.equal(await page.locator('#historyResetFilters').isDisabled(), true);
   for (const width of [390, 1600]) {
     await page.setViewportSize({ width, height: 1000 });
     await page.click('#historyParentFilterButton');
@@ -233,11 +249,28 @@ async function main() {
   await chooseFilter('historyProjectFilter', '');
   await page.waitForFunction(() => document.querySelectorAll('.history-item').length === 5);
   assert.equal(await page.inputValue('#historyParentFilter'), '');
+  await chooseFilter('historyProjectFilter', 'SHOP');
+  await page.waitForFunction(() => document.querySelectorAll('.history-item').length === 2);
+  await chooseFilter('historyParentFilter', 'https://tasks.example.test/desk/Task/SHOP-100');
+  await page.fill('#historySearch', 'оплата');
+  await page.selectOption('#historySort', 'created');
+  await page.click('#historyResetFilters');
+  await page.waitForFunction(() => document.querySelectorAll('.history-item').length === 5);
+  assert.equal(await page.inputValue('#historyProjectFilter'), '');
+  assert.equal(await page.inputValue('#historyParentFilter'), '');
+  assert.equal(await page.inputValue('#historySearch'), '');
+  assert.equal(await page.inputValue('#historySort'), 'created');
+  assert.equal(await page.locator('#historyProjectFilterButton').evaluate(node => node === document.activeElement), true);
+  await page.selectOption('#historySort', 'updated');
   await page.click('#historyParentFilterButton');
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#historyModal').isVisible(), true);
   assert.equal(await page.locator('#historyParentFilterButton').evaluate(node => node === document.activeElement), true);
+  await chooseFilter('historyParentFilter', 'https://tasks.example.test/desk/Task/APP-100');
+  await page.waitForFunction(() => document.querySelectorAll('.history-item').length === 1);
   await chooseFilter('historyProjectFilter', 'SHOP');
+  await page.waitForFunction(() => document.querySelectorAll('.history-item').length === 2);
+  assert.equal(await page.inputValue('#historyParentFilter'), '');
   await page.click('#closeHistoryButton');
 
   // The chosen project remains usable while history is loading.

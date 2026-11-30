@@ -93,19 +93,26 @@
     const parent = Context.task({ ...parsed, summary: title.value });
     api.apply({ ...info, parent, ancestors: [], parentSource: "manual" }, info.issueUrl); message();
   }
-  function historyParents(reports, project) {
+  function historyParents(reports, project, projectReports) {
     historyReports = reports; historyProject = project;
     const parents = new Map();
-    for (const report of reports) {
-      const info = Context.forReport(report), projectKey = Links.projectKey(Links.parse(report.document?.issueUrl ?? report.issueUrl)?.key || report.issueKey);
-      if (project && !(project === "none" ? !projectKey : projectKey === project)) continue;
-      if (info?.parent) parents.set(info.parent.issueUrl, info.parent);
+    let hasParentlessReports = false;
+    for (const report of projectReports) {
+      const parent = Context.forReport(report)?.parent;
+      if (parent) parents.set(parent.issueUrl, parent);
+      else hasParentlessReports = true;
     }
     const selected = parentFilter.value;
-    parentFilter.replaceChildren(new Option("Все родительские задачи", ""), new Option("Без родительской задачи", "none"), ...[...parents.values()].sort((a, b) => Context.label(a).localeCompare(Context.label(b))).map(item => {
-      const option = new Option(Context.label(item), item.issueUrl); option.title = Context.label(item) + " · " + item.issueUrl; return option;
-    }));
-    parentFilter.value = selected === "none" || parents.has(selected) ? selected : "";
+    const options = [new Option("Все родительские задачи", "")];
+    if (hasParentlessReports) options.push(new Option("Без родительской задачи", "none"));
+    for (const parent of [...parents.values()].sort((a, b) => Context.label(a).localeCompare(Context.label(b)))) {
+      const label = Context.label(parent);
+      const option = new Option(label, parent.issueUrl);
+      option.title = label + " · " + parent.issueUrl;
+      options.push(option);
+    }
+    parentFilter.replaceChildren(...options);
+    parentFilter.value = options.some(option => option.value === selected) ? selected : "";
     parentFilter.title = Context.label(parents.get(parentFilter.value)) || "Фильтр по родительской задаче";
     loadChildren.hidden = !parentFilter.value || parentFilter.value === "none";
     loadChildren.disabled = busy;
@@ -152,7 +159,7 @@
   }
   button.addEventListener("click", fetchDetails);
   field.addEventListener("input", () => { message(); render(); });
-  parentFilter.addEventListener("change", () => { inventory = null; api.historyRender().catch(error => api.toast(error.message)); });
+  parentFilter.addEventListener("change", () => { inventory = null; });
   loadChildren.addEventListener("click", fetchChildren);
   window.QaReportTaskUI = { init(value) { api = value; render(); }, render, historyParents, historyMatches, decorateHistory, renderInventory, releaseHistory() { historyReports = []; } };
 })();

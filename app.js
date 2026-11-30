@@ -401,6 +401,7 @@ const elements = {
   historySearch: document.querySelector("#historySearch"),
   historyProjectFilter: document.querySelector("#historyProjectFilter"),
   historyParentFilter: document.querySelector("#historyParentFilter"),
+  historyResetFilters: document.querySelector("#historyResetFilters"),
   historySort: document.querySelector("#historySort"),
   historySelectionToggle: document.querySelector("#historySelectionToggle"),
   historySelectionToolbar: document.querySelector("#historySelectionToolbar"),
@@ -5263,6 +5264,15 @@ reportHeaderToggle.addEventListener("click", event => {
   setReportHeaderCollapsed(reportHeaderToggle.getAttribute("aria-expanded") === "true", animate);
 });
 
+function historyHasFilters() {
+  return Boolean(elements.historySearch.value.trim() || elements.historyProjectFilter.value
+    || elements.historyParentFilter.value);
+}
+
+function updateHistoryResetButton() {
+  elements.historyResetFilters.disabled = historyDeleting || !historyHasFilters();
+}
+
 function updateHistorySelectionUi() {
   const busy = historyLoading || historyDeleting;
   elements.historySelectionToggle.setAttribute("aria-pressed", String(historySelectionMode));
@@ -5280,7 +5290,8 @@ function updateHistorySelectionUi() {
   elements.historySelectionExit.disabled = historyDeleting;
   elements.historySearch.disabled = historyDeleting;
   elements.historyProjectFilter.disabled = historyDeleting;
-  if (elements.historyParentFilter) elements.historyParentFilter.disabled = historyDeleting;
+  elements.historyParentFilter.disabled = historyDeleting;
+  updateHistoryResetButton();
   elements.historyList.classList.toggle("history-selecting", historySelectionMode);
   elements.historySort.disabled = historyDeleting;
   elements.closeHistoryButton.disabled = historyDeleting;
@@ -5666,19 +5677,21 @@ async function renderHistoryList({ showLoading = false, saveSnapshot = false, re
   const colors = loadProjectColors();
   renderHistoryProjectFilter(reports, names);
   const selectedProject = elements.historyProjectFilter.value;
-  window.QaReportTaskUI.historyParents(reports, selectedProject);
+  const projectReports = selectedProject
+    ? reports.filter(report => reportProjectKey(report) === (selectedProject === "none" ? "" : selectedProject)) : reports;
+  window.QaReportTaskUI.historyParents(reports, selectedProject, projectReports);
   const query = elements.historySearch.value.trim().toLowerCase();
-  const filtered = sortHistoryReports(reports.filter((report) => {
+  const filtered = sortHistoryReports(projectReports.filter((report) => {
+    if (!window.QaReportTaskUI.historyMatches(report)) return false;
     const projectKey = reportProjectKey(report);
-    const matchesProject = !selectedProject || (selectedProject === "none" ? !projectKey : projectKey === selectedProject);
     const taskInfo = window.QaReportTaskContext.forReport(report);
     const taskSearch = [window.QaReportTaskContext.label(taskInfo), window.QaReportTaskContext.label(taskInfo?.parent)].join(" ");
-    return matchesProject && window.QaReportTaskUI.historyMatches(report) && `${taskSearch} ${reportIssueLabel(report)} ${report.title} ${report.issueKey} ${report.document?.issueUrl ?? report.issueUrl} ${report.historyComment || ""} ${names[projectKey] || projectKey}`.toLowerCase().includes(query);
+    return `${taskSearch} ${reportIssueLabel(report)} ${report.title} ${report.issueKey} ${report.document?.issueUrl ?? report.issueUrl} ${report.historyComment || ""} ${names[projectKey] || projectKey}`.toLowerCase().includes(query);
   }), elements.historySort.value);
   const availableIds = new Set(reports.map(report => report.id));
   for (const id of selectedHistoryReportIds) if (!availableIds.has(id)) selectedHistoryReportIds.delete(id);
   historyFilteredReports = filtered;
-  elements.historyUsage.textContent = `${selectedProject || query || elements.historyParentFilter?.value ? `Показано: ${filtered.length} из ${reports.length}` : `Всего: ${reports.length}`} · В этом браузере`;
+  elements.historyUsage.textContent = `${historyHasFilters() ? `Показано: ${filtered.length} из ${reports.length}` : `Всего: ${reports.length}`} · В этом браузере`;
   elements.historyList.innerHTML = "";
   updateHistorySelectionUi();
   if (!filtered.length) {
@@ -11058,12 +11071,26 @@ document.addEventListener("pointerdown", event => {
     if (!panel.contains(event.target) && !panel.__trigger.contains(event.target)) panel.hidePopover();
   }
 });
+function refreshHistoryFilters() {
+  updateHistoryResetButton();
+  if (!historyLoading) flushVisibleHistoryComments().then(() => renderHistoryList({ reuseReports: true })).catch(() => {});
+}
+
 elements.historySearch.addEventListener("input", () => {
+  updateHistoryResetButton();
   if (!historyLoading) renderHistoryList({ reuseReports: true }).catch(() => {});
 });
 elements.historyProjectFilter.addEventListener("change", () => {
-  if (elements.historyParentFilter) elements.historyParentFilter.value = "";
-  if (!historyLoading) flushVisibleHistoryComments().then(() => renderHistoryList({ reuseReports: true })).catch(() => {});
+  elements.historyParentFilter.value = "";
+  refreshHistoryFilters();
+});
+elements.historyParentFilter.addEventListener("change", refreshHistoryFilters);
+elements.historyResetFilters.addEventListener("click", () => {
+  elements.historySearch.value = "";
+  elements.historyProjectFilter.value = "";
+  elements.historyParentFilter.value = "";
+  document.getElementById("historyProjectFilterButton")?.focus();
+  refreshHistoryFilters();
 });
 elements.historySort.addEventListener("change", () => {
   if (!historyLoading) flushVisibleHistoryComments().then(() => renderHistoryList({ reuseReports: true })).catch(() => {});

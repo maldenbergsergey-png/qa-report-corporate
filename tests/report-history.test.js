@@ -57,6 +57,7 @@ function harness(records = new Map(), preferences = new Map()) {
       historyModal: { hidden: true }, closeHistoryButton: element(),
       historySelectionToggle: element(), historySelectionToolbar: element(), historySelectAll: element(),
       historySelectionCount: element(), historySelectionExit: element(), deleteSelectedHistoryButton: element(),
+      historyParentFilter: element(), historyResetFilters: element(),
       introEditor: element(), sections: element(), historySearch: element(), historyProjectFilter: element(), historySort: element(), historyList: element(), historyUsage: element(),
     },
     requestAnimationFrame: callback => setImmediate(callback), syncBodyModalOverflow() {}, setSaveStatus() {},
@@ -70,7 +71,7 @@ function harness(records = new Map(), preferences = new Map()) {
     getServerReports: async () => [], reportPublicId: report => report.publicId,
   });
   for (const name of ["copyDraftValue", "issueKeyFromUrl", "collectDocumentFields", "collectSectionsFromDom", "flushDraftFromDom",
-    "historyTimestamp", "sortHistoryReports", "historyDate", "historyDatesMarkup", "updateLocalReportComment", "getReportMetadata", "saveReportSnapshot", "reportIssueLabel", "getAllHistoryReports", "updateHistorySelectionUi", "setHistoryLoading", "openHistory", "closeHistory", "flushVisibleHistoryComments", "reportProjectKey", "loadProjectNames", "normalizeProjectColor", "loadProjectColors", "historyProjectKeys", "renderHistoryProjectFilter", "renderHistoryList", "createSmallButton", "createHistoryMoreMenu", "closeHistoryActionMenus", "historyPublication", "publicationInfoMarkup", "escapeHtml"]) {
+    "historyTimestamp", "sortHistoryReports", "historyDate", "historyDatesMarkup", "updateLocalReportComment", "getReportMetadata", "saveReportSnapshot", "reportIssueLabel", "getAllHistoryReports", "historyHasFilters", "updateHistoryResetButton", "updateHistorySelectionUi", "setHistoryLoading", "openHistory", "closeHistory", "flushVisibleHistoryComments", "reportProjectKey", "loadProjectNames", "normalizeProjectColor", "loadProjectColors", "historyProjectKeys", "renderHistoryProjectFilter", "renderHistoryList", "createSmallButton", "createHistoryMoreMenu", "closeHistoryActionMenus", "historyPublication", "publicationInfoMarkup", "escapeHtml"]) {
     vm.runInContext(functionSource("app.js", name), ctx);
   }
   return ctx;

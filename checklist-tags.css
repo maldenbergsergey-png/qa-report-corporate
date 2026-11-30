@@ -28,6 +28,12 @@
 .qa-tags-close { display: inline-grid; place-items: center; flex: 0 0 22px; width: 22px; height: 22px; padding: 0; border: 0; border-radius: 6px; background: transparent; color: var(--muted, #6b778c); line-height: 1; cursor: pointer; }
 .qa-tags-search { box-sizing: border-box; width: 100%; min-height: 36px; border: 1px solid var(--line, #75819566); border-radius: 8px; padding: 7px 9px; background: var(--canvas, #f7f8fa); color: inherit; font: inherit; }
 .qa-tags-search:focus { outline: 2px solid var(--primary, #579dff); outline-offset: 2px; }
+.qa-tags-color-field { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; }
+.qa-tags-color-field > span { flex: 1; }
+.qa-tags-color-field select { width: min(175px, 60%); min-height: 32px; padding: 4px 8px; border: 1px solid var(--line); border-radius: 6px; background: var(--canvas); color: var(--ink); font: inherit; }
+.qa-tags-picker > .qa-tags-color-field, .qa-tags-color-settings > .qa-tags-color-field { margin-top: 8px; }
+.qa-tags-color-settings > summary { width: fit-content; color: var(--muted); cursor: pointer; }
+.qa-tags-color-settings > summary:hover { color: var(--ink); }
 .qa-tags-chosen { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
 .qa-tag-remove { cursor: pointer; }
 .qa-tags-options { display: flex; flex-wrap: wrap; align-items: flex-start; align-content: flex-start; max-height: 156px; overflow: auto; margin-top: 12px; padding: 2px; gap: 6px; }

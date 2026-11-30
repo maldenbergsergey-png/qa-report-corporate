@@ -25,7 +25,15 @@ function openTagFilter() {
   const panel = api.createFilter(draft, api.editorScope, value => {
     flushDraftFromDom(); api.editorScope = value;
     renderSections(); renderSummary();
-  }, { compact: true });
+  }, {
+    compact: true,
+    changeColor(value, color) {
+      flushDraftFromDom();
+      commitSelectionMutation(() => applyTagColors({ [api.key(value)]: color }));
+      return draft.tagColors;
+    },
+    onLayout: positionTagFilter,
+  });
   panel.addEventListener("toggle", () => {
     if (!panel.open && panel.isConnected) {
       const trigger = document.getElementById("tagFilterButton");
@@ -45,17 +53,21 @@ function positionTagFilter() {
   const height = panel.getBoundingClientRect().height;
   panel.style.top = `${Math.max(12, Math.min(rect.bottom + 8, innerHeight - height - 12))}px`;
 }
+function applyTagColors(colors) {
+  draft.tagColors = window.QaReportTags.normalizeColors({ ...draft.tagColors, ...colors });
+}
 window.addEventListener("resize", positionTagFilter);
 window.addEventListener("scroll", positionTagFilter, true);
 function tagSelectedRows() {
   flushDraftFromDom();
   const reportId = draft.draftId, ids = new Set(selectedRowIds);
   if (!ids.size) return;
-  window.QaReportTags.picker(document.getElementById("selectionTagsButton"), { source: draft, bulk: true, change(values, action) {
+  window.QaReportTags.picker(document.getElementById("selectionTagsButton"), { getSource: () => draft, bulk: true, change(values, action, colors) {
     if (draft.draftId !== reportId) return;
     flushDraftFromDom();
     commitSelectionMutation(() => {
       const api = window.QaReportTags;
+      if (colors) applyTagColors(colors);
       for (const section of draft.sections) {
         const rows = section.rows.filter(row => ids.has(row.id)); if (!rows.length) continue;
         let column = section.columns.find(api.isColumn);
@@ -470,6 +482,7 @@ let editingCodeBlock = null;
 let codeEditorInitialValue = "";
 let codeEditorTextViews = null;
 let stickyUpdateFrame = 0;
+const editorDock = document.querySelector(".editor-toolbar-dock");
 let pinnedColumns = draft.pinnedColumns;
 let selectionMode = false;
 let reportStatusFilter = null;
@@ -632,6 +645,7 @@ function normalizeDraft(value) {
     lastSavedClientId: parsed.lastSavedClientId || "",
     issueUrl: parsed.issueUrl || "",
     taskInfo: window.QaReportTaskContext.normalize(parsed.taskInfo, parsed.issueUrl),
+    tagColors: window.QaReportTags.normalizeColors(parsed.tagColors),
     environment: String(parsed.environment || "").trim().replace(/^Не указано$/i, ""),
     overallStatus: parsed.overallStatus || "",
     numberingMode: ChecklistNumbering.normalizeMode(parsed.numberingMode),
@@ -2160,6 +2174,7 @@ async function copySelectedRowsToNewChecklist() {
       ...clone(DEFAULT_DRAFT),
       issueUrl: before.issueUrl, taskInfo: before.taskInfo, environment: before.environment, overallStatus: before.overallStatus,
       intro: before.intro, numberingMode: before.numberingMode, sections,
+      tagColors: window.QaReportTags.colorsForSections(before.tagColors, sections),
       draftId: crypto.randomUUID(), reportId: crypto.randomUUID(), publicId: createPublicId(),
       revision: 1, updatedAt: new Date().toISOString(), lastSavedBy: tabId, lastSavedClientId: reportClientId,
     });
@@ -2455,13 +2470,14 @@ function getSectionTableWidth(section) {
 }
 
 function getStickyOffset() {
-  const toolbar = document.querySelector(".editor-toolbar");
-  if (selectionMode && toolbar) {
-    const top = parseFloat(getComputedStyle(toolbar).top) || 0;
-    selectionUi.Toolbar.style.top = `${top + toolbar.getBoundingClientRect().height + 8}px`;
+  const dock = editorDock.getBoundingClientRect();
+  const gap = !introQuickToggle.hidden && introQuickPanel.hidden ? 16 : 8;
+  if (selectionMode) {
+    const top = parseFloat(getComputedStyle(editorDock).top) || 0;
+    selectionUi.Toolbar.style.top = `${top + dock.height + gap}px`;
+    return Math.max(0, selectionUi.Toolbar.getBoundingClientRect().bottom) + 8;
   }
-  const toolbarRect = (selectionMode ? selectionUi.Toolbar : toolbar)?.getBoundingClientRect();
-  return Math.max(0, toolbarRect?.bottom || 0) + 8;
+  return Math.max(0, dock.bottom) + gap;
 }
 
 function updateSelectionMenuLayout() {
@@ -2485,10 +2501,10 @@ function updateSelectionMenuLayout() {
 
 function updateStickyOffsets() {
   updatePinnedColumnOffsets();
+  updateIntroQuickVisibility();
   const stickyTop = getStickyOffset();
   // Gap covers follow their own panels, including while section headers change.
-  for (const panel of [document.querySelector(".editor-toolbar"), selectionUi.Toolbar]) {
-    if (!panel) continue;
+  for (const panel of [editorDock, selectionUi.Toolbar]) {
     const top = parseFloat(getComputedStyle(panel).top) || 0;
     panel.classList.toggle("is-stuck", !panel.hidden && panel.getBoundingClientRect().top <= top + 1);
   }
@@ -2863,10 +2879,11 @@ function createRowElement(section, row, number) {
     });
     if (window.QaReportTags.isColumn(column)) {
       td.classList.add("qa-tags-column");
-      td.append(window.QaReportTags.cell(row.cells[column.id], draft, values => {
+      td.append(window.QaReportTags.cell(row.cells[column.id], () => draft, (values, colors) => {
         flushDraftFromDom();
         const current = draft.sections.find(item => item.id === section.id)?.rows.find(item => item.id === row.id);
         if (!current) return;
+        applyTagColors(colors);
         current.cells[column.id] = window.QaReportTags.html(values);
         scheduleSave(); renderSummary();
       }, () => { renderSections(); renderSummary(); }));
@@ -3838,7 +3855,7 @@ function generateVisualPreview(sourceDraft = draft, compareDraft = null, options
             rowOnlyHere ||
             columnOnlyHere ||
             (oppositeDraft && cellText(row.cells?.[column.id] || "") !== cellText(oppositeRow?.cells?.[column.id] || ""));
-          return `<td class="${changed ? "version-diff-cell" : ""}">${column.type === "tags" ? window.QaReportTags.html(window.QaReportTags.read(row.cells[column.id])) : previewEditorHtml(row.cells[column.id] || "")}</td>`;
+          return `<td class="${changed ? "version-diff-cell" : ""}">${column.type === "tags" ? window.QaReportTags.html(window.QaReportTags.read(row.cells[column.id]), previewDraft.tagColors) : previewEditorHtml(row.cells[column.id] || "")}</td>`;
         })
         .join("")}<td class="${sectionOnlyHere || rowOnlyHere || (oppositeDraft && row.status !== oppositeRow?.status) ? "version-diff-cell" : ""}"><strong style="color:${STATUS_META[row.status]?.jiraColor || STATUS_META["НЕ ПРОВЕРЕНО"].jiraColor}">${row.status}</strong></td>`;
       tbody.append(tr);
@@ -5074,6 +5091,7 @@ function openPreview() {
     environment: draft.environment,
     overallStatus: draft.overallStatus,
     intro: draft.intro,
+    tagColors: draft.tagColors,
     sections: window.QaReportTags.filter(draft.sections, window.QaReportTags.editorScope).map(section => ({
       title: ChecklistNumbering.sectionTitle(draft, section),
       columns: section.columns,
@@ -9697,6 +9715,97 @@ async function resetDraft() {
   showToast("Создан новый отчёт");
 }
 
+const introHome = document.getElementById("introHome");
+const introPanel = document.getElementById("introPanel");
+const introQuickPanel = document.getElementById("introQuickPanel");
+const introQuickToggle = document.getElementById("introQuickToggle");
+const INTRO_HEIGHT_KEY = "qa-report-intro-height";
+
+function closeIntroQuickPanel(restoreFocus = false) {
+  if (introQuickPanel.hidden) return;
+  introHome.append(introPanel);
+  introHome.style.height = "";
+  introQuickPanel.hidden = true;
+  introQuickToggle.setAttribute("aria-expanded", "false");
+  introQuickToggle.setAttribute("aria-label", "Открыть вводный текст");
+  introQuickToggle.title = "Открыть вводный текст";
+  if (restoreFocus && !introQuickToggle.hidden) introQuickToggle.focus({ preventScroll: true });
+  scheduleStickySectionUpdate();
+}
+
+function updateIntroQuickVisibility() {
+  const inFocusMode = document.querySelector(".app-shell").classList.contains("focus-mode");
+  const toolbarBottom = document.querySelector(".editor-toolbar").getBoundingClientRect().bottom;
+  editorDock.style.setProperty("--intro-quick-available", `${Math.max(120, innerHeight - toolbarBottom - 100)}px`);
+  const covered = introHome.getClientRects().length && introHome.getBoundingClientRect().top < toolbarBottom;
+  const showToggle = inFocusMode || covered;
+  if (!showToggle) closeIntroQuickPanel();
+  introQuickToggle.hidden = !showToggle;
+}
+
+introQuickToggle.addEventListener("click", () => {
+  if (!introQuickPanel.hidden) { closeIntroQuickPanel(true); return; }
+  introHome.style.height = `${introHome.getBoundingClientRect().height}px`;
+  introQuickPanel.hidden = false;
+  introQuickPanel.append(introPanel);
+  introQuickToggle.setAttribute("aria-expanded", "true");
+  introQuickToggle.setAttribute("aria-label", "Закрыть вводный текст");
+  introQuickToggle.title = "Закрыть вводный текст";
+  elements.introEditor.focus({ preventScroll: true });
+  scheduleStickySectionUpdate();
+});
+introQuickPanel.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape") return;
+  event.stopPropagation();
+  closeIntroQuickPanel(true);
+});
+document.querySelector(".editor-toolbar").addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || introQuickPanel.hidden || !elements.textColorMenu.hidden) return;
+  event.stopPropagation();
+  closeIntroQuickPanel(true);
+});
+new ResizeObserver(() => {
+  if (!introQuickPanel.hidden) {
+    const height = `${introPanel.getBoundingClientRect().height}px`;
+    if (introHome.style.height !== height) introHome.style.height = height;
+  }
+  scheduleStickySectionUpdate();
+}).observe(introPanel);
+
+const introResize = document.getElementById("introResize");
+try {
+  const savedHeight = Number(localStorage.getItem(INTRO_HEIGHT_KEY));
+  if (savedHeight >= 80 && savedHeight <= 1600) elements.introEditor.style.height = `${savedHeight}px`;
+} catch { /* Keep the editor usable if local preferences are unavailable. */ }
+function setIntroHeight(height) {
+  const next = Math.round(Math.max(80, Math.min(1600, height)));
+  elements.introEditor.style.height = `${next}px`;
+  introResize.setAttribute("aria-valuenow", String(next));
+  scheduleStickySectionUpdate();
+}
+let introResizeDrag = null;
+introResize.addEventListener("focus", () => {
+  introResize.setAttribute("aria-valuenow", String(Math.round(elements.introEditor.getBoundingClientRect().height)));
+});
+introResize.addEventListener("pointerdown", event => {
+  if (event.button !== 0) return;
+  event.preventDefault();
+  introResizeDrag = { pointerId: event.pointerId, y: event.clientY, height: elements.introEditor.getBoundingClientRect().height };
+  introResize.setPointerCapture(event.pointerId);
+});
+introResize.addEventListener("pointermove", event => {
+  if (introResizeDrag?.pointerId === event.pointerId) setIntroHeight(introResizeDrag.height + event.clientY - introResizeDrag.y);
+});
+function rememberIntroHeight() {
+  try { localStorage.setItem(INTRO_HEIGHT_KEY, String(Math.round(elements.introEditor.getBoundingClientRect().height))); }
+  catch { /* Resizing still works for this session. */ }
+}
+introResize.addEventListener("lostpointercapture", () => { introResizeDrag = null; rememberIntroHeight(); });
+introResize.addEventListener("keydown", event => {
+  const height = elements.introEditor.getBoundingClientRect().height;
+  const next = event.key === "ArrowDown" ? height + 16 : event.key === "ArrowUp" ? height - 16 : event.key === "Home" ? 80 : event.key === "End" ? 1600 : null;
+  if (next !== null) { event.preventDefault(); setIntroHeight(next); rememberIntroHeight(); }
+});
 selectionUi.Toggle.addEventListener("click", () => setSelectionMode(!selectionMode));
 selectionUi.Exit.addEventListener("click", () => setSelectionMode(false));
 selectionUi.All.addEventListener("change", () => {
@@ -9817,7 +9926,7 @@ selectionUi.Toolbar.addEventListener("keydown", (event) => {
   } else setSelectionMode(false);
 });
 new ResizeObserver(scheduleStickySectionUpdate).observe(selectionUi.Toolbar);
-new ResizeObserver(scheduleStickySectionUpdate).observe(document.querySelector(".editor-toolbar"));
+new ResizeObserver(scheduleStickySectionUpdate).observe(editorDock);
 
 elements.addSectionButton.addEventListener("click", () => {
   flushDraftFromDom();

@@ -160,6 +160,44 @@ async function main() {
   await page.waitForSelector(selector);
   assert.deepEqual(await page.evaluate(() => ({ text: draft.sections[0].rows[1].cells.text,
     attachment: draft.sections[0].rows[0].cells.attachment, intro: draft.intro, issueUrl: draft.issueUrl, environment: draft.environment })), beforeReload);
+
+  const introToggle = page.locator('#introQuickToggle');
+  const introPanel = page.locator('#introQuickPanel');
+  const intro = page.locator('#introEditor');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await introToggle.waitFor({ state: 'hidden' });
+  await page.evaluate(() => window.scrollTo(0, 1300));
+  await introToggle.click();
+  assert.equal(await introPanel.locator('#introEditor').innerText(), 'Updated introduction');
+  await page.evaluate(() => window.scrollTo(0, 0));
+  await introPanel.waitFor({ state: 'hidden' });
+  await page.locator('#focusModeButton').click();
+  await introToggle.click();
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'introEditor');
+  assert.equal(await page.locator('#introHome').isHidden(), true);
+  await intro.fill('Edited in focus mode');
+  const introHeight = await intro.evaluate(node => node.offsetHeight);
+  await page.locator('#introResize').press('ArrowDown');
+  assert.equal(await intro.evaluate(node => node.offsetHeight), introHeight + 16);
+  await page.locator('#selectionToggle').click();
+  await page.waitForFunction(() => {
+    const panel = document.getElementById('introQuickPanel');
+    const selection = document.getElementById('selectionToolbar');
+    return !panel.hidden && !selection.hidden && selection.getBoundingClientRect().top >= panel.getBoundingClientRect().bottom;
+  });
+  await page.locator('#selectionExit').click();
+  await intro.press('Escape');
+  await introPanel.waitFor({ state: 'hidden' });
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'introQuickToggle');
+  assert.equal(await page.locator('.app-shell').evaluate(node => node.classList.contains('focus-mode')), true);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await introToggle.click();
+  assert.ok(await introPanel.evaluate(node => {
+    const bounds = node.getBoundingClientRect();
+    return bounds.left >= 0 && bounds.right <= innerWidth && bounds.bottom <= innerHeight;
+  }));
+  await page.locator('#focusModeButton').click();
+  assert.equal(await page.locator('#introHome #introEditor').innerText(), 'Edited in focus mode');
   assert.deepEqual(errors, []);
   // Trimming must preserve the latest 50 reports, including the previous tie
   // order, without loading any document bodies or altering their attachments.

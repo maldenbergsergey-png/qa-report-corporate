@@ -109,6 +109,8 @@
           }) };
       }) };
     unique(result.sections.map(s => s.id)); unique(result.sections.flatMap(s => s.rows.map(r => r.id)));
+    const tagColors = Tags.colorsForSections(value.tagColors, result.sections);
+    if (Object.keys(tagColors).length) result.tagColors = tagColors;
     // Deliberately omit identity, cloud ownership, credentials and browser settings.
     return result;
   }

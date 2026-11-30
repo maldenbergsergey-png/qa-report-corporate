@@ -5,7 +5,7 @@ const fs = require('node:fs');
 const path = require('node:path');
 const { start } = require('./fixtures/bug-wizard-preview.cjs');
 const root = path.resolve(__dirname, '..');
-const artifacts = path.resolve(root, '../artifacts/checklist-tags', path.basename(root));
+const artifacts = process.env.QA_REPORT_SCREENSHOTS || path.resolve(root, '../artifacts/checklist-tags', path.basename(root));
 let server, browser;
 async function main() {
   fs.mkdirSync(artifacts, { recursive: true });
@@ -52,9 +52,13 @@ async function main() {
   await page.locator('[data-row-id="api"] .qa-tags-cell').click();
   const input = page.getByRole('textbox', { name: 'Название метки или поиск' });
   await input.fill('Backend');
-  assert.equal(await page.getByRole('button', { name: 'Создать метку «Backend»', exact: true }).locator('.qa-tag').textContent(), 'Backend');
+  const createBackend = page.getByRole('button', { name: 'Создать метку «Backend»', exact: true });
+  assert.equal(await createBackend.locator('.qa-tag').textContent(), 'Backend');
+  await page.getByLabel('Цвет новой метки').selectOption('7');
+  assert.equal(await createBackend.locator('.qa-tag').getAttribute('data-tone'), '7');
   await page.screenshot({ path: path.join(artifacts, 'create-tag.png'), fullPage: false });
-  await page.getByRole('button', { name: 'Создать метку «Backend»', exact: true }).click();
+  await createBackend.click();
+  assert.equal(await page.locator('[data-row-id="api"] .qa-tag').getAttribute('data-tone'), '7');
   await input.fill('back');
   assert.equal(await page.locator('.qa-tag-selected .qa-tag').textContent(), 'Backend');
   assert.equal(await page.getByText('Уже добавлена', { exact: true }).isVisible(), true);
@@ -98,6 +102,7 @@ async function main() {
   assert.equal(exports.restored.sections[0].columns[1].type, 'tags');
   const restoredTagId = exports.restored.sections[0].columns[1].id;
   assert.match(exports.restored.sections[0].rows[0].cells[restoredTagId], /Backend/);
+  assert.deepEqual(exports.restored.tagColors, { backend: 7 });
   assert.deepEqual(exports.imported[0], ['Backend', 'Нужна аналитика']);
   for (const output of [exports.selected, exports.html, exports.xlsx]) {
     assert.match(output, /Ошибка в форме заказа/);
@@ -118,6 +123,18 @@ async function main() {
     assert.equal(frontend, await tagBackground(frontendChoice));
     assert.equal(frontend, await tagBackground(page.locator('[data-row-id="form"] .qa-tag')));
   }
+  const tagFilter = page.locator('#tagFilterPanel');
+  await tagFilter.getByText('Цвета меток', { exact: true }).click();
+  await tagFilter.getByLabel('Метка', { exact: true }).selectOption('Frontend');
+  const filterColor = tagFilter.getByLabel('Цвет метки', { exact: true });
+  await filterColor.selectOption('11');
+  assert.equal(await frontendChoice.getAttribute('data-tone'), '11');
+  assert.equal(await mixedTags.filter({ hasText: 'Frontend' }).getAttribute('data-tone'), '11');
+  await filterColor.selectOption('');
+  assert.equal(await frontendChoice.getAttribute('data-tone'), await page.evaluate(() => String(QaReportTags.tone('Frontend'))));
+  assert.equal(await page.locator('#resetReportStatusFilter').isDisabled(), true);
+  await filterColor.selectOption('11');
+  await tagFilter.getByText('Цвета меток', { exact: true }).click();
   await page.getByRole('button', { name: 'Показать: Frontend', exact: true }).click();
   await page.getByRole('button', { name: 'Скрыть метки', exact: true }).click();
   await page.getByRole('button', { name: 'Скрыть: Backend', exact: true }).click();
@@ -133,6 +150,7 @@ async function main() {
   await page.screenshot({ path: path.join(artifacts, 'graphite-filter.png'), fullPage: true });
   await page.getByRole('button', { name: 'Просмотр', exact: true }).click();
   assert.equal(await page.locator('#previewModal .qa-tag').count(), 1);
+  assert.equal(await page.locator('#previewModal .qa-tag').getAttribute('data-tone'), '11');
   await page.screenshot({ path: path.join(artifacts, 'graphite-preview.png'), fullPage: true });
   await page.keyboard.press('Escape');
   await page.click('#resetReportStatusFilter');
@@ -143,11 +161,14 @@ async function main() {
   await page.locator('[data-selection-row="api"]').check();
   await page.locator('[data-selection-row="form"]').check();
   await page.locator('#selectionTagsButton').click();
-  await input.fill('Проверить повторно'); await input.press('Enter');
+  await input.fill('Проверить повторно');
+  await page.getByLabel('Цвет новой метки').selectOption('5');
+  await input.press('Enter');
   await page.getByRole('button', { name: 'Добавить метки', exact: true }).click();
   assert.deepEqual(await page.evaluate(() => draft.sections[0].rows.slice(0, 2).map(QaReportTags.rowNames)), [
     ['Backend', 'Нужна аналитика', 'Проверить повторно'], ['Frontend', 'Проверить повторно'],
   ]);
+  assert.deepEqual(await page.locator('.qa-tags-cell .qa-tag').filter({ hasText: 'Проверить повторно' }).evaluateAll(chips => chips.map(chip => chip.dataset.tone)), ['5', '5']);
   await page.locator('#selectionExit').click();
   await page.evaluate(() => { window.tagScopeResult = askPublishScope(); });
   const publishTags = page.locator('#tagScope-publish');

@@ -2997,9 +2997,15 @@ function createRowElement(section, row, number) {
     });
     if (window.QaReportTags.isColumn(column)) {
       td.classList.add("qa-tags-column");
+      const reportId = draft.draftId;
+      const resolveAnchor = () => draft.draftId === reportId
+        ? elements.sections.querySelector(`[data-section-id="${CSS.escape(section.id)}"] [data-row-id="${CSS.escape(row.id)}"] [data-column-id="${CSS.escape(column.id)}"] .qa-tags-cell`)
+        : null;
       td.append(window.QaReportTags.cell(row.cells[column.id], {
         ...tagEditorOptions(),
+        resolveAnchor,
         change(values) {
+          if (draft.draftId !== reportId) return;
           flushDraftFromDom();
           const current = draft.sections.find(item => item.id === section.id)?.rows.find(item => item.id === row.id);
           if (!current) return;
@@ -3010,7 +3016,6 @@ function createRowElement(section, row, number) {
         close() {
           renderSections();
           renderSummary();
-          return elements.sections.querySelector(`[data-row-id="${CSS.escape(row.id)}"] [data-column-id="${CSS.escape(column.id)}"] .qa-tags-cell`);
         },
       }));
       tr.append(td); return;

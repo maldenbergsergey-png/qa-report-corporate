@@ -44,7 +44,8 @@ async function main() {
   assert.equal(await page.locator('#tagFilterButton use').getAttribute('href'), '#icon-tag');
   await page.locator('#tagFilterButton').click();
   assert.equal(await page.getByText('Меток пока нет', { exact: true }).isVisible(), true);
-  const tagColumns = page.getByRole('checkbox', { name: 'Столбец меток', exact: true });
+  const tagColumns = page.locator('#tagFilterPanel .qa-editor-tag-column input');
+  assert.equal(await page.getByRole('checkbox', { name: 'Добавить столбец с метками', exact: true }).count(), 1);
   assert.equal(await tagColumns.isVisible(), true);
   assert.equal(await tagColumns.isChecked(), false);
   assert.equal(await page.locator('#tagFilterPanel input:visible').count(), 1);
@@ -71,6 +72,7 @@ async function main() {
     return [tags.length, section.rows.every(row => row.cells[tags[0].id] === '')];
   })), [[1, true], [1, true]]);
   assert.equal(await page.locator('.qa-tags-cell').count(), 3);
+  assert.equal(await page.getByRole('checkbox', { name: 'Показывать столбец меток', exact: true }).isChecked(), true);
   await tagColumns.uncheck();
   assert.equal(await page.locator('.qa-tags-cell').count(), 0);
   await tagColumns.check();
@@ -103,7 +105,7 @@ async function main() {
   assert.equal(await picker.getByRole('checkbox', { name: 'Backend (локальная)' }).isChecked(), true);
   assert.equal(await picker.getByRole('button', { name: '+ Создать локальную метку' }).isVisible(), false);
   await input.fill('Нужна аналитика'); await input.press('Enter');
-  await page.screenshot({ path: path.join(artifacts, 'graphite-picker.png'), fullPage: true });
+  await page.screenshot({ path: path.join(artifacts, 'graphite-picker.png'), fullPage: false });
   await input.press('Escape');
   await page.locator('[data-row-id="form"] .qa-tags-cell').click();
   await input.fill('Frontend'); await input.press('Enter'); await input.press('Escape');
@@ -287,13 +289,13 @@ async function main() {
     await page.evaluate(theme => applyTheme(theme), theme);
     await page.locator('[data-row-id="api"] .qa-tags-cell').click();
     assert.ok(await page.locator('.qa-tags-picker').evaluate(node => { const r = node.getBoundingClientRect(); return r.width <= 430 && r.height <= 490 && r.bottom <= innerHeight; }));
-    await page.screenshot({ path: path.join(artifacts, `${theme}-compact.png`), fullPage: true });
+    await page.screenshot({ path: path.join(artifacts, `${theme}-compact.png`), fullPage: false });
     await input.press('Escape');
   }
   await page.setViewportSize({ width: 390, height: 844 });
   await page.locator('[data-row-id="api"] .qa-tags-cell').click();
   assert.ok(await page.locator('.qa-tags-picker').evaluate(node => { const r = node.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; }));
-  await page.screenshot({ path: path.join(artifacts, 'mobile-picker.png'), fullPage: true });
+  await page.screenshot({ path: path.join(artifacts, 'mobile-picker.png'), fullPage: false });
   await input.press('Escape');
   await page.locator('#tagFilterButton').click();
   assert.ok(await page.locator('#tagFilterPanel > details').evaluate(node => {
@@ -312,11 +314,13 @@ async function main() {
   assert.equal(inputBounds.x, chipBounds.x);
   assert.ok(Math.abs(inputBounds.width - chipBounds.width) < 5);
   assert.deepEqual(await nameField.evaluate(node => [...node.parentElement.children].slice(-3).map(item =>
-    item.getAttribute("aria-label")?.split(" «")[0] || item.textContent)), ['Редактировать метку', 'Удалить метку', 'Локальная']);
+    item.getAttribute("aria-label")?.split(" «")[0] || item.textContent)), ['Сохранить название метки', 'Удалить метку', 'Локальная']);
   const typeAlignment = await picker.locator('.qa-tag-type').evaluateAll(nodes => nodes.map(node => node.getBoundingClientRect().right));
   assert.equal(new Set(typeAlignment).size, 1);
+  const saveName = picker.getByRole('button', { name: 'Сохранить название метки «Backend»', exact: true });
+  assert.equal(await saveName.locator('use').getAttribute('href'), '#icon-check');
   await nameField.fill('API');
-  await nameField.press('Enter');
+  assert.equal(await page.locator('[data-row-id="api"] .qa-tag').filter({ hasText: /^Backend$/ }).count(), 1);
   await picker.getByRole('button', { name: 'Изменить цвет', exact: true }).click();
   const colorTrigger = picker.getByRole('button', { name: 'Изменить цвет', exact: true });
   assert.equal(await colorTrigger.getAttribute('aria-expanded'), 'true');
@@ -338,9 +342,13 @@ async function main() {
   assert.equal(await saveColor.evaluate(button => getComputedStyle(button).borderTopLeftRadius), '10px');
   await colorCode.fill('#AB68E7');
   assert.equal(await colorPicker.locator('.qa-tag').count(), 0);
+  assert.ok(await colorCode.evaluate(node => {
+    const field = node.getBoundingClientRect(), popup = node.closest('.qa-tag-color-popover').getBoundingClientRect();
+    return Math.abs((field.left + field.right) - (popup.left + popup.right)) < 2;
+  }));
   assert.equal(await nameField.inputValue(), 'API');
   assert.equal(await nameField.evaluate(node => node.style.getPropertyValue('--tag-color')), '#AB68E7');
-  await page.screenshot({ path: path.join(artifacts, 'edit-color.png'), fullPage: true });
+  await page.screenshot({ path: path.join(artifacts, 'edit-color.png'), fullPage: false });
   const [pickerBounds, paletteBounds] = await Promise.all([picker.boundingBox(), colorPicker.boundingBox()]);
   const x = Math.floor(pickerBounds.x) - 6, y = Math.floor(pickerBounds.y) - 6;
   const right = Math.ceil(paletteBounds.x + paletteBounds.width) + 6;
@@ -348,7 +356,11 @@ async function main() {
   await page.screenshot({ path: path.join(artifacts, 'edit-tag-detail.png'), clip: { x, y, width: right - x, height: bottom - y } });
   await colorPicker.getByRole('button', { name: 'Отмена', exact: true }).click();
   await page.waitForFunction(() => document.querySelector('.qa-tag-name-input')?.style.getPropertyValue('--tag-color') === '#B87878');
+  assert.equal(await page.locator('[data-row-id="api"] .qa-tag').filter({ hasText: /^Backend$/ }).count(), 1);
+  await saveName.click();
+  assert.equal(await nameField.count(), 0);
   assert.equal(await page.locator('[data-row-id="api"] .qa-tag').filter({ hasText: /^API$/ }).evaluate(node => node.style.getPropertyValue('--tag-color')), '#B87878');
+  await picker.getByRole('button', { name: 'Редактировать метку «API»', exact: true }).click();
   await picker.getByRole('button', { name: 'Сделать глобальной' }).click();
   assert.equal(await picker.getByRole('checkbox', { name: 'API (глобальная)' }).isChecked(), true);
   const snapshot = await page.evaluate(async () => {
@@ -379,10 +391,13 @@ async function main() {
   await picker.getByRole('checkbox', { name: 'API (глобальная)' }).check();
   await picker.getByRole('button', { name: 'Редактировать метку «API»', exact: true }).click();
   await nameField.fill('API v2');
-  // Clicking the colour control also commits the edited name.
+  // Saving colour preserves the pending name. Enter saves that name separately.
   await picker.getByRole('button', { name: 'Изменить цвет', exact: true }).click();
   await colorCode.fill('#AB68E7');
   await colorPicker.getByRole('button', { name: 'Сохранить', exact: true }).click();
+  assert.equal(await nameField.inputValue(), 'API v2');
+  assert.equal(await page.locator('.qa-tags-cell .qa-tag').first().textContent(), 'API');
+  await nameField.press('Enter');
   await input.press('Escape');
   await page.evaluate(() => applyDraftLocally(window.reportBeforeTagTest));
   assert.equal(await page.locator('[data-row-id="api"] .qa-tag').filter({ hasText: /^API v2$/ }).evaluate(node => node.style.getPropertyValue('--tag-color')), '#AB68E7');
@@ -410,6 +425,60 @@ async function main() {
   }));
   await colorPicker.getByRole('button', { name: 'Отмена', exact: true }).click();
   await input.press('Escape');
+  await page.setViewportSize({ width: 1440, height: 760 });
+  await page.evaluate(() => {
+    const library = loadTagLibrary();
+    for (let i = 1; i <= 16; i++) library.push({ id: crypto.randomUUID(), name: `Метка ${i}`, color: null });
+    storeTagLibrary(library);
+    const section = draft.sections[0];
+    for (let i = 0; i < 8; i++) section.rows.push(createRow(section.columns));
+    renderSections();
+    window.scrollTo(0, 0);
+  });
+  const rowAnchor = page.locator('[data-row-id="api"] .qa-tags-cell');
+  await rowAnchor.click();
+  const fixedBounds = await picker.boundingBox();
+  const anchorBounds = await rowAnchor.boundingBox();
+  assert.ok(Math.min(Math.abs(fixedBounds.y - anchorBounds.y - anchorBounds.height),
+    Math.abs(anchorBounds.y - fixedBounds.y - fixedBounds.height)) <= 11);
+  await picker.getByRole('button', { name: 'Глобальные', exact: true }).click();
+  assert.deepEqual(await picker.boundingBox(), fixedBounds);
+  await picker.getByRole('button', { name: 'В этом чек-листе', exact: true }).click();
+  assert.deepEqual(await picker.boundingBox(), fixedBounds);
+  await picker.getByRole('button', { name: 'Глобальные', exact: true }).click();
+  const list = picker.locator('.qa-tag-list');
+  const bottomItem = list.locator('.qa-tag-item').last();
+  const editLast = bottomItem.getByRole('button', { name: 'Редактировать метку «Метка 16»' });
+  await list.evaluate(node => { node.scrollTop = node.scrollHeight; });
+  assert.equal(await picker.isVisible(), true);
+  await editLast.click();
+  await page.waitForFunction(() => {
+    const list = document.querySelector('.qa-tag-list');
+    const bounds = list.getBoundingClientRect();
+    const row = list.querySelector('.is-editing').getBoundingClientRect();
+    return row.top >= bounds.top && row.bottom <= bounds.bottom + 1;
+  });
+  await nameField.press('Escape');
+  await bottomItem.getByRole('button', { name: 'Удалить метку «Метка 16» из чек-листа', exact: true }).click();
+  await page.waitForFunction(() => {
+    const list = document.querySelector('.qa-tag-list');
+    const bounds = list.getBoundingClientRect();
+    const row = list.querySelector('.qa-tag-confirm').closest('.qa-tag-item').getBoundingClientRect();
+    return row.top >= bounds.top && row.bottom <= bounds.bottom + 1;
+  });
+  assert.ok(await page.evaluate(() => {
+    const before = window.scrollY;
+    window.scrollBy(0, before > 60 ? -60 : 110);
+    return window.scrollY !== before;
+  }));
+  await picker.waitFor({ state: 'hidden' });
+  await page.setViewportSize({ width: 820, height: 860 });
+  await rowAnchor.click();
+  const tableScroll = page.locator('[data-section-id="test-section"] .table-scroll');
+  assert.ok(await tableScroll.evaluate(node => node.scrollWidth > node.clientWidth));
+  await tableScroll.evaluate(node => { node.scrollLeft = node.scrollLeft ? 0 : node.scrollWidth; });
+  await picker.waitFor({ state: 'hidden' });
+
   // The real shared reader consumes a safe, structured snapshot, with no HTML injection.
   const id = 'a'.repeat(32);
   await page.route(fixture.origin + '/shared-report/' + id, route => route.fulfill({ contentType: 'text/html', body: fs.readFileSync(path.join(root, 'shared-report.html'), 'utf8') }));

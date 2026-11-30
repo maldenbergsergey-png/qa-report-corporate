@@ -336,6 +336,11 @@
       const rect = anchor.getBoundingClientRect();
       const width = panel.offsetWidth, height = panel.offsetHeight;
       const margin = 12, gap = 10;
+      const listBounds = anchor.closest(".qa-tag-list")?.getBoundingClientRect();
+      if (listBounds && (rect.bottom <= listBounds.top || rect.top >= listBounds.bottom)) {
+        panel.hidePopover();
+        return;
+      }
       const centerX = rect.left + rect.width / 2, centerY = rect.top + rect.height / 2;
       const clamp = (value, size, viewport) => Math.max(margin, Math.min(value, viewport - size - margin));
       const fitsRight = parent.right + gap + width <= innerWidth - margin;
@@ -373,10 +378,10 @@
     code.focus({ preventScroll: true });
   }
 
-  function picker(anchor, { values = [], getSource, getLibrary, mutateTag, openSettings, change, bulk = false, close = () => {} }) {
+  function picker(anchor, { values = [], getSource, getLibrary, mutateTag, openSettings, change, resolveAnchor, bulk = false, close = () => {} }) {
     document.querySelectorAll(".qa-tags-picker:popover-open").forEach(panel => panel.hidePopover());
     let selected = uniqueEntries(values);
-    let tab = "all", editing = null, removing = null;
+    let tab = "all", editing = null, removing = null, editedName = "";
     const order = new Map();
     const panel = node("div", "qa-tags-picker");
     panel.popover = "auto";
@@ -392,11 +397,26 @@
     tabs.setAttribute("role", "group");
     tabs.setAttribute("aria-label", "Область меток");
     for (const [value, caption] of [["all", "Все"], ["global", "Глобальные"], ["local", "В этом чек-листе"]]) {
-      const tabButton = button(caption, "", () => { tab = value; editing = null; removing = null; paint(); });
+      const tabButton = button(caption, "", () => {
+        tab = value;
+        editing = null;
+        removing = null;
+        notice.textContent = "";
+        paint();
+        list.scrollTop = 0;
+      });
       tabButton.dataset.scope = value;
       tabs.append(tabButton);
     }
     const list = node("div", "qa-tag-list");
+    list.addEventListener("focusin", event => {
+      const item = event.target.closest(".qa-tag-item");
+      if (!item) return;
+      const bounds = list.getBoundingClientRect();
+      const row = item.getBoundingClientRect();
+      if (row.top < bounds.top || row.height > bounds.height) list.scrollTop += row.top - bounds.top;
+      else if (row.bottom > bounds.bottom) list.scrollTop += row.bottom - bounds.bottom;
+    });
     const notice = node("p", "qa-tag-error");
     notice.setAttribute("role", "alert");
     const create = button("+ Создать локальную метку", "qa-tag-link qa-tag-create", () => {
@@ -419,9 +439,10 @@
       tab = "local";
       search.value = "";
       paint();
-      search.focus();
+      position();
+      search.focus({ preventScroll: true });
     }
-    function update(entry, patch, redraw = true) {
+    function update(entry, patch) {
       const id = entryKey(entry);
       try {
         const pending = bulk && !entry.id && !allEntries(getSource()).some(item => entryKey(item) === id);
@@ -430,26 +451,42 @@
           : mutateTag(entry, patch);
         selected = uniqueEntries(selected.flatMap(item => entryKey(item) !== id ? [item] : next ? [next] : []));
         if (next && !order.has(entryKey(next))) order.set(entryKey(next), order.get(id));
-        editing = next && !patch.promote ? entryKey(next) : null;
+        editing = next && patch.color !== undefined ? entryKey(next) : null;
         if (patch.promote && tab === "local") tab = "all";
         removing = null;
         notice.textContent = "";
-        if (redraw) {
-          paint();
-          const row = next && [...list.querySelectorAll(".qa-tag-item-row")].find(item =>
-            item.firstElementChild.dataset.tagKey === entryKey(next));
-          (row?.querySelector("button[aria-expanded]") || search).focus({ preventScroll: true });
-        } else if (next) Object.assign(entry, next);
+        paint();
+        position();
+        focusEditAction(next && entryKey(next));
         return next;
       } catch (error) {
         notice.textContent = error.message;
         return false;
       }
     }
+    function focusEditAction(id) {
+      const actions = [...list.querySelectorAll("[data-tag-edit-action]")];
+      (actions.find(action => action.dataset.tagEditAction === id) || search).focus({ preventScroll: true });
+    }
+    function saveName(entry) {
+      const next = name(editedName);
+      if (!next) {
+        notice.textContent = "Введите название метки.";
+        list.querySelector(".qa-tag-name-input")?.focus({ preventScroll: true });
+      } else if (next === entry.name) {
+        editing = null;
+        notice.textContent = "";
+        paint();
+        focusEditAction(entryKey(entry));
+      } else if (update(entry, { name: next }) === false) {
+        list.querySelector(".qa-tag-name-input")?.focus({ preventScroll: true });
+      }
+    }
     function toggle(entry, checked) {
       selected = checked ? uniqueEntries([...selected, entry]) : selected.filter(item => entryKey(item) !== entryKey(entry));
       if (!bulk) change(selected, "set");
       paint();
+      position();
       const check = [...list.querySelectorAll('input[type="checkbox"]')].find(input => input.dataset.tagKey === entryKey(entry));
       check?.focus({ preventScroll: true });
     }
@@ -472,41 +509,49 @@
         check.dataset.tagKey = id;
         check.setAttribute("aria-label", `${entry.name} (${global ? "глобальная" : "локальная"})`);
         check.addEventListener("change", () => toggle(entry, check.checked));
-        const edit = iconButton("pencil", `Редактировать метку «${entry.name}»`, () => {
-          const current = entryKey(entry);
-          editing = editing === current ? null : current;
-          removing = null;
-          paint();
-          if (editing) list.querySelector(".qa-tag-name-input")?.select();
-        });
-        edit.setAttribute("aria-expanded", String(editing === id));
+        const isEditing = editing === id;
+        const edit = isEditing
+          ? iconButton("check", `Сохранить название метки «${entry.name}»`, () => saveName(entry))
+          : iconButton("pencil", `Редактировать метку «${entry.name}»`, () => {
+            editing = id;
+            editedName = entry.name;
+            removing = null;
+            notice.textContent = "";
+            paint();
+            const input = list.querySelector(".qa-tag-name-input");
+            input.focus({ preventScroll: true });
+            input.select();
+          });
+        edit.dataset.tagEditAction = id;
+        if (isEditing) edit.classList.add("qa-tag-save-name");
         const remove = iconButton("trash", `Удалить метку «${entry.name}» из чек-листа`, () => {
-          removing = entryKey(entry); editing = null; paint();
-          list.querySelector(".qa-tag-confirm button")?.focus();
+          removing = id;
+          editing = null;
+          notice.textContent = "";
+          paint();
+          list.querySelector(".qa-tag-confirm button")?.focus({ preventScroll: true });
         });
         let chip = tagChip(entry, colors);
-        if (editing === id) {
+        if (isEditing) {
           chip = node("input", "qa-tag qa-tag-name-input");
-          chip.value = entry.name; chip.maxLength = 160;
+          chip.value = editedName;
+          chip.maxLength = 160;
           chip.setAttribute("aria-label", "Название метки");
           paintChip(chip, entry, colors);
-          chip.addEventListener("change", () => {
-            const next = name(chip.value);
-            if (next === entry.name) return;
-            // Keep the active row mounted so clicking another action also works after a rename.
-            update(entry, { name: next }, false);
-            chip.value = entry.name;
-            check.dataset.tagKey = entryKey(entry);
-            check.setAttribute("aria-label", `${entry.name} (${global ? "глобальная" : "локальная"})`);
+          chip.addEventListener("input", () => {
+            editedName = chip.value;
+            notice.textContent = "";
           });
           chip.addEventListener("keydown", event => {
-            if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); chip.blur(); }
+            if (event.isComposing) return;
+            if (event.key === "Enter") { event.preventDefault(); saveName(entry); }
             if (event.key === "Escape") {
               event.stopPropagation();
               event.preventDefault();
-              chip.value = entry.name;
               editing = null;
+              notice.textContent = "";
               paint();
+              focusEditAction(id);
             }
           });
         }
@@ -532,7 +577,11 @@
         if (removing === id) {
           const confirm = node("div", "qa-tag-item-actions qa-tag-confirm");
           confirm.append(node("span", "", "Убрать из всех пунктов?"),
-            button("Отмена", "qa-tag-link", () => { removing = null; paint(); }),
+            button("Отмена", "qa-tag-link", () => {
+              removing = null;
+              paint();
+              focusEditAction(id);
+            }),
             button("Удалить", "qa-tag-link qa-tag-danger", () => update(entry, { remove: true })));
           block.append(confirm);
         }
@@ -572,26 +621,61 @@
     panel.append(settings);
     document.body.append(panel);
     paint();
-    function position() {
-      const rect = anchor.isConnected ? anchor.getBoundingClientRect() : previousRect;
-      panel.style.left = `${Math.max(12, Math.min(rect.left, innerWidth - panel.offsetWidth - 12))}px`;
-      panel.style.top = `${Math.max(12, Math.min(rect.bottom + 6, innerHeight - panel.offsetHeight - 12))}px`;
+    const anchorElement = () => resolveAnchor ? resolveAnchor() : anchor;
+    let anchorRect, pageX, pageY;
+    function visibleAnchor() {
+      const trigger = anchorElement();
+      const rect = trigger?.getBoundingClientRect();
+      if (!rect?.width || !rect.height || rect.bottom <= 0 || rect.top >= innerHeight || rect.right <= 0 || rect.left >= innerWidth) return null;
+      return rect;
     }
-    const previousRect = anchor.getBoundingClientRect();
-    const observer = new ResizeObserver(position);
+    function position() {
+      const rect = visibleAnchor();
+      if (!rect) { panel.hidePopover(); return; }
+      anchorRect = rect;
+      pageX = window.scrollX;
+      pageY = window.scrollY;
+      const margin = 12, gap = 10;
+      const width = panel.offsetWidth;
+      const paletteWidth = parseFloat(getComputedStyle(panel).getPropertyValue("--tag-palette-width"));
+      let left = Math.max(margin, Math.min(rect.left, innerWidth - width - margin));
+      // Leave room on the closer side of the picker when the viewport can hold both panels.
+      const lastLeftForRightPalette = innerWidth - margin - paletteWidth - gap - width;
+      const firstLeftForLeftPalette = margin + paletteWidth + gap;
+      if (lastLeftForRightPalette >= margin && left > lastLeftForRightPalette && left < firstLeftForLeftPalette) {
+        left = left - lastLeftForRightPalette <= firstLeftForLeftPalette - left ? lastLeftForRightPalette : firstLeftForLeftPalette;
+      }
+      const above = rect.top - gap - margin, below = innerHeight - margin - rect.bottom - gap;
+      const minimumHeight = bulk ? 355 : 310;
+      panel.style.setProperty("--tag-picker-space", `${Math.max(minimumHeight, above, below)}px`);
+      const height = panel.offsetHeight;
+      const top = below >= height || below >= above ? rect.bottom + gap : rect.top - gap - height;
+      panel.style.left = `${left}px`;
+      panel.style.top = `${Math.max(margin, Math.min(top, innerHeight - height - margin))}px`;
+    }
+    function dismissOnChecklistScroll(event) {
+      if (event.target instanceof Node && panel.contains(event.target)) return;
+      const rect = visibleAnchor();
+      // A table rebuild can restore the same scroll position on a new element.
+      if (!rect || !anchorRect || window.scrollX !== pageX || window.scrollY !== pageY ||
+        Math.abs(rect.top - anchorRect.top) > 1 || Math.abs(rect.left - anchorRect.left) > 1) {
+        panel.hidePopover();
+      }
+    }
     panel.addEventListener("toggle", event => {
       if (event.newState !== "closed") return;
-      observer.disconnect();
       window.removeEventListener("resize", position);
+      document.removeEventListener("scroll", dismissOnChecklistScroll, true);
       panel.remove();
-      const target = close() || anchor;
-      if (target.isConnected && !document.querySelector("#jiraSettingsModal:not([hidden])")) target.focus({ preventScroll: true });
+      close();
+      const target = anchorElement();
+      if (target?.isConnected && !document.querySelector("#jiraSettingsModal:not([hidden])")) target.focus({ preventScroll: true });
     });
     panel.showPopover();
     position();
-    observer.observe(panel);
     window.addEventListener("resize", position);
-    search.focus();
+    document.addEventListener("scroll", dismissOnChecklistScroll, true);
+    search.focus({ preventScroll: true });
     return panel;
   }
   function cell(value, options) {
@@ -807,12 +891,20 @@
       control.append(node("span", "", entry.name), marker); target(entry).append(control); controls.set(entry, { control, marker });
     }
     const empty = node("p", "qa-tags-hint"); root.append(empty);
-    const options = node("div", "qa-tags-publication-options"); root.append(options);
-    function check(caption, field) {
-      const label = node("label", "qa-tags-check"), input = node("input"); input.type = "checkbox";
-      input.addEventListener("change", () => { current[field] = input.checked; emit(field); }); label.append(input, node("span", "", caption)); options.append(label); return input;
+    const options = node("div", "qa-tags-publication-options");
+    root.append(options);
+    const footer = editor ? node("div", "qa-editor-tag-column") : options;
+    if (editor) root.append(footer);
+    function check(caption, field, container = options) {
+      const label = node("label", "qa-tags-check"), input = node("input");
+      input.type = "checkbox";
+      input.addEventListener("change", () => { current[field] = input.checked; emit(field); });
+      label.append(input, node("span", "", caption));
+      container.append(label);
+      return input;
     }
-    const untagged = check(editor ? "Без меток" : "Включать пункты без меток", "untagged"), showTags = check(editor ? "Столбец меток" : "Показывать метки получателю", "showTags");
+    const untagged = check(editor ? "Без меток" : "Включать пункты без меток", "untagged");
+    const showTags = check(editor ? "" : "Показывать метки получателю", "showTags", footer);
     function paint() {
       for (const [value, { control, count }] of modeButtons) {
         control.setAttribute("aria-pressed", String(mode === value)); count.textContent = current[value].length || ""; count.hidden = !current[value].length;
@@ -839,7 +931,8 @@
       reset.disabled = !active(current);
       if (editor) {
         modes.hidden = !choices.length; hint.hidden = true;
-        untagged.closest("label").hidden = !choices.length && current.untagged;
+        options.hidden = !choices.length && current.untagged;
+        showTags.nextElementSibling.textContent = coverage === "all" ? "Показывать столбец меток" : "Добавить столбец с метками";
         modeRow.hidden = !choices.length && !active(current); list.hidden = !choices.length;
         if (!choices.length) {
           empty.classList.add("qa-tags-editor-empty");

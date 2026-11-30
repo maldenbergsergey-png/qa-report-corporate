@@ -1,9 +1,9 @@
 // Corporate navigation ALWAYS reaches the server's existing session gate.
 // No editor HTML, user data, login responses or API results are cached.
-const CACHE_NAME = 'qa-report-corporate-assets-v216';
+const CACHE_NAME = 'qa-report-corporate-assets-v217';
 const SHELL = [
   "/share-exclusions.js?v=1", "/share-exclusions.css?v=1",
-  "/checklist-tags.js?v=12", "/checklist-tags.css?v=15",
+  "/checklist-tags.js?v=13", "/checklist-tags.css?v=16",
   "/history-controls.js?v=3", "/history-controls.css?v=3",
   "/task-context.js?v=1", "/task-context-ui.js?v=4", "/task-context.css?v=4",
   "/personal-mcp-settings.js?v=3",
@@ -25,16 +25,16 @@ const SHELL = [
   "/history-content.js?v=2",
   "/report-file.js?v=12",
   "/file-preview.js?v=4",
-  "/import-options.js?v=8", "/import-wizard.js?v=7",
+  "/import-options.js?v=8", "/import-wizard.js?v=8",
   "/attachment-limits.js?v=1",
   "/jira-attachment-reuse.js?v=5",
   "/attachment-import.js?v=6", "/local-import-client.js?v=14",
   "/checklist-table.js?v=4",
   "/icons/icon-192.png?v=2", "/icons/icon-512.png?v=2",
   "/icons/brand-light.png?v=2", "/icons/brand-dark.png",
-  '/report-view.css?v=9', '/report-view.js?v=16', '/styles.css?v=174', '/app.js?v=201', '/pwa.js?v=6',
+  '/report-view.css?v=9', '/report-view.js?v=17', '/styles.css?v=174', '/app.js?v=202', '/pwa.js?v=6',
   '/jira-markup-import.js?v=15', '/checklist-selection.js?v=7',
-  '/checklist-numbering.js?v=4', '/release-notes.js?v=163',
+  '/checklist-numbering.js?v=4', '/release-notes.js?v=164',
   '/favicon.svg?v=2', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',
 ];
 self.addEventListener('install', event => {

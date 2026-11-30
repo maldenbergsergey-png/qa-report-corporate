@@ -257,7 +257,7 @@
                 const plain = document.createElement("div"); plain.textContent = root.QaReportTags.read(row.cells[column.id]).join("\n"); row.cells[column.id] = plain.innerHTML.replace(/\n/g, "<br>");
               }
               column.type = value;
-              if (value === "tags") for (const row of section.rows) row.cells[column.id] = root.QaReportTags.html(root.QaReportTags.read(row.cells[column.id]));
+              if (value === "tags") for (const row of section.rows) row.cells[column.id] = root.QaReportTags.html(root.QaReportTags.entries(row.cells[column.id]));
               changed();
             })));
             block.append(field(column.title, select(`column-${column.id}`, `Действие для «${column.title}», ${section.title}`, options, action, value => {
@@ -339,7 +339,7 @@
         const body = el("tbody");
         for (const row of rows) {
           const line = el("tr"); line.append(el("td", "", labels.get(row.id)));
-          for (const column of section.columns) { const cell = el("td"); if (column.type === "tags") root.QaReportTags.view(cell, root.QaReportTags.read(row.cells[column.id])); else cell.textContent = plain(row.cells[column.id]) || "—"; line.append(cell); }
+          for (const column of section.columns) { const cell = el("td"); if (column.type === "tags") root.QaReportTags.view(cell, root.QaReportTags.entries(row.cells[column.id]), source.tagColors); else cell.textContent = plain(row.cells[column.id]) || "—"; line.append(cell); }
           line.append(el("td", "", row.status || "Не сопоставлен")); body.append(line);
         }
         table.append(body); scroll.append(table); panel.append(scroll);

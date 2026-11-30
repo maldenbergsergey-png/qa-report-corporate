@@ -23,12 +23,18 @@
     "Жёлтый", "Бирюзовый", "Зелёный", "Розовый", "Лаймовый", "Лавандовый",
   ];
   const validTone = color => Number.isInteger(color) && color >= 0 && color < palette.length;
+  const hexColor = value => typeof value === "string" && /^#[0-9a-f]{6}$/i.test(value) ? value.toUpperCase() : null;
+  const validColor = value => hexColor(value) ?? (validTone(value) ? value : null);
+  const validId = value => typeof value === "string" && /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/.test(value);
+  const referencePrefix = "\u0000";
+  const hues = [220, 280, 160, 40, 320, 200, 100, 0, 140, 240, 20, 300, 60, 180, 120, 340, 80, 260];
+
   function normalizeColors(value) {
     if (!value || typeof value !== "object" || Array.isArray(value)) return {};
     const entries = [];
     for (const [label, color] of Object.entries(value)) {
       const normalized = key(label);
-      if (normalized && validTone(color)) entries.push([normalized, color]);
+      if (normalized && validColor(color) !== null) entries.push([normalized, validColor(color)]);
     }
     return Object.fromEntries(entries);
   }
@@ -45,26 +51,94 @@
     for (const char of key(value)) hash = ((hash * 31) + char.codePointAt(0)) >>> 0;
     return hash % 6;
   }
-  function read(value) {
-    const html = String(value || "");
-    const encoded = [...html.matchAll(/\bdata-qa-tag="([^"]*)"/g)].map(match => decode(match[1]));
-    if (encoded.length) return unique(encoded);
-    return unique(decode(html.replace(/<(?:br\b[^>]*|\/p|\/div)>/gi, "\n").replace(/<[^>]*>/g, "")).split(/\r?\n/));
+  function normalizeEntry(value) {
+    const label = name(typeof value === "string" ? value : value?.name);
+    if (!label) return null;
+    return { name: label, id: validId(value?.id) ? value.id : null, color: validColor(value?.color) };
   }
+  const entryKey = entry => entry.id ? referencePrefix + entry.id : key(entry.name);
+  const filterValue = entry => entry.id ? entryKey(entry) : entry.name;
+  const filterKey = value => value.startsWith(referencePrefix) ? value : key(value);
+  function uniqueEntries(values) {
+    const seen = new Set();
+    return values.map(normalizeEntry).filter(entry => entry && !seen.has(entryKey(entry)) && seen.add(entryKey(entry)));
+  }
+  function normalizeLibrary(values) {
+    const seen = new Set();
+    return uniqueEntries(Array.isArray(values) ? values : []).filter(entry => entry.id &&
+      !seen.has(key(entry.name)) && seen.add(key(entry.name)));
+  }
+  function entries(value) {
+    const markup = String(value || "");
+    const chips = [...markup.matchAll(/<span\b([^>]*)>([^<]*)<\/span>/gi)].flatMap(([, attrs, label]) => {
+      const classes = /\bclass="([^"]*)"/.exec(attrs)?.[1].split(/\s+/) || [];
+      const encoded = /\bdata-qa-tag="([^"]*)"/.exec(attrs)?.[1];
+      if (!classes.includes("qa-tag") && encoded === undefined) return [];
+      const id = classes.find(item => item.startsWith("qa-tag-ref-"))?.slice(11);
+      const color = classes.find(item => item.startsWith("qa-tag-color-"))?.slice(13);
+      return [{ name: decode(encoded ?? label), id, color: color ? (color.length === 6 ? "#" + color : Number(color)) : null }];
+    });
+    if (chips.length) return uniqueEntries(chips).slice(0, 100);
+    return uniqueEntries(decode(markup.replace(/<(?:br\b[^>]*|\/p|\/div)>/gi, "\n").replace(/<[^>]*>/g, "")).split(/\r?\n/)).slice(0, 100);
+  }
+  const read = value => entries(value).map(entry => entry.name);
   function wiki(value) {
     return name(value).replace(/\\/g, "&#92;").replace(/([!{}\[\]|*_+\-^~])/g, "\\$1");
   }
+  function entryColor(entry, colors) {
+    return entry.color ?? validColor(colors?.[key(entry.name)]) ?? tone(entry.name);
+  }
   function html(values, colors) {
-    return unique(values).map(value => `<span class="qa-tag" data-qa-tag="${escape(value)}" data-tone="${tone(value, colors)}">${escape(value)}</span>`).join("<br>");
+    return uniqueEntries(values).slice(0, 100).map(entry => {
+      const color = entryColor(entry, colors);
+      // Portable sanitizers retain class and text. These classes carry validated tag metadata.
+      const classes = ["qa-tag", entry.id && `qa-tag-ref-${entry.id}`,
+        entry.color !== null && `qa-tag-color-${String(entry.color).replace("#", "")}`].filter(Boolean).join(" ");
+      const hex = hexColor(color);
+      return `<span class="${classes}" data-qa-tag="${escape(entry.name)}" data-tone="${hex ? tone(entry.name) : color}"${hex ? ` data-custom-color style="--tag-color:${hex}"` : ""}>${escape(entry.name)}</span>`;
+    }).join("<br>");
   }
   const isColumn = column => column?.type === "tags";
   const isTitle = title => /^(метки|теги|tags|labels)$/i.test(String(title || "").trim());
-  function rowNames(row) {
-    return unique(Object.values(row?.cells || {}).flatMap(value => /\bdata-qa-tag=|\bclass=["'][^"']*\bqa-tag\b/.test(String(value)) ? read(value) : []));
+  function rowEntries(row) {
+    return uniqueEntries(Object.values(row?.cells || {}).flatMap(value =>
+      /\bdata-qa-tag=|\bclass=["'][^"']*\bqa-tag\b/.test(String(value)) ? entries(value) : []));
   }
-  function allNames(source) {
+  const rowNames = row => unique(rowEntries(row).map(entry => entry.name));
+  function allEntries(source) {
     const sections = Array.isArray(source) ? source : source?.sections || [];
-    return unique(sections.flatMap(section => section.rows.flatMap(rowNames))).sort((a, b) => a.localeCompare(b, "ru"));
+    return uniqueEntries(sections.flatMap(section => section.rows.flatMap(rowEntries))).sort((a, b) => a.name.localeCompare(b.name, "ru"));
+  }
+  const allNames = source => unique(allEntries(source).map(entry => entry.name));
+  function editEntries(sections, edit) {
+    let changed = false;
+    for (const section of sections) {
+      for (const column of section.columns.filter(isColumn)) {
+        for (const row of section.rows) {
+          const before = entries(row.cells[column.id]);
+          const after = before.map(edit).filter(Boolean);
+          if (before.length === after.length && before.every((entry, index) => entry === after[index])) continue;
+          row.cells[column.id] = html(after);
+          changed = true;
+        }
+      }
+    }
+    return changed;
+  }
+  function refreshLibraryEntries(sections, library) {
+    if (!library.length) return false;
+    const byId = new Map(library.map(entry => [entry.id, entry]));
+    return editEntries(sections, entry => {
+      const current = byId.get(entry.id);
+      return current && (current.name !== entry.name || current.color !== entry.color) ? current : entry;
+    });
+  }
+  function filterValues(values) {
+    if (!Array.isArray(values)) return [];
+    const seen = new Set();
+    return values.filter(value => typeof value === "string").map(value =>
+      value.startsWith(referencePrefix) && validId(value.slice(1)) ? value : name(value))
+      .filter(value => value && !seen.has(filterKey(value)) && seen.add(filterKey(value))).slice(0, 100);
   }
   function colorsForSections(colors, sections) {
     const remaining = new Map(Object.entries(normalizeColors(colors)));
@@ -82,16 +156,18 @@
     return Object.fromEntries(used);
   }
   function scope(value = {}) {
-    return { include: unique(value?.include), exclude: unique(value?.exclude), untagged: value?.untagged !== false, showTags: value?.showTags !== false };
+    return { include: filterValues(value?.include), exclude: filterValues(value?.exclude), untagged: value?.untagged !== false, showTags: value?.showTags !== false };
   }
   function active(value) {
     const v = scope(value);
     return Boolean(v.include.length || v.exclude.length || !v.untagged);
   }
   function matches(row, value) {
-    const v = scope(value), tags = new Set(rowNames(row).map(key));
+    const v = scope(value);
+    if (!v.include.length && !v.exclude.length && v.untagged) return true;
+    const tags = new Set(rowEntries(row).map(entryKey));
     if (!tags.size) return v.untagged;
-    return !v.exclude.some(tag => tags.has(key(tag))) && (!v.include.length || v.include.some(tag => tags.has(key(tag))));
+    return !v.exclude.some(tag => tags.has(filterKey(tag))) && (!v.include.length || v.include.some(tag => tags.has(filterKey(tag))));
   }
   function filter(sections, value) {
     const v = scope(value);
@@ -103,25 +179,28 @@
   function normalizeSections(sections) {
     for (const section of sections || []) for (const column of section.columns || []) {
       if (!isColumn(column)) continue;
-      for (const row of section.rows || []) row.cells[column.id] = html(read(row.cells[column.id]));
+      for (const row of section.rows || []) row.cells[column.id] = html(entries(row.cells[column.id]));
     }
     return sections;
   }
+  function paintChip(chip, entry, colors) {
+    const color = entryColor(entry, colors);
+    const hex = hexColor(color);
+    chip.dataset.tone = hex ? tone(entry.name) : color;
+    chip.toggleAttribute("data-custom-color", Boolean(hex));
+    if (hex) chip.style.setProperty("--tag-color", hex);
+    else chip.style.removeProperty("--tag-color");
+  }
+  function tagChip(entry, colors) {
+    const chip = node("span", "qa-tag", entry.name);
+    paintChip(chip, entry, colors);
+    return chip;
+  }
   function view(target, values, colors) {
-    const container = document.createElement("div"); container.className = "qa-tags";
-    for (const value of unique(values)) {
-      const chip = document.createElement("span"); chip.className = "qa-tag"; chip.dataset.tone = tone(value, colors);
-      chip.textContent = value; container.append(chip);
-    }
+    const container = node("div", "qa-tags");
+    for (const entry of uniqueEntries(values)) container.append(tagChip(entry, colors));
     target.append(container);
     return container;
-  }
-  const recentKey = "qa-report-recent-tags-v1";
-  function recent() {
-    try { return unique(JSON.parse(localStorage.getItem(recentKey) || "[]")).slice(0, 20); } catch { return []; }
-  }
-  function remember(values) {
-    try { localStorage.setItem(recentKey, JSON.stringify(unique([...values, ...recent()]).slice(0, 20))); } catch {}
   }
   const node = (tag, cls, text) => { const el = document.createElement(tag); if (cls) el.className = cls; if (text !== undefined) el.textContent = text; return el; };
   function button(text, cls, action) {
@@ -131,159 +210,528 @@
     const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg"); svg.classList.add("ui-icon"); svg.setAttribute("aria-hidden", "true");
     const use = document.createElementNS("http://www.w3.org/2000/svg", "use"); use.setAttribute("href", `#icon-${id}`); svg.append(use); return svg;
   };
-  function selectField(caption, options) {
-    const label = node("label", "qa-tags-color-field");
-    const select = node("select");
-    select.setAttribute("aria-label", caption);
-    for (const [value, title] of options) {
-      const option = node("option", "", title);
-      option.value = value;
-      select.append(option);
+  function iconButton(symbol, label, action) {
+    const control = button("", "qa-tags-icon", action);
+    control.append(icon(symbol));
+    control.title = label;
+    control.setAttribute("aria-label", label);
+    return control;
+  }
+  function colorValues(color) {
+    const hex = hexColor(color);
+    if (!hex) return [hues[color] ?? 220, 68, 93];
+    const [red, green, blue] = hex.slice(1).match(/../g).map(part => parseInt(part, 16) / 255);
+    const high = Math.max(red, green, blue), low = Math.min(red, green, blue), delta = high - low;
+    let hue = 0;
+    if (delta) {
+      if (high === red) hue = (green - blue) / delta;
+      else if (high === green) hue = 2 + (blue - red) / delta;
+      else hue = 4 + (red - green) / delta;
     }
-    const control = node("span", "qa-tags-color-select");
-    control.append(select, icon("chevron-down"));
-    label.append(node("span", "", caption), control);
-    return { label, select };
+    return [(60 * hue + 360) % 360, high ? 100 * delta / high : 0, high * 100];
   }
-  function colorField(caption) {
-    return selectField(caption, [["", "Автоматически"], ...palette.entries()]);
+  function colorHex(hue, saturation, brightness) {
+    const value = brightness / 100, chroma = value * saturation / 100;
+    const channel = n => {
+      const k = (n + hue / 60) % 6;
+      return Math.round(255 * (value - chroma * Math.max(0, Math.min(k, 4 - k, 1)))).toString(16).padStart(2, "0");
+    };
+    return ("#" + channel(5) + channel(3) + channel(1)).toUpperCase();
   }
-  const selectedTone = select => select.value === "" ? null : Number(select.value);
+  function colorEditor(entry, color, changed, { showPreview = true } = {}) {
+    let [hue, saturation, brightness] = colorValues(color);
+    const editor = node("div", "qa-tag-color-editor");
+    const spectrum = node("div", "qa-tag-spectrum");
+    const plane = node("div", "qa-tag-color-plane");
+    plane.tabIndex = 0;
+    plane.setAttribute("role", "group");
+    plane.setAttribute("aria-label", "Насыщенность и яркость. Используйте стрелки или введите код цвета");
+    const marker = node("span", "qa-tag-color-marker");
+    marker.setAttribute("aria-hidden", "true");
+    plane.append(marker);
+    const slider = node("input", "qa-tag-hue");
+    slider.type = "range"; slider.min = "0"; slider.max = "360"; slider.step = "1";
+    slider.setAttribute("aria-label", "Оттенок");
+    spectrum.append(plane, slider);
+    const details = node("div", "qa-tag-color-details");
+    const preview = showPreview ? tagChip(entry) : null;
+    const code = node("input", "qa-tag-color-code");
+    code.maxLength = 7; code.spellcheck = false;
+    code.setAttribute("aria-label", "Код цвета");
+    if (preview) details.append(preview);
+    details.append(code);
+    editor.append(spectrum, details);
+    const clamp = value => Math.max(0, Math.min(100, value));
+    function paint(writeCode = true) {
+      const hex = colorHex(hue, saturation, brightness);
+      plane.style.setProperty("--picker-hue", String(hue));
+      marker.style.left = `${saturation}%`;
+      marker.style.top = `${100 - brightness}%`;
+      slider.value = String(Math.round(hue));
+      if (writeCode) {
+        code.value = hex;
+        code.removeAttribute("aria-invalid");
+      }
+      if (preview) paintChip(preview, { ...entry, color: hex });
+      return hex;
+    }
+    const update = () => { changed(paint()); };
+    function point(event) {
+      const bounds = plane.getBoundingClientRect();
+      saturation = clamp((event.clientX - bounds.left) * 100 / bounds.width);
+      brightness = clamp((bounds.bottom - event.clientY) * 100 / bounds.height);
+      update();
+    }
+    plane.addEventListener("pointerdown", event => {
+      plane.setPointerCapture(event.pointerId);
+      point(event);
+    });
+    plane.addEventListener("pointermove", event => { if (plane.hasPointerCapture(event.pointerId)) point(event); });
+    plane.addEventListener("keydown", event => {
+      if (!["ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"].includes(event.key)) return;
+      event.preventDefault();
+      const step = event.shiftKey ? 10 : 2;
+      if (event.key === "ArrowLeft") saturation = clamp(saturation - step);
+      if (event.key === "ArrowRight") saturation = clamp(saturation + step);
+      if (event.key === "ArrowUp") brightness = clamp(brightness + step);
+      if (event.key === "ArrowDown") brightness = clamp(brightness - step);
+      update();
+    });
+    slider.addEventListener("input", () => { hue = Number(slider.value); update(); });
+    code.addEventListener("input", () => {
+      const value = hexColor(code.value);
+      code.setAttribute("aria-invalid", String(!value));
+      if (!value) { changed(null); return; }
+      [hue, saturation, brightness] = colorValues(value);
+      paint(false);
+      changed(value);
+    });
+    paint();
+    return { editor, code, preview };
+  }
+  function openColorPicker(anchor, chip, entry, color, save) {
+    const panel = node("div", "qa-tag-color-popover");
+    panel.popover = "auto";
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", "Цвет метки");
+    let current = color;
+    const actions = node("div", "qa-tags-actions");
+    const apply = button("Сохранить", "qa-tag-color-save", () => {
+      panel.hidePopover();
+      save(current);
+    });
+    const { editor, code } = colorEditor(entry, color, next => {
+      current = next;
+      apply.disabled = !next;
+      if (next) paintChip(chip, { ...entry, color: next });
+    }, { showPreview: false });
+    actions.append(button("Отмена", "qa-tag-color-cancel", () => panel.hidePopover()), apply);
+    const content = node("div", "qa-tag-color-content");
+    content.append(editor, actions);
+    panel.append(content);
+    anchor.after(panel); // Nest the popover so it can open over the label picker.
+    anchor.setAttribute("aria-expanded", "true");
+    function position() {
+      const parent = anchor.closest(".qa-tags-picker")?.getBoundingClientRect() || anchor.getBoundingClientRect();
+      const rect = anchor.getBoundingClientRect();
+      const width = panel.offsetWidth, height = panel.offsetHeight;
+      const margin = 12, gap = 10;
+      const centerX = rect.left + rect.width / 2, centerY = rect.top + rect.height / 2;
+      const clamp = (value, size, viewport) => Math.max(margin, Math.min(value, viewport - size - margin));
+      const fitsRight = parent.right + gap + width <= innerWidth - margin;
+      const fitsLeft = parent.left - gap - width >= margin;
+      if (fitsRight || fitsLeft) {
+        const top = clamp(rect.top - 20, height, innerHeight);
+        panel.dataset.side = fitsRight ? "right" : "left";
+        panel.style.left = `${fitsRight ? parent.right + gap : parent.left - gap - width}px`;
+        panel.style.top = `${top}px`;
+        panel.style.setProperty("--color-pointer-offset", `${Math.max(15, Math.min(centerY - top, height - 15))}px`);
+      } else {
+        const left = clamp(centerX - width / 2, width, innerWidth);
+        const below = innerHeight - rect.bottom >= rect.top;
+        panel.dataset.side = below ? "below" : "above";
+        panel.style.left = `${left}px`;
+        panel.style.top = `${clamp(below ? rect.bottom + gap : rect.top - gap - height, height, innerHeight)}px`;
+        panel.style.setProperty("--color-pointer-offset", `${Math.max(15, Math.min(centerX - left, width - 15))}px`);
+      }
+    }
+    panel.addEventListener("toggle", event => {
+      if (event.newState !== "closed") return;
+      window.removeEventListener("resize", position);
+      document.removeEventListener("scroll", position, true);
+      if (chip.isConnected) paintChip(chip, { ...entry, color });
+      panel.remove();
+      if (anchor.isConnected) {
+        anchor.setAttribute("aria-expanded", "false");
+        anchor.focus({ preventScroll: true });
+      }
+    });
+    panel.showPopover();
+    position();
+    window.addEventListener("resize", position);
+    document.addEventListener("scroll", position, true);
+    code.focus({ preventScroll: true });
+  }
 
-  function picker(anchor, { values = [], getSource, change, bulk = false, close = () => {} }) {
-    document.querySelectorAll(".qa-tags-picker").forEach(el => el.hidePopover());
-    let selected = unique(values);
-    const pendingColors = Object.create(null);
-    let newLabel = "";
-    const panel = node("div", "qa-tags-picker"); panel.popover = "auto"; panel.setAttribute("role", "dialog"); panel.setAttribute("aria-label", bulk ? "Метки выбранных пунктов" : "Метки пункта");
-    const heading = node("div", "qa-tags-heading"); heading.append(node("strong", "", "Метки"), button("", "qa-tags-close", () => panel.hidePopover()));
-    heading.lastChild.append(icon("x"));
-    heading.lastChild.setAttribute("aria-label", "Закрыть метки");
-    const search = node("input", "qa-tags-search"); search.placeholder = "Найти или создать метку"; search.maxLength = 160; search.setAttribute("aria-label", "Название метки или поиск");
-    const color = colorField("Цвет новой метки");
-    const chosen = node("div", "qa-tags-chosen"), list = node("div", "qa-tags-options");
-    const choices = () => unique([...selected, ...allNames(getSource()), ...recent()]);
-    const assignedColors = () => Object.fromEntries(selected.map(key).filter(label => Object.hasOwn(pendingColors, label)).map(label => [label, pendingColors[label]]));
-    const commit = () => { remember(selected); if (!bulk) change([...selected], "set", assignedColors()); };
-    function add(value, create = false) {
-      if (create) pendingColors[key(value)] = selectedTone(color.select);
-      selected = unique([...selected, value]); search.value = ""; commit(); paint(); search.focus();
+  function picker(anchor, { values = [], getSource, getLibrary, mutateTag, openSettings, change, bulk = false, close = () => {} }) {
+    document.querySelectorAll(".qa-tags-picker:popover-open").forEach(panel => panel.hidePopover());
+    let selected = uniqueEntries(values);
+    let tab = "all", editing = null, removing = null;
+    const order = new Map();
+    const panel = node("div", "qa-tags-picker");
+    panel.popover = "auto";
+    panel.setAttribute("role", "dialog");
+    panel.setAttribute("aria-label", bulk ? "Метки выбранных пунктов" : "Метки пункта");
+    const heading = node("div", "qa-tags-heading");
+    heading.append(node("strong", "", "Метки"), iconButton("x", "Закрыть метки", () => panel.hidePopover()));
+    const search = node("input", "qa-tags-search");
+    search.placeholder = "Найти или создать метку";
+    search.maxLength = 160;
+    search.setAttribute("aria-label", "Название метки или поиск");
+    const tabs = node("div", "qa-tag-tabs");
+    tabs.setAttribute("role", "group");
+    tabs.setAttribute("aria-label", "Область меток");
+    for (const [value, caption] of [["all", "Все"], ["global", "Глобальные"], ["local", "В этом чек-листе"]]) {
+      const tabButton = button(caption, "", () => { tab = value; editing = null; removing = null; paint(); });
+      tabButton.dataset.scope = value;
+      tabs.append(tabButton);
     }
-    color.select.addEventListener("change", () => {
-      const chip = list.querySelector(".qa-tag-create .qa-tag");
-      if (chip) chip.dataset.tone = selectedTone(color.select) ?? tone(newLabel);
+    const list = node("div", "qa-tag-list");
+    const notice = node("p", "qa-tag-error");
+    notice.setAttribute("role", "alert");
+    const create = button("+ Создать локальную метку", "qa-tag-link qa-tag-create", () => {
+      if (name(search.value)) createLocal();
+      else { tab = "local"; paint(); search.focus(); }
     });
+    function choices() {
+      const catalog = uniqueEntries([...getLibrary(), ...selected, ...allEntries(getSource())]);
+      for (const entry of catalog) {
+        const id = entryKey(entry);
+        if (!order.has(id)) order.set(id, order.size);
+      }
+      return catalog.sort((a, b) => order.get(entryKey(a)) - order.get(entryKey(b)));
+    }
+    function createLocal() {
+      const value = name(search.value);
+      if (!value || choices().some(entry => key(entry.name) === key(value))) return;
+      selected = uniqueEntries([...selected, value]);
+      if (!bulk) change(selected, "set");
+      tab = "local";
+      search.value = "";
+      paint();
+      search.focus();
+    }
+    function update(entry, patch, redraw = true) {
+      const id = entryKey(entry);
+      try {
+        const pending = bulk && !entry.id && !allEntries(getSource()).some(item => entryKey(item) === id);
+        const next = pending && !patch.promote
+          ? patch.remove ? null : normalizeEntry({ ...entry, ...patch })
+          : mutateTag(entry, patch);
+        selected = uniqueEntries(selected.flatMap(item => entryKey(item) !== id ? [item] : next ? [next] : []));
+        if (next && !order.has(entryKey(next))) order.set(entryKey(next), order.get(id));
+        editing = next && !patch.promote ? entryKey(next) : null;
+        if (patch.promote && tab === "local") tab = "all";
+        removing = null;
+        notice.textContent = "";
+        if (redraw) {
+          paint();
+          const row = next && [...list.querySelectorAll(".qa-tag-item-row")].find(item =>
+            item.firstElementChild.dataset.tagKey === entryKey(next));
+          (row?.querySelector("button[aria-expanded]") || search).focus({ preventScroll: true });
+        } else if (next) Object.assign(entry, next);
+        return next;
+      } catch (error) {
+        notice.textContent = error.message;
+        return false;
+      }
+    }
+    function toggle(entry, checked) {
+      selected = checked ? uniqueEntries([...selected, entry]) : selected.filter(item => entryKey(item) !== entryKey(entry));
+      if (!bulk) change(selected, "set");
+      paint();
+      const check = [...list.querySelectorAll('input[type="checkbox"]')].find(input => input.dataset.tagKey === entryKey(entry));
+      check?.focus({ preventScroll: true });
+    }
     function paint() {
-      const colors = { ...getSource().tagColors, ...pendingColors };
-      chosen.replaceChildren();
-      for (const value of selected) {
-        const chip = button(value + " ×", "qa-tag qa-tag-remove", () => { selected = selected.filter(item => key(item) !== key(value)); commit(); paint(); search.focus(); });
-        chip.dataset.tone = tone(value, colors); chip.setAttribute("aria-label", `Снять метку «${value}»`); chosen.append(chip);
-      }
-      chosen.hidden = !selected.length; list.replaceChildren();
-      const query = name(search.value), label = key(query), available = choices();
-      const isNew = Boolean(label && !available.some(value => key(value) === label));
-      color.label.hidden = !isNew;
-      if (label !== newLabel) {
-        newLabel = label;
-        color.select.value = colors[label] ?? "";
-      }
-      if (isNew) {
-        const create = button("", "qa-tag-option qa-tag-create", () => add(query, true));
-        create.setAttribute("aria-label", `Создать метку «${query}»`);
-        view(create, [query], { [label]: selectedTone(color.select) }); create.append(node("span", "qa-tag-create-action", "Создать"));
-        list.append(create);
-      }
-      for (const value of available.filter(value => key(value).includes(key(query)))) {
-        const alreadySelected = selected.some(item => key(item) === key(value));
-        if (alreadySelected && !query) continue;
-        if (alreadySelected) {
-          const option = node("div", "qa-tag-option qa-tag-selected"); option.setAttribute("role", "status");
-          view(option, [value], colors); option.append(node("span", "qa-tag-create-action", "Уже добавлена")); list.append(option);
-        } else {
-          const option = button("", "qa-tag-option", () => add(value)); view(option, [value], colors); list.append(option);
+      const scroll = list.scrollTop;
+      const library = getLibrary(), globals = new Set(library.map(entry => entry.id));
+      const colors = getSource().tagColors;
+      const query = key(search.value);
+      const catalog = choices();
+      const active = new Set(selected.map(entryKey));
+      for (const control of tabs.children) control.setAttribute("aria-pressed", String(control.dataset.scope === tab));
+      list.replaceChildren();
+      for (const entry of catalog) {
+        const global = globals.has(entry.id), id = entryKey(entry);
+        if (!key(entry.name).includes(query) || (tab === "global" && !global) || (tab === "local" && global)) continue;
+        const block = node("div", "qa-tag-item");
+        const row = node("div", "qa-tag-item-row");
+        const check = node("input");
+        check.type = "checkbox"; check.checked = active.has(id);
+        check.dataset.tagKey = id;
+        check.setAttribute("aria-label", `${entry.name} (${global ? "глобальная" : "локальная"})`);
+        check.addEventListener("change", () => toggle(entry, check.checked));
+        const edit = iconButton("pencil", `Редактировать метку «${entry.name}»`, () => {
+          const current = entryKey(entry);
+          editing = editing === current ? null : current;
+          removing = null;
+          paint();
+          if (editing) list.querySelector(".qa-tag-name-input")?.select();
+        });
+        edit.setAttribute("aria-expanded", String(editing === id));
+        const remove = iconButton("trash", `Удалить метку «${entry.name}» из чек-листа`, () => {
+          removing = entryKey(entry); editing = null; paint();
+          list.querySelector(".qa-tag-confirm button")?.focus();
+        });
+        let chip = tagChip(entry, colors);
+        if (editing === id) {
+          chip = node("input", "qa-tag qa-tag-name-input");
+          chip.value = entry.name; chip.maxLength = 160;
+          chip.setAttribute("aria-label", "Название метки");
+          paintChip(chip, entry, colors);
+          chip.addEventListener("change", () => {
+            const next = name(chip.value);
+            if (next === entry.name) return;
+            // Keep the active row mounted so clicking another action also works after a rename.
+            update(entry, { name: next }, false);
+            chip.value = entry.name;
+            check.dataset.tagKey = entryKey(entry);
+            check.setAttribute("aria-label", `${entry.name} (${global ? "глобальная" : "локальная"})`);
+          });
+          chip.addEventListener("keydown", event => {
+            if (event.key === "Enter" && !event.isComposing) { event.preventDefault(); chip.blur(); }
+            if (event.key === "Escape") {
+              event.stopPropagation();
+              event.preventDefault();
+              chip.value = entry.name;
+              editing = null;
+              paint();
+            }
+          });
         }
+        const type = node("span", "qa-tag-type", global ? "Глобальная" : "Локальная");
+        row.append(check, chip, edit, remove, type);
+        block.append(row);
+        if (editing === id) {
+          const actions = node("div", "qa-tag-item-actions");
+          const color = entryColor(entry, colors);
+          const colorButton = button("", "qa-tag-link qa-tag-edit-color", () => {
+            openColorPicker(colorButton, chip, entry, entryColor(entry, colors), selectedColor => update(entry, { color: selectedColor }));
+          });
+          const swatch = node("span", "qa-tag-swatch");
+          swatch.style.backgroundColor = hexColor(color) || colorHex(...colorValues(color));
+          colorButton.setAttribute("aria-haspopup", "dialog");
+          colorButton.setAttribute("aria-expanded", "false");
+          colorButton.append(swatch, "Изменить цвет");
+          actions.append(colorButton);
+          if (!global) actions.append(button("Сделать глобальной", "qa-tag-link", () => update(entry, { promote: true })));
+          block.append(actions);
+          block.classList.add("is-editing");
+        }
+        if (removing === id) {
+          const confirm = node("div", "qa-tag-item-actions qa-tag-confirm");
+          confirm.append(node("span", "", "Убрать из всех пунктов?"),
+            button("Отмена", "qa-tag-link", () => { removing = null; paint(); }),
+            button("Удалить", "qa-tag-link qa-tag-danger", () => update(entry, { remove: true })));
+          block.append(confirm);
+        }
+        list.append(block);
       }
-      const createOption = list.querySelector(".qa-tag-create"); if (createOption) list.append(createOption);
-      list.hidden = !list.children.length;
+      if (!list.children.length) list.append(node("p", "qa-tags-hint", query ? "Метки не найдены" : "Меток пока нет"));
+      create.hidden = tab === "global" || (query && catalog.some(entry => key(entry.name) === query));
+      list.scrollTop = scroll;
     }
-    search.addEventListener("input", paint);
+    search.addEventListener("input", () => { editing = null; removing = null; notice.textContent = ""; paint(); });
     search.addEventListener("keydown", event => {
-      if (event.key === "Enter" && !event.isComposing && name(search.value)) {
-        event.preventDefault();
-        const query = name(search.value), available = choices();
-        const exact = available.find(value => key(value) === key(query));
-        const existing = exact || available.find(value => key(value).includes(key(query)) && !selected.some(item => key(item) === key(value))) || available.find(value => key(value).includes(key(query)));
-        if (existing && selected.some(value => key(value) === key(existing))) { paint(); return; }
-        add(existing || query, !existing);
-      }
+      if (event.key !== "Enter" || event.isComposing || !name(search.value)) return;
+      event.preventDefault();
+      const query = key(search.value);
+      const candidates = choices().filter(entry => key(entry.name).includes(query) &&
+        (tab === "all" || (tab === "global") === getLibrary().some(tag => tag.id === entry.id)));
+      const match = candidates.find(entry => key(entry.name) === query) || candidates[0];
+      if (match) {
+        if (!selected.some(entry => entryKey(entry) === entryKey(match))) toggle(match, true);
+        search.focus();
+      } else if (tab !== "global") createLocal();
     });
-    panel.append(heading, search, chosen, color.label, list);
+    const settings = button("", "qa-tags-open-settings", () => { panel.hidePopover(); openSettings(); });
+    settings.append(icon("settings"), "Управление глобальными метками", icon("arrow-right"));
+    const searchField = node("div", "qa-tag-picker-search");
+    searchField.append(icon("search"), search);
+    panel.append(heading, searchField, tabs, list, notice, create);
     if (bulk) {
       const actions = node("div", "qa-tags-actions");
-      actions.append(button("Снять метки", "button button-secondary", () => { if (selected.length) { change(selected, "remove"); panel.hidePopover(); } }),
-        button("Добавить метки", "button button-primary", () => { if (selected.length) { remember(selected); change(selected, "add", assignedColors()); panel.hidePopover(); } }));
+      actions.append(button("Снять метки", "button button-secondary", () => {
+        if (selected.length) { change(selected, "remove"); panel.hidePopover(); }
+      }), button("Добавить метки", "button button-primary", () => {
+        if (selected.length) { change(selected, "add"); panel.hidePopover(); }
+      }));
       panel.append(actions);
     }
-    document.body.append(panel); paint();
-    const rect = anchor.getBoundingClientRect();
-    panel.style.left = `${Math.max(12, Math.min(rect.left, innerWidth - Math.min(320, innerWidth - 24) - 12))}px`;
-    const position = () => {
+    panel.append(settings);
+    document.body.append(panel);
+    paint();
+    function position() {
+      const rect = anchor.isConnected ? anchor.getBoundingClientRect() : previousRect;
+      panel.style.left = `${Math.max(12, Math.min(rect.left, innerWidth - panel.offsetWidth - 12))}px`;
       panel.style.top = `${Math.max(12, Math.min(rect.bottom + 6, innerHeight - panel.offsetHeight - 12))}px`;
-    };
+    }
+    const previousRect = anchor.getBoundingClientRect();
     const observer = new ResizeObserver(position);
     panel.addEventListener("toggle", event => {
       if (event.newState !== "closed") return;
       observer.disconnect();
+      window.removeEventListener("resize", position);
       panel.remove();
-      close();
-      if (anchor.isConnected) anchor.focus({ preventScroll: true });
+      const target = close() || anchor;
+      if (target.isConnected && !document.querySelector("#jiraSettingsModal:not([hidden])")) target.focus({ preventScroll: true });
     });
     panel.showPopover();
     position();
     observer.observe(panel);
+    window.addEventListener("resize", position);
     search.focus();
     return panel;
   }
-  function cell(value, getSource, change, closed) {
-    let values = read(value);
-    const control = button("", "qa-tags-cell", () => picker(control, { values, getSource, change(next, action, colors) { values = next; change(next, colors); paint(); }, close: closed }));
-    control.setAttribute("aria-label", "Изменить метки пункта"); control.setAttribute("aria-haspopup", "dialog");
+  function cell(value, options) {
+    let values = entries(value);
+    const control = button("", "qa-tags-cell", () => picker(control, {
+      ...options,
+      values,
+      change(next) { values = next; options.change(next); paint(); },
+    }));
+    control.setAttribute("aria-label", "Изменить метки пункта");
+    control.setAttribute("aria-haspopup", "dialog");
     function paint() {
       control.replaceChildren();
-      if (values.length) view(control, values, getSource().tagColors);
+      if (values.length) view(control, values, options.getSource().tagColors);
       else control.append(node("span", "qa-tags-placeholder", "+ Добавить метки"));
     }
-    paint(); return control;
+    paint();
+    return control;
   }
-  function createFilter(source, initial, changed, { display = true, title = "Метки", compact = false, tagColumnCoverage, changeColor, onLayout } = {}) {
+
+  function librarySettings(host, initial, dirty) {
+    let library = normalizeLibrary(initial);
+    let selected = library[0]?.id;
+    const list = node("div", "qa-tag-library-list");
+    const detail = node("div", "qa-tag-library-detail");
+    const rows = node("div", "qa-tag-library-body");
+    const add = button("+ Добавить метку", "qa-tag-link qa-tag-library-add", () => {
+      let suffix = 1, label = "Новая метка";
+      while (library.some(entry => key(entry.name) === key(label))) label = `Новая метка ${++suffix}`;
+      const entry = { id: crypto.randomUUID(), name: label, color: null };
+      library.push(entry);
+      selected = entry.id;
+      dirty();
+      paint();
+      detail.querySelector(".qa-tags-search").select();
+    });
+    host.replaceChildren(rows);
+    rows.append(list, detail);
+    function paintList() {
+      list.replaceChildren();
+      if (!library.length) list.append(node("p", "qa-tags-hint", "Глобальных меток пока нет"));
+      for (const entry of library) {
+        const row = node("div", "qa-tag-library-row");
+        row.classList.toggle("active", selected === entry.id);
+        const open = () => { selected = entry.id; paint(); detail.querySelector(".qa-tags-search")?.focus(); };
+        const control = button("", "qa-tag-library-select", open);
+        control.append(tagChip(entry));
+        row.append(control, iconButton("pencil", `Редактировать метку «${entry.name}»`, open),
+          iconButton("trash", `Удалить глобальную метку «${entry.name}»`, () => {
+            library = library.filter(item => item.id !== entry.id);
+            if (selected === entry.id) selected = library[0]?.id;
+            dirty();
+            paint();
+            add.focus();
+          }));
+        list.append(row);
+      }
+      list.append(add);
+    }
+    function paint() {
+      paintList();
+      detail.replaceChildren();
+      const entry = library.find(item => item.id === selected);
+      if (!entry) return;
+      const field = node("label", "qa-tag-library-field");
+      const input = node("input", "qa-tags-search");
+      input.value = entry.name; input.maxLength = 160;
+      field.append(node("span", "", "Название"), input);
+      const heading = node("h4", "", "Метка");
+      const { editor, code, preview } = colorEditor(entry, entryColor(entry), color => {
+        if (color) {
+          entry.color = color;
+          dirty();
+          paintList();
+        }
+      });
+      input.addEventListener("input", () => {
+        entry.name = input.value;
+        preview.textContent = name(entry.name);
+        dirty();
+        paintList();
+      });
+      const presets = node("div", "qa-tag-presets");
+      for (const color of [7, 3, 8, 0, 17, 11]) {
+        const preset = button("", "qa-tag-swatch", () => {
+          entry.color = color; dirty(); paint();
+        });
+        preset.title = palette[color];
+        preset.setAttribute("aria-label", palette[color]);
+        preset.style.backgroundColor = colorHex(...colorValues(color));
+        presets.append(preset);
+      }
+      detail.append(heading, field, node("span", "", "Цвет"), editor, presets);
+      detail.validateColor = () => {
+        if (code.getAttribute("aria-invalid") === "true") throw new Error("Введите цвет в формате #RRGGBB.");
+      };
+    }
+    paint();
+    return {
+      get value() {
+        detail.validateColor?.();
+        const normalized = normalizeLibrary(library);
+        if (normalized.length !== library.length) throw new Error("Укажите разные непустые названия меток.");
+        return normalized;
+      },
+    };
+  }
+  function filterChoices(source, current) {
+    const missing = [...current.include, ...current.exclude].filter(value => !value.startsWith(referencePrefix));
+    return uniqueEntries([...allEntries(source), ...missing]);
+  }
+  function createFilter(source, initial, changed, { display = true, title = "Метки", compact = false, tagColumnCoverage, library } = {}) {
     if (compact) {
       const details = node("details", "qa-tags-filter qa-tags-filter-editor");
       const summary = node("summary", "", title);
-      details.append(summary, createPublicationFilter(source, initial, changed, { editor: true, tagColumnCoverage, changeColor, onLayout }));
+      details.append(summary, createPublicationFilter(source, initial, changed, { editor: true, tagColumnCoverage, library }));
       return details;
     }
     let current = scope(initial);
     const details = node("details", "qa-tags-filter"), summary = node("summary", ""), body = node("div", "qa-tags-filter-body");
-    const choices = unique([...allNames(source), ...current.include, ...current.exclude]);
+    const choices = filterChoices(source, current);
     details.append(summary, body);
     const refreshSummary = () => { const count = current.include.length + current.exclude.length; summary.textContent = title + (count ? ` · ${count}` : " · все"); details.classList.toggle("qa-tags-filter-active", active(current)); };
     const emit = () => { refreshSummary(); changed(scope(current)); };
     body.append(node("p", "qa-tags-hint", "Включить — любая выбранная метка. Исключить — убрать весь пункт; исключение важнее включения."));
     const list = node("div", "qa-tags-filter-list");
-    for (const value of choices) {
-      const row = node("div", "qa-tags-filter-row"); view(row, [value], source?.tagColors);
-      const modes = node("div", "qa-tags-modes"); modes.setAttribute("role", "group"); modes.setAttribute("aria-label", `Отбор по метке «${value}»`);
-      const paintModes = () => { for (const control of modes.children) control.setAttribute("aria-pressed", String(control.dataset.mode === (current.exclude.some(x => key(x) === key(value)) ? "exclude" : current.include.some(x => key(x) === key(value)) ? "include" : "all"))); };
+    for (const entry of choices) {
+      const value = filterValue(entry);
+      const row = node("div", "qa-tags-filter-row"); view(row, [entry], source?.tagColors);
+      const modes = node("div", "qa-tags-modes"); modes.setAttribute("role", "group"); modes.setAttribute("aria-label", `Отбор по метке «${entry.name}»`);
+      const paintModes = () => { for (const control of modes.children) control.setAttribute("aria-pressed", String(control.dataset.mode === (current.exclude.some(x => filterKey(x) === filterKey(value)) ? "exclude" : current.include.some(x => filterKey(x) === filterKey(value)) ? "include" : "all"))); };
       for (const [mode, caption] of [["all", "Все"], ["include", "Включить"], ["exclude", "Исключить"]]) {
         const control = button(caption, "", () => {
           const hadIncludes = current.include.length > 0;
-          current.include = current.include.filter(x => key(x) !== key(value)); current.exclude = current.exclude.filter(x => key(x) !== key(value));
+          current.include = current.include.filter(x => filterKey(x) !== filterKey(value)); current.exclude = current.exclude.filter(x => filterKey(x) !== filterKey(value));
           if (mode !== "all") current[mode].push(value);
           if (!hadIncludes && current.include.length) { current.untagged = false; untagged.checked = false; }
           paintModes(); emit();
         });
-        control.dataset.mode = mode; control.dataset.focus = `tag-${key(value)}-${mode}`; control.setAttribute("aria-label", `${caption}: ${value}`); modes.append(control);
+        control.dataset.mode = mode; control.dataset.focus = `tag-${entry.id || key(value)}-${mode}`; control.setAttribute("aria-label", `${caption}: ${entry.name}`); modes.append(control);
       }
       paintModes(); row.append(modes); list.append(row);
     }
@@ -302,10 +750,10 @@
     refreshSummary(); return details;
   }
   // Publication controls expose both sets without making users cycle through states.
-  function createPublicationFilter(source, initial, changed, { editor = false, tagColumnCoverage = () => "all", changeColor, onLayout } = {}) {
+  function createPublicationFilter(source, initial, changed, { editor = false, tagColumnCoverage = () => "all", library = [] } = {}) {
     let current = scope(initial), mode = "include";
-    let colors = source?.tagColors;
-    const choices = unique([...allNames(source), ...current.include, ...current.exclude]);
+    const colors = source?.tagColors;
+    const choices = filterChoices(source, current);
     const root = node("section", "qa-tags-publication"); root.setAttribute("aria-label", "Отбор пунктов по меткам");
     const heading = node("div", "qa-tags-publication-heading"), title = node("h3", "", editor ? "Метки" : "Метки пунктов");
     const reset = button("Сбросить", "qa-tags-reset", () => { current = scope({ showTags: current.showTags }); emit(); });
@@ -328,17 +776,35 @@
     search.hidden = choices.length <= 8; search.addEventListener("input", paint); root.append(search);
     const list = node("div", "qa-tags-publication-choices"); list.setAttribute("role", "group"); root.append(list);
     const controls = new Map();
-    for (const value of choices) {
+    const globalIds = new Set(library.map(entry => entry.id));
+    const groups = new Map();
+    function target(entry) {
+      if (!editor) return list;
+      const global = globalIds.has(entry.id);
+      if (!groups.has(global)) {
+        const group = node("div", "qa-tag-filter-group");
+        group.append(node("span", "qa-tag-type", global ? "Глобальные" : "В этом чек-листе"));
+        const chips = node("div", "qa-tags qa-tag-filter-chips");
+        group.append(chips);
+        groups.set(global, { group, chips });
+        if (global) list.prepend(group);
+        else list.append(group);
+      }
+      return groups.get(global).chips;
+    }
+    if (editor) list.classList.add("qa-tag-filter-groups");
+    for (const entry of choices) {
+      const value = filterValue(entry);
       const control = button("", "qa-tag qa-tag-choice", () => {
-        const hadIncludes = current.include.length > 0, selected = current[mode].some(item => key(item) === key(value));
-        current.include = current.include.filter(item => key(item) !== key(value));
-        current.exclude = current.exclude.filter(item => key(item) !== key(value));
+        const hadIncludes = current.include.length > 0, selected = current[mode].some(item => filterKey(item) === filterKey(value));
+        current.include = current.include.filter(item => filterKey(item) !== filterKey(value));
+        current.exclude = current.exclude.filter(item => filterKey(item) !== filterKey(value));
         if (!selected) current[mode].push(value);
         if (!hadIncludes && current.include.length) current.untagged = false;
         emit();
       });
       const marker = icon("check"); marker.classList.add("qa-tag-choice-mark");
-      control.append(node("span", "", value), marker); list.append(control); controls.set(value, { control, marker });
+      control.append(node("span", "", entry.name), marker); target(entry).append(control); controls.set(entry, { control, marker });
     }
     const empty = node("p", "qa-tags-hint"); root.append(empty);
     const options = node("div", "qa-tags-publication-options"); root.append(options);
@@ -347,21 +813,6 @@
       input.addEventListener("change", () => { current[field] = input.checked; emit(field); }); label.append(input, node("span", "", caption)); options.append(label); return input;
     }
     const untagged = check(editor ? "Без меток" : "Включать пункты без меток", "untagged"), showTags = check(editor ? "Столбец меток" : "Показывать метки получателю", "showTags");
-    if (changeColor && choices.length) {
-      const settings = node("details", "qa-tags-color-settings");
-      const tag = selectField("Метка", choices.map(value => [value, value]));
-      const color = colorField("Цвет метки");
-      const updateColor = () => { color.select.value = colors?.[key(tag.select.value)] ?? ""; };
-      tag.select.addEventListener("change", updateColor);
-      color.select.addEventListener("change", () => {
-        colors = changeColor(tag.select.value, selectedTone(color.select));
-        paint();
-      });
-      settings.addEventListener("toggle", onLayout);
-      settings.append(node("summary", "", "Цвета меток"), tag.label, color.label);
-      root.append(settings);
-      updateColor();
-    }
     function paint() {
       for (const [value, { control, count }] of modeButtons) {
         control.setAttribute("aria-pressed", String(mode === value)); count.textContent = current[value].length || ""; count.hidden = !current[value].length;
@@ -369,15 +820,17 @@
       hint.textContent = mode === "include" ? "Выберите любые метки. Без выбора — все метки." : "Пункты с выбранными метками будут исключены целиком.";
       list.setAttribute("aria-label", mode === "include" ? "Метки для включения" : "Метки для исключения");
       let visible = 0;
-      for (const [value, { control, marker }] of controls) {
-        control.dataset.tone = tone(value, colors);
-        const selection = current.exclude.some(item => key(item) === key(value)) ? "exclude" : current.include.some(item => key(item) === key(value)) ? "include" : "none";
+      for (const [entry, { control, marker }] of controls) {
+        const value = filterValue(entry);
+        paintChip(control, entry, colors);
+        const selection = current.exclude.some(item => filterKey(item) === filterKey(value)) ? "exclude" : current.include.some(item => filterKey(item) === filterKey(value)) ? "include" : "none";
         control.dataset.selection = selection; control.setAttribute("aria-pressed", String(selection === mode));
-        control.setAttribute("aria-label", `${editor ? mode === "include" ? "Показать" : "Скрыть" : mode === "include" ? "Включить" : "Исключить"}: ${value}`);
+        control.setAttribute("aria-label", `${editor ? mode === "include" ? "Показать" : "Скрыть" : mode === "include" ? "Включить" : "Исключить"}: ${entry.name}`);
         control.title = editor ? selection === "exclude" ? "Пункты с этой меткой скрыты" : selection === "include" ? "Показаны пункты с этой меткой" : "Без ограничения" : selection === "exclude" ? "Исключена из публикации" : selection === "include" ? "Включена в публикацию" : "Без ограничения";
         marker.toggleAttribute("hidden", selection === "none"); marker.querySelector("use").setAttribute("href", `#icon-${selection === "exclude" ? "x" : "check"}`);
-        control.hidden = !key(value).includes(key(search.value)); if (!control.hidden) visible++;
+        control.hidden = !key(entry.name).includes(key(search.value)); if (!control.hidden) visible++;
       }
+      for (const { group, chips } of groups.values()) group.hidden = !chips.querySelector("button:not([hidden])");
       empty.hidden = visible > 0; empty.textContent = choices.length ? "Метки не найдены" : "В чек-листе пока нет меток.";
       const coverage = tagColumnCoverage();
       untagged.checked = current.untagged;
@@ -398,5 +851,5 @@
     const priority = node("p", "qa-tags-hint qa-tags-priority", "Исключение имеет приоритет, если у пункта несколько меток."); root.append(priority); priority.hidden = editor;
     paint(); return root;
   }
-  return { name, key, unique, tone, normalizeColors, colorsForSections, jiraTone, read, wiki, html, isColumn, isTitle, rowNames, allNames, scope, active, matches, filter, normalizeSections, view, cell, picker, createFilter, createPublicationFilter, editorScope: scope() };
+  return { name, key, unique, tone, validColor, normalizeColors, normalizeLibrary, colorsForSections, jiraTone, read, entries, uniqueEntries, entryKey, filterValue, editEntries, refreshLibraryEntries, wiki, html, isColumn, isTitle, rowNames, allEntries, allNames, scope, active, matches, filter, normalizeSections, view, cell, picker, librarySettings, createFilter, createPublicationFilter, editorScope: scope() };
 });

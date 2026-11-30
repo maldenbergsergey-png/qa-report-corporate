@@ -86,3 +86,24 @@ test('tag names survive the existing corporate and portable HTML sanitizer', () 
   const safeHtml = tags.html(names).replace(/ data-(?:qa-tag|tone)="[^"]*"/g, '');
   assert.deepEqual(tags.rowNames({ cells: { labels: safeHtml } }), names);
 });
+
+test('global references survive portable markup and stay distinct from a local homonym', () => {
+  const id = 'a52b8cc4-fbbe-410e-9486-2ac04bc604d5';
+  const global = { id, name: 'Backend', color: '#8344C4' };
+  const report = fixture();
+  const [backend, , mixed] = report.sections[0].rows;
+  mixed.cells.tags = tags.html([global]);
+  const globalFilter = { include: [tags.filterValue(global)], untagged: false };
+  assert.equal(tags.matches(backend, globalFilter), false);
+  assert.equal(tags.matches(mixed, globalFilter), true);
+  assert.equal(tags.matches(mixed, { include: ['Backend'], untagged: false }), false);
+  const sanitized = mixed.cells.tags.replace(/ (?:data-[\w-]+|style)="[^"]*"/g, '');
+  assert.deepEqual(tags.entries(sanitized), [global]);
+  const updated = { ...global, name: 'API', color: '#2255EE' };
+  assert.equal(tags.refreshLibraryEntries(report.sections, [updated]), true);
+  assert.deepEqual(tags.entries(mixed.cells.tags), [updated]);
+  assert.equal(tags.matches(mixed, globalFilter), true);
+  assert.deepEqual(tags.rowNames(backend), ['Backend']);
+  assert.equal(tags.refreshLibraryEntries(report.sections, []), false);
+  assert.deepEqual(tags.entries(mixed.cells.tags), [updated]);
+});

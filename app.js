@@ -18,6 +18,99 @@ function updateTagToolbar() {
   button.setAttribute("aria-expanded", String(Boolean(document.getElementById("tagFilterPanel").firstElementChild?.open)));
   document.getElementById("selectionTagsButton").disabled = !selectedRowIds.size;
 }
+function loadTagLibrary() {
+  try { return window.QaReportTags.normalizeLibrary(JSON.parse(localStorage.getItem(tagLibraryKey))); }
+  catch { return []; }
+}
+
+function storeTagLibrary(library) {
+  localStorage.setItem(tagLibraryKey, JSON.stringify(library));
+  globalTagLibrary = library;
+}
+
+function refreshTagLibrary() {
+  flushDraftFromDom();
+  globalTagLibrary = loadTagLibrary();
+  if (window.QaReportTags.refreshLibraryEntries(draft.sections, globalTagLibrary)) {
+    renderSections();
+    renderSummary();
+    saveLocalMutationNow();
+  }
+}
+
+function tagEditorOptions() {
+  const draftId = draft.draftId;
+  return {
+    getSource: () => draft,
+    getLibrary: () => globalTagLibrary,
+    openSettings() { openJiraSettings(); setSettingsSection("tags"); },
+    mutateTag(entry, patch) {
+      if (draft.draftId !== draftId) throw new Error("Чек-лист изменился. Откройте метки заново.");
+      const tags = window.QaReportTags;
+      const label = tags.name(patch.name ?? entry.name);
+      if (!label) throw new Error("Введите название метки.");
+      const library = loadTagLibrary();
+      const saved = library.find(item => item.id === entry.id);
+      const color = patch.color ?? saved?.color ?? entry.color ?? draft.tagColors?.[tags.key(entry.name)] ?? null;
+      const sameName = item => tags.key(item.name) === tags.key(label);
+      const oldKey = tags.entryKey(entry);
+      const used = tags.allEntries(draft);
+      const collision = library.find(item => item.id !== saved?.id && sameName(item));
+      let next = patch.remove ? null : { name: label, id: saved?.id || null, color };
+      if (patch.promote) {
+        next = collision || { ...next, id: crypto.randomUUID() };
+        if (!collision) storeTagLibrary([...library, next]);
+      } else if (saved && !patch.remove) {
+        if (collision) throw new Error("Глобальная метка с таким названием уже есть.");
+        storeTagLibrary(library.map(item => item.id === saved.id ? next : item));
+      } else if (!patch.remove && patch.name !== undefined && used.some(item =>
+        !library.some(global => global.id === item.id) && tags.entryKey(item) !== oldKey && sameName(item))) {
+        throw new Error("Локальная метка с таким названием уже есть в чек-листе.");
+      }
+      flushDraftFromDom();
+      const scope = tags.editorScope;
+      const oldFilter = tags.filterValue(entry);
+      for (const field of ["include", "exclude"]) {
+        scope[field] = scope[field].flatMap(value => (entry.id ? value === oldFilter : tags.key(value) === oldKey)
+          ? next ? [tags.filterValue(next)] : [] : [value]);
+      }
+      if (scope.include.length === 0 && !scope.exclude.length && !next) scope.untagged = true;
+      commitSelectionMutation(() => {
+        tags.editEntries(draft.sections, item => tags.entryKey(item) === oldKey ? next : item);
+        if (!entry.id && (!next || tags.entryKey(next) !== oldKey)) delete draft.tagColors[oldKey];
+      });
+      return next;
+    },
+  };
+}
+
+function showTagLibrarySettings() {
+  if (tagLibrarySettings) return;
+  const baseline = JSON.stringify(loadTagLibrary());
+  tagLibrarySettings = {
+    baseline,
+    dirty: false,
+    form: window.QaReportTags.librarySettings(document.getElementById("tagLibrarySettings"), JSON.parse(baseline), () => {
+      tagLibrarySettings.dirty = true;
+      markSettingsDirty();
+    }),
+  };
+}
+
+function saveTagLibrarySettings() {
+  if (!tagLibrarySettings?.dirty) return;
+  if (tagLibrarySettings.baseline !== JSON.stringify(loadTagLibrary())) {
+    tagLibrarySettings = null;
+    showTagLibrarySettings();
+    throw new Error("Список меток изменился в другой вкладке. Настройки обновлены.");
+  }
+  const library = tagLibrarySettings.form.value;
+  storeTagLibrary(library);
+  tagLibrarySettings.baseline = JSON.stringify(library);
+  tagLibrarySettings.dirty = false;
+  refreshTagLibrary();
+}
+
 function tagColumnCoverage() {
   const isTagColumn = window.QaReportTags.isColumn;
   const count = draft.sections.filter(section => section.columns.some(isTagColumn)).length;
@@ -56,12 +149,7 @@ function openTagFilter() {
   }, {
     compact: true,
     tagColumnCoverage,
-    changeColor(value, color) {
-      flushDraftFromDom();
-      commitSelectionMutation(() => applyTagColors({ [api.key(value)]: color }));
-      return draft.tagColors;
-    },
-    onLayout: positionTagFilter,
+    library: globalTagLibrary,
   });
   panel.addEventListener("toggle", () => {
     if (!panel.open && panel.isConnected) {
@@ -82,29 +170,26 @@ function positionTagFilter() {
   const height = panel.getBoundingClientRect().height;
   panel.style.top = `${Math.max(12, Math.min(rect.bottom + 8, innerHeight - height - 12))}px`;
 }
-function applyTagColors(colors) {
-  draft.tagColors = window.QaReportTags.normalizeColors({ ...draft.tagColors, ...colors });
-}
 window.addEventListener("resize", positionTagFilter);
 window.addEventListener("scroll", positionTagFilter, true);
 function tagSelectedRows() {
   flushDraftFromDom();
   const reportId = draft.draftId, ids = new Set(selectedRowIds);
   if (!ids.size) return;
-  window.QaReportTags.picker(document.getElementById("selectionTagsButton"), { getSource: () => draft, bulk: true, change(values, action, colors) {
+  window.QaReportTags.picker(document.getElementById("selectionTagsButton"), { ...tagEditorOptions(), bulk: true, change(values, action) {
     if (draft.draftId !== reportId) return;
     flushDraftFromDom();
     commitSelectionMutation(() => {
       const api = window.QaReportTags;
-      if (colors) applyTagColors(colors);
       if (action === "add") draft.sections.forEach(ensureTagColumn);
+      const removed = new Set(values.map(api.entryKey));
       for (const section of draft.sections) {
         const column = section.columns.find(api.isColumn);
         if (!column) continue;
         const rows = section.rows.filter(row => ids.has(row.id));
         for (const row of rows) {
-          const existing = api.read(row.cells[column.id]);
-          row.cells[column.id] = api.html(action === "remove" ? existing.filter(tag => !values.some(value => api.key(value) === api.key(tag))) : [...existing, ...values]);
+          const existing = api.entries(row.cells[column.id]);
+          row.cells[column.id] = api.html(action === "remove" ? existing.filter(tag => !removed.has(api.entryKey(tag))) : [...existing, ...values]);
         }
       }
     });
@@ -491,6 +576,10 @@ let floatingMenu = null;
 let objectStorageConfigured = false;
 let reportClientId = loadReportClientId();
 const settingsWorkspaceKey = loadReportWorkspaceKey();
+const tagLibraryKey = "qa-report-tag-library-v1:" + (settingsWorkspaceKey || "local");
+let globalTagLibrary = loadTagLibrary();
+let tagLibrarySettings = null;
+window.addEventListener("storage", event => { if (event.key === tagLibraryKey) refreshTagLibrary(); });
 let undoStack = [];
 let redoStack = [];
 const HISTORY_MEMORY_LIMIT = 32 * 1024 * 1024;
@@ -651,7 +740,7 @@ function normalizeSections(sections) {
         const cells = { ...(row.cells || {}) };
         columns.forEach((column) => {
           if (!Object.hasOwn(cells, column.id)) cells[column.id] = "";
-          if (column.type === "tags") cells[column.id] = window.QaReportTags.html(window.QaReportTags.read(cells[column.id]));
+          if (column.type === "tags") cells[column.id] = window.QaReportTags.html(window.QaReportTags.entries(cells[column.id]));
         });
         return {
           ...row,
@@ -1841,6 +1930,7 @@ function flushDraftFromDom() {
 }
 
 function render() {
+  window.QaReportTags.refreshLibraryEntries(draft.sections, globalTagLibrary);
   if (reportHeaderDraftId !== draft.publicId) {
     reportHeaderDraftId = draft.publicId;
     reportHeaderCollapsedBeforeFocus = false;
@@ -2907,14 +2997,22 @@ function createRowElement(section, row, number) {
     });
     if (window.QaReportTags.isColumn(column)) {
       td.classList.add("qa-tags-column");
-      td.append(window.QaReportTags.cell(row.cells[column.id], () => draft, (values, colors) => {
-        flushDraftFromDom();
-        const current = draft.sections.find(item => item.id === section.id)?.rows.find(item => item.id === row.id);
-        if (!current) return;
-        applyTagColors(colors);
-        current.cells[column.id] = window.QaReportTags.html(values);
-        scheduleSave(); renderSummary();
-      }, () => { renderSections(); renderSummary(); }));
+      td.append(window.QaReportTags.cell(row.cells[column.id], {
+        ...tagEditorOptions(),
+        change(values) {
+          flushDraftFromDom();
+          const current = draft.sections.find(item => item.id === section.id)?.rows.find(item => item.id === row.id);
+          if (!current) return;
+          current.cells[column.id] = window.QaReportTags.html(values);
+          scheduleSave();
+          renderSummary();
+        },
+        close() {
+          renderSections();
+          renderSummary();
+          return elements.sections.querySelector(`[data-row-id="${CSS.escape(row.id)}"] [data-column-id="${CSS.escape(column.id)}"] .qa-tags-cell`);
+        },
+      }));
       tr.append(td); return;
     }
     const editor = document.createElement("div");
@@ -3882,7 +3980,7 @@ function generateVisualPreview(sourceDraft = draft, compareDraft = null, options
             rowOnlyHere ||
             columnOnlyHere ||
             (oppositeDraft && cellText(row.cells?.[column.id] || "") !== cellText(oppositeRow?.cells?.[column.id] || ""));
-          return `<td class="${changed ? "version-diff-cell" : ""}">${column.type === "tags" ? window.QaReportTags.html(window.QaReportTags.read(row.cells[column.id]), previewDraft.tagColors) : previewEditorHtml(row.cells[column.id] || "")}</td>`;
+          return `<td class="${changed ? "version-diff-cell" : ""}">${column.type === "tags" ? window.QaReportTags.html(window.QaReportTags.entries(row.cells[column.id]), previewDraft.tagColors) : previewEditorHtml(row.cells[column.id] || "")}</td>`;
         })
         .join("")}<td class="${sectionOnlyHere || rowOnlyHere || (oppositeDraft && row.status !== oppositeRow?.status) ? "version-diff-cell" : ""}"><strong style="color:${STATUS_META[row.status]?.jiraColor || STATUS_META["НЕ ПРОВЕРЕНО"].jiraColor}">${row.status}</strong></td>`;
       tbody.append(tr);
@@ -4034,7 +4132,8 @@ function markSettingsDirty() {
 }
 
 function setSettingsSection(section) {
-  const selected = ["checklist", "columns", "projects", "environments", "connect", "jira", "appearance"].includes(section) ? section : "checklist";
+  const selected = ["checklist", "columns", "tags", "projects", "environments", "connect", "jira", "appearance"].includes(section) ? section : "checklist";
+  if (selected === "tags") showTagLibrarySettings();
   if (selected === "projects" && !projectSettingsLoaded) fillProjectSettingsForm();
   elements.jiraSettingsModal.querySelectorAll("[data-settings-section]").forEach((button) => {
     const active = button.dataset.settingsSection === selected;
@@ -4214,6 +4313,7 @@ async function disconnectJira(instanceId) {
 }
 
 function openJiraSettings() {
+  tagLibrarySettings = null;
   fillChecklistSettingsForm();
   fillEnvironmentSettingsForm();
   fillPinnedColumnsForm();
@@ -4240,6 +4340,7 @@ function saveJiraSettings() {
     saveDefaultColumnsSettings();
     saveChecklistSettings();
     savePinnedColumns();
+    saveTagLibrarySettings();
     setSettingsSavedState(true);
   } catch (error) {
     setSettingsSavedState(false);

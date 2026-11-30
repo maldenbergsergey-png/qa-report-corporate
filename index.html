@@ -12,7 +12,7 @@
     <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css?v=174" />
     <link rel="stylesheet" href="/share-exclusions.css?v=1" />
-    <link rel="stylesheet" href="/checklist-tags.css?v=15" />
+    <link rel="stylesheet" href="/checklist-tags.css?v=16" />
     <link rel="stylesheet" href="/report-view.css?v=9" />
     <link rel="stylesheet" href="/status-palette.css?v=1" />
     <link rel="stylesheet" href="/bug-wizard.css?v=25" />
@@ -104,6 +104,7 @@
       <symbol id="icon-cloud-upload" viewBox="0 0 24 24"><path d="M7 17a5 5 0 1 1 1-10 7 7 0 0 1 13 4 4 4 0 0 1-3 6M12 21V11m-4 4 4-4 4 4"/></symbol>
       <symbol id="icon-cloud-check" viewBox="0 0 24 24"><path d="M7 17a5 5 0 1 1 1-10 7 7 0 0 1 13 4 4 4 0 0 1-3 6m-9 0 3 3 6-6"/></symbol>
       <symbol id="icon-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7h.01"/></symbol>
+      <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" /></symbol>
       <symbol id="icon-pencil" viewBox="0 0 24 24"><path d="m16 3 5 5-12 12-6 1 1-6ZM13 6l5 5"/></symbol>
       <symbol id="icon-comment" viewBox="0 0 24 24"><path d="M21 15a3 3 0 0 1-3 3H8l-5 3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3ZM7 8h10M7 12h7"/></symbol>
     </svg>
@@ -1176,6 +1177,7 @@
               <div class="settings-nav-heading">Чек-лист</div>
               <button class="settings-nav-item active" id="settingsChecklistSectionButton" type="button" data-settings-section="checklist" aria-current="page"><svg class="ui-icon" aria-hidden="true"><use href="#icon-list-ordered"></use></svg><span>Нумерация</span></button>
               <button class="settings-nav-item" type="button" data-settings-section="columns"><svg class="ui-icon" aria-hidden="true"><use href="#icon-table"></use></svg><span>Столбцы</span></button>
+              <button class="settings-nav-item" type="button" data-settings-section="tags"><svg class="ui-icon" aria-hidden="true"><use href="#icon-tag"></use></svg><span>Метки</span></button>
               <button class="settings-nav-item" type="button" data-settings-section="environments"><svg class="ui-icon" aria-hidden="true"><use href="#icon-layers"></use></svg><span>Окружение</span></button>
             </div>
             <div class="settings-nav-group">
@@ -1193,6 +1195,10 @@
             </div>
           </nav>
           <div class="settings-body" id="settingsContent">
+            <section class="settings-section" data-settings-panel="tags" hidden>
+              <header class="settings-page-header"><h3>Глобальные метки</h3><p>Доступны во всех чек-листах в этом браузере.</p></header>
+              <div id="tagLibrarySettings"></div>
+            </section>
             <section class="settings-section" data-settings-panel="projects" hidden>
               <header class="settings-page-header"><h3>Проекты</h3><p>Задайте названия проектов и цвета их меток в истории.</p></header>
               <p class="settings-note">Проект определяется по ключу задачи: например, SHOP-123 относится к SHOP. Каждый ключ проекта показан один раз, включая проект текущего чек-листа.</p>
@@ -1361,18 +1367,18 @@
     </template>
 
     <script src="/share-exclusions.js?v=1"></script>
-    <script src="/checklist-tags.js?v=12"></script>
+    <script src="/checklist-tags.js?v=13"></script>
     <script src="/jira-markup-import.js?v=15"></script>
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
     <script src="/checklist-numbering.js?v=4"></script>
-    <script src="/release-notes.js?v=163"></script>
+    <script src="/release-notes.js?v=164"></script>
     <script src="/jira-upload-client.js?v=1"></script>
     <script src="/jira-attachment-reuse.js?v=5"></script>
     <script src="/attachment-limits.js?v=1"></script>
     <script src="/attachment-import.js?v=6"></script>
     <script src="/import-options.js?v=8"></script>
-    <script src="/import-wizard.js?v=7"></script>
+    <script src="/import-wizard.js?v=8"></script>
     <script src="/file-preview.js?v=4"></script>
     <script src="/tracker-links.js?v=6"></script>
     <script src="/task-context.js?v=1"></script>
@@ -1466,7 +1472,7 @@
     <script src="/bug-rich-editor.js?v=9"></script>
     <script src="/bug-report-ui.js?v=40"></script>
     <script src="/shared-table-layout.js?v=2"></script>
-    <script src="/report-view.js?v=16"></script>
+    <script src="/report-view.js?v=17"></script>
     <dialog id="personalCloudDialog" class="cloud-dialog" aria-labelledby="personalCloudTitle" aria-describedby="personalCloudHint">
       <header class="cloud-heading"><div><h2 id="personalCloudTitle">Мои облачные отчёты</h2><p id="personalCloudAccount"></p></div><button id="personalCloudClose" class="button button-ghost" type="button" aria-label="Закрыть облачные отчёты">Закрыть</button></header>
       <p id="personalCloudHint">Откройте отчёт на другом устройстве через свой профиль. Работа идёт в браузере; новые правки выбранных отчётов сохраняются в облако раз в минуту.</p>
@@ -1495,7 +1501,7 @@
     <script src="/personal-cloud-client.js?v=3"></script>
     <script src="/task-context-ui.js?v=4"></script>
     <script src="/retest.js?v=2"></script>
-    <script src="/app.js?v=201"></script>
+    <script src="/app.js?v=202"></script>
     <script src="/corporate-profile.js?v=1"></script>
     <script src="/shared-mcp-setup.js?v=8"></script>
     <script src="/local-import-client.js?v=14"></script>

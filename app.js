@@ -8555,7 +8555,7 @@ async function exportReportFile() {
 const shareReport = Object.fromEntries([
   "Modal", "Title", "Hint", "State", "Spinner", "Status", "Stage", "Detail", "Error", "Options", "Images", "Files", "Statuses",
   "Exclusions", "ExclusionSummary", "ExclusionBadge", "ExclusionReset",
-  "Links", "Latest", "DateLabel", "Date", "Author", "TargetAuthor", "Access", "Update", "Revoke", "Attempts", "AttemptList", "Open", "Copy", "ChooseLink", "LinkSelect",
+  "Links", "Latest", "DateLabel", "Date", "Author", "TargetAuthor", "Access", "Update", "Revoke", "Attempts", "AttemptList", "Open", "Copy", "CopyJira", "ChooseLink", "LinkSelect",
   "Close", "Minimize", "Dock", "DockStatus", "DockSpinner", "DockProgress", "Restore",
   "Footer", "Background", "CancelUpdate", "ReplacePending", "Publish", "SignOut",
 ].map(name => [name, document.getElementById(`shareReport${name}`)]));
@@ -8993,6 +8993,62 @@ function renderSharedAuthor(context, publication) {
   show(accounts.get(id));
 }
 
+function sharedJiraComment({ environment, overallStatus }, url) {
+  const heading = [];
+  if (environment) heading.push(`<strong>Проверено на ${escapeHtml(environment)}</strong>`);
+  if (overallStatus) {
+    const color = STATUS_META[overallStatus]?.jiraColor || STATUS_META["НЕ ПРОВЕРЕНО"].jiraColor;
+    heading.push(`<span style="color:${color}"><strong>ТЕСТ — ${escapeHtml(overallStatus)}</strong></span>`);
+  }
+  const detail = overallStatus === "НЕ ОК" ? "Замечания описаны в отчёте по ссылке ниже."
+    : "Подробности проверки — в отчёте по ссылке ниже.";
+  const body = `${detail}<br><a href="${escapeHtml(url)}">Открыть отчёт</a>`;
+  const html = `<p>${heading.length ? `${heading.join("<br>")}<br><br>` : ""}${body}</p>`;
+  return { html, wiki: htmlToWiki(html, { forPublication: true }) };
+}
+
+async function prepareSharedJiraComment(context, key) {
+  const { id, replyToken } = context.latest;
+  const entry = { key };
+  context.jiraComment = entry;
+  shareReport.CopyJira.disabled = true;
+  try {
+    const { report } = await requestSharedReport(`/${id}`, { method: "GET", token: replyToken, timeout: 8000 });
+    entry.content = sharedJiraComment(report, sharedReportUrl(id, replyToken));
+  } catch {
+    // Retry when the user requests a copy.
+  } finally {
+    if (shareReportContext === context && context.jiraComment === entry) shareReport.CopyJira.disabled = false;
+  }
+  return entry;
+}
+
+async function copySharedJiraComment() {
+  const context = shareReportContext;
+  let entry = context?.jiraComment;
+  if (!entry || shareReport.CopyJira.disabled || shareReport.Latest.hidden) return;
+  if (!entry.content) {
+    entry = await prepareSharedJiraComment(context, entry.key);
+    if (shareReportContext !== context || context.jiraComment !== entry || shareReport.Latest.hidden || shareReport.Modal.hidden) return;
+    if (!entry.content) {
+      showToast("Не удалось загрузить отчёт. Попробуйте ещё раз.");
+      return;
+    }
+  }
+  const { html, wiki } = entry.content;
+  const success = "Отчёт для Jira скопирован";
+  try {
+    await navigator.clipboard.write([new ClipboardItem({
+      "text/html": new Blob([html], { type: "text/html" }),
+      "text/plain": new Blob([wiki], { type: "text/plain" }),
+    })]);
+  } catch {
+    await writeClipboardText(wiki, success);
+    return;
+  }
+  showToast(success);
+}
+
 function renderSharedLinks() {
   const context = shareReportContext;
   if (!context) return;
@@ -9104,6 +9160,11 @@ function updateShareReportControls() {
   shareReport.Hint.hidden = waiting || showLatest;
   shareReport.TargetAuthor.hidden = !updating || !hasLatest;
   shareReport.Latest.hidden = !showLatest;
+  if (showLatest) {
+    const { id, updatedAt, createdAt } = context.latest;
+    const key = `${id}:${updatedAt || createdAt}`;
+    if (context.jiraComment?.key !== key) prepareSharedJiraComment(context, key);
+  }
   shareReport.Attempts.hidden = waiting || !shareReport.AttemptList.childElementCount;
   shareReport.Links.hidden = editing || (!showLatest && shareReport.Attempts.hidden);
   shareReport.Options.hidden = waiting || context?.paused || !publishing || !context?.enabled;
@@ -9669,6 +9730,7 @@ shareReport.Minimize.addEventListener("click", minimizeShareReport);
 shareReport.Background.addEventListener("click", minimizeShareReport);
 shareReport.Restore.addEventListener("click", restoreShareReport);
 shareReport.Copy.addEventListener("click", () => writeClipboardText(shareReport.Open.href, "Ссылка скопирована"));
+shareReport.CopyJira.addEventListener("click", copySharedJiraComment);
 shareReport.Revoke.addEventListener("click", () => {
   const context = shareReportContext;
   if (context?.latest) revokeSharedPublication(context.latest, context);

@@ -33,6 +33,7 @@ async function main() {
   });
   browser = await chromium.launch({ headless: true, ...(process.env.QA_REPORT_CHROMIUM && { executablePath: process.env.QA_REPORT_CHROMIUM }) });
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
+  await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   if (fs.existsSync(path.join(root, 'auth.js'))) {
     const { createSessionToken } = require(path.join(root, 'auth'));
     await context.addCookies([{ name: 'query-port-session', value: createSessionToken('qa@example.com', { env: { AUTH_SECRET: secret } }), url: origin, httpOnly: true, sameSite: 'Lax' }]);
@@ -57,7 +58,7 @@ async function main() {
       return route.fulfill({ json: { ok: true, publication } });
     }
     if (/^\/api\/shared-reports\/[a-f0-9]{32}\/author$/.test(url.pathname)) return route.fulfill({ json: { ok: true, email: 'qa@example.test' } });
-    if (/^\/api\/shared-reports\/[a-f0-9]{32}$/.test(url.pathname)) return route.fulfill({ json: { report: {
+    if (/^\/api\/shared-reports\/[a-f0-9]{32}$/.test(url.pathname)) return route.fulfill({ json: { ok: true, report: {
       ...snapshots.get(url.pathname.split('/').at(-1)), canReply: true, answers: [],
     } } });
     return route.continue();
@@ -71,7 +72,7 @@ async function main() {
     cloudHistoryEnabled = false;
     const columns = [{ id: 'check', title: 'Проверка' }];
     const row = (id, text, status = 'НЕ ОК') => ({ id, status, cells: { check: text } });
-    applyDraftLocally({ ...draft, draftId: crypto.randomUUID(), reportId: crypto.randomUUID(), issueUrl: '', intro: '', numberingMode: 'section', sections: [
+    applyDraftLocally({ ...draft, draftId: crypto.randomUUID(), reportId: crypto.randomUUID(), issueUrl: '', intro: '', environment: 'STAGE', overallStatus: 'НЕ ОК', numberingMode: 'section', sections: [
       { id: 'ios', title: 'iOS', columns, rows: [
         { ...row('backend', '<p>Серверная проверка</p><figure class="cell-file" data-file-name="backend.log" data-mime-type="text/plain" data-data-url="data:text/plain;base64,bG9n">backend.log</figure>'),
           bugs: [{ key: 'QA-17', issueUrl: 'https://tracker.example.test/browse/QA-17' }] },
@@ -89,6 +90,36 @@ async function main() {
   const submit = async () => {
     await page.click('#shareReportPublish');
     await page.waitForFunction(() => !shareReportBusy && !shareReport.Latest.hidden && shareReport.Error.hidden);
+  };
+  const checkClipboardText = async expected => {
+    let actual;
+    for (let attempt = 0; attempt < 20; attempt++) {
+      actual = await page.evaluate(() => navigator.clipboard.readText());
+      if (actual === expected) return;
+      await page.waitForTimeout(50);
+    }
+    assert.equal(actual, expected);
+  };
+  const copyForJira = async (published, environment, status, color, detail) => {
+    const url = `${origin}/shared-report/${published.id}#${published.replyToken}`;
+    const expected = `*Проверено на ${environment}*\n{color:${color}}*ТЕСТ — ${status}*{color}\n\n${detail}\n[Открыть отчёт|${url}]`;
+    await page.click('#shareReportCopyJira');
+    await checkClipboardText(expected);
+    const formatted = await page.evaluate(async () => {
+      const [item] = await navigator.clipboard.read();
+      const html = await (await item.getType('text/html')).text();
+      const document = new DOMParser().parseFromString(html, 'text/html');
+      const status = document.querySelector('span[style*="color"]');
+      return { status: status.textContent, color: status.style.color, link: document.querySelector('a').href,
+        blankLine: /<br\s*\/?><br\s*\/?>/.test(html), text: document.body.textContent };
+    });
+    const rgb = color.match(/[\da-f]{2}/g).map(part => parseInt(part, 16)).join(', ');
+    assert.equal(formatted.status, `ТЕСТ — ${status}`);
+    assert.equal(formatted.color, `rgb(${rgb})`);
+    assert.equal(formatted.link, url);
+    assert.equal(formatted.blankLine, true);
+    assert.ok(formatted.text.includes(`Проверено на ${environment}`));
+    assert.ok(formatted.text.includes(detail));
   };
   const exclude = (section, row) => page.locator(`#shareReportExclusionList input[data-section-id="${section}"][data-row-id="${row}"]`);
   await open();
@@ -127,6 +158,7 @@ async function main() {
   assert.ok(!JSON.stringify(requests[0]).includes('backend.log'));
   assert.ok(!JSON.stringify(first).includes('QA-17'));
   const publication = [...publications.values()][0];
+  await copyForJira(publication, 'STAGE', 'НЕ ОК', '#de350b', 'Замечания описаны в отчёте по ссылке ниже.');
   const stored = await page.evaluate(() => sharedPublications(draft.reportId)[0]);
   assert.deepEqual(stored.excludedRows, [{ sectionId: 'ios', rowId: 'backend' }, { sectionId: 'service', rowId: 'service-first' }]);
   assert.equal(await page.evaluate(() => draft.sections.reduce((n, section) => n + section.rows.length, 0)), 5);
@@ -182,6 +214,7 @@ async function main() {
   assert.equal(requests[2].files.length, 1);
   assert.deepEqual(await page.evaluate(() => sharedPublications(draft.reportId)[0].excludedRows), []);
   await page.click('#shareReportClose');
+  await page.evaluate(() => applyDraftLocally({ ...draft, environment: 'DEV', overallStatus: 'OK' }));
   await page.click('#publicationMenuButton');
   await page.click('#shareReportNewLink');
   await page.waitForFunction(() => shareReportContext?.enabled);
@@ -192,7 +225,12 @@ async function main() {
   await submit();
   assert.equal(publications.size, 2);
   assert.deepEqual(await page.evaluate(() => sharedPublications(draft.reportId)[0].excludedRows), [{ sectionId: 'android', rowId: 'android-first' }]);
+  const current = [...publications.values()].at(-1);
+  await copyForJira(current, 'DEV', 'OK', '#14892c', 'Подробности проверки — в отчёте по ссылке ниже.');
   await page.selectOption('#shareReportLinkSelect', publication.id);
+  await copyForJira(publication, 'STAGE', 'НЕ ОК', '#de350b', 'Замечания описаны в отчёте по ссылке ниже.');
+  await page.click('#shareReportCopy');
+  await checkClipboardText(`${origin}/shared-report/${publication.id}#${publication.replyToken}`);
   await page.click('#shareReportUpdate');
   assert.equal(await page.evaluate(() => selectedSharedExclusions().length), 0);
   await page.click('#shareReportCancelUpdate');
@@ -212,7 +250,7 @@ async function main() {
   assert.deepEqual(changes.hidden, []);
   assert.ok(changes.visible.length > 0);
   assert.deepEqual(errors, []);
-  console.log('PASS: scoped exclusions, payload and attachment omission, shared view, persistence, renumbering, updates, reset, empty guard and mobile layout');
+  console.log('PASS: scoped exclusions, payload and attachment omission, shared view, persistence, renumbering, updates, reset, empty guard, Jira clipboard formats and mobile layout');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   await browser?.close();

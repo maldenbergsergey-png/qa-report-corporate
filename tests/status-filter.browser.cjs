@@ -102,7 +102,9 @@ async function main() {
   await page.click('#selectionStatusApply');
   assert.equal(await page.locator('#selectionCount').textContent(), 'Выбрано: 0');
   assert.deepEqual(await rows(), ['row-1', 'row-4', 'second-fail']);
-  assert.deepEqual(await page.locator('.report-status-filter-chip > span').allTextContents(), ['Не ОК', 'Заблокировано']);
+  assert.equal(await page.locator('#selectionFilterLabel').textContent(), 'Статусы: 2 из 7');
+  assert.equal(await page.locator('#selectionFilterButton.filter-active').count(), 1);
+  assert.equal(await page.locator('#reportStatusFilterBody, .report-status-filter-chip').count(), 0);
   assert.equal(await page.locator('#selectionStatusButton').textContent().then(s => s.trim()), 'Выбрать по статусу');
   const statusButton = page.locator('#selectionStatusButton');
   const badge = page.locator('#selectionStatusBadge');
@@ -231,6 +233,7 @@ async function main() {
   await chooseFilter([]);
   assert.equal((await rows()).length, 0);
   assert.equal(await page.locator('.report-filter-empty').isVisible(), true);
+  assert.equal(await page.locator('#selectionFilterLabel').textContent(), 'Статусы: 0 из 7');
   assert.equal(await page.locator('#summaryTotal').textContent(), '0');
   assert.equal(await page.locator('#selectionDelete').isDisabled(), true);
   // Clearing the preview filter restores every preview row without changing the editor filter.
@@ -247,7 +250,7 @@ async function main() {
   assert.equal((await rows()).length, 0);
   await page.click('#resetReportStatusFilter');
   assert.equal((await rows()).length, 10);
-  assert.equal(await page.locator('#reportStatusFilterBody').isHidden(), true);
+  assert.equal(await page.locator('#selectionFilterLabel').textContent(), 'Статусы: все');
   assert.equal(await page.locator('#reportStatusFilterBar').isVisible(), true);
   await page.click('#selectionFilterButton');
   await page.uncheck('#selectionFilterAll');
@@ -257,32 +260,25 @@ async function main() {
   await page.click('#selectionFilterButton');
   await page.click('#selectionFilterReset');
   assert.equal((await rows()).length, 10);
-  // Removable status chips work outside selection mode and preserve hidden edits.
+  // Change an active filter in the menu while keeping edits from rows that it hides.
   await chooseFilter(['НЕ ПРОВЕРЕНО', 'ЧАСТИЧНО ПРОВЕРЕНО']);
-  assert.deepEqual(await page.locator('.report-status-filter-chip > span').allTextContents(), ['Не проверено', 'Частично проверено']);
-  assert.equal(await page.locator('#editReportStatusFilter').count(), 0);
-  await page.locator('[data-row-id="blank"] .cell-editor').fill('Pending edit before removing status');
+  assert.equal(await page.locator('#selectionFilterLabel').textContent(), 'Статусы: 2 из 7');
+  await page.locator('[data-row-id="blank"] .cell-editor').fill('Pending edit before changing status filter');
   if (await page.locator('#selectionToolbar').isVisible()) await page.click('#selectionExit');
-  const removeUnchecked = page.getByRole('button', { name: 'Убрать статус «Не проверено» из фильтра', exact: true });
-  await removeUnchecked.press('Enter');
+  await page.click('#selectionFilterButton');
+  await page.uncheck('#selectionFilterOptions input[value="НЕ ПРОВЕРЕНО"]');
+  await page.locator('#selectionFilterApply').press('Enter');
   assert.deepEqual(await rows(), ['row-5']);
   assert.equal(await page.locator('#selectionToolbar').isHidden(), true);
   assert.equal(await page.locator('#selectionFilterMenu').isHidden(), true);
   assert.equal(await page.locator('#selectionFilterLabel').textContent(), 'Статусы: 1 из 7');
-  const removePartial = page.getByRole('button', { name: 'Убрать статус «Частично проверено» из фильтра', exact: true });
-  assert.equal(await removePartial.evaluate(n => n === document.activeElement), true);
-  await removePartial.press('Space');
+  assert.equal(await page.locator('#selectionFilterButton.filter-active').count(), 1);
+  await page.locator('#resetReportStatusFilter').press('Space');
   assert.equal((await rows()).length, 10);
-  assert.equal(await page.locator('#reportStatusFilterBody').isHidden(), true);
   assert.equal(await page.locator('#reportStatusFilterBar').isVisible(), true);
   assert.equal(await page.locator('#selectionFilterButton').evaluate(n => n === document.activeElement), true);
-  assert.equal(await page.locator('[data-row-id="blank"] .cell-editor').textContent(), 'Pending edit before removing status');
+  assert.equal(await page.locator('[data-row-id="blank"] .cell-editor').textContent(), 'Pending edit before changing status filter');
   assert.equal(await page.evaluate(() => draft.sections.flatMap(s => s.rows).length), 10);
-  // Removing the final chip resets to all; applying an explicitly empty menu remains empty.
-  await chooseFilter(['OK']);
-  assert.deepEqual(await page.locator('.report-status-filter-chip > span').allTextContents(), ['OK']);
-  await page.locator('.report-status-filter-remove').click();
-  assert.equal((await rows()).length, 10);
   // Filters are available with selection mode closed, with one control per filter.
   if (await page.locator('#selectionToolbar').isVisible()) await page.click('#selectionExit');
   await chooseFilter(['OK']);
@@ -293,10 +289,6 @@ async function main() {
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#selectionFilterMenu').isHidden(), true);
   assert.equal(await page.locator('#selectionFilterButton').evaluate(n => n === document.activeElement), true);
-  const chipClose = page.locator('.report-status-filter-remove');
-  assert.equal(await chipClose.evaluate(n => getComputedStyle(n).backgroundColor), 'rgba(0, 0, 0, 0)');
-  await chipClose.hover();
-  assert.equal(await chipClose.evaluate(n => getComputedStyle(n).backgroundColor), 'rgba(0, 0, 0, 0)');
   // One visible reset clears both filters while preserving the column display preference.
   await page.evaluate(() => {
     QaReportTags.editorScope = QaReportTags.scope({ include: ['Frontend'], exclude: ['Skip'], untagged: false, showTags: false });
@@ -324,7 +316,7 @@ async function main() {
     await page.screenshot({ path: path.join(temp, `${theme}-${width}.png`), fullPage: true });
     await page.keyboard.press('Escape');
     assert.ok(await page.locator('#reportStatusFilterBar').evaluate(n => n.getBoundingClientRect().right <= innerWidth));
-    assert.ok(await page.locator('.report-status-filter-chip, .report-status-filter-remove, #resetReportStatusFilter, #selectionDelete').evaluateAll(nodes => nodes.every(node => {
+    assert.ok(await page.locator('#selectionFilterButton, #resetReportStatusFilter, #selectionDelete').evaluateAll(nodes => nodes.every(node => {
       const r = node.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth;
     })));
     const deletion = await page.locator('#selectionDelete').boundingBox();
@@ -344,14 +336,14 @@ async function main() {
   // Switching documents resets transient filters, as does reload.
   await chooseFilter(['OK']);
   await page.evaluate(() => applyDraftLocally({ ...draft, draftId: crypto.randomUUID(), reportId: crypto.randomUUID() }));
-  assert.equal(await page.locator('#reportStatusFilterBody').isHidden(), true);
+  assert.equal(await page.locator('#selectionFilterLabel').textContent(), 'Статусы: все');
   assert.equal(await page.locator('#reportStatusFilterBar').isVisible(), true);
   assert.equal((await rows()).length, 7);
   await chooseFilter(['OK']);
   await page.evaluate(() => saveDraft());
   await page.reload();
   await page.waitForSelector('#sections tr[data-row-id]');
-  assert.equal(await page.locator('#reportStatusFilterBody').isHidden(), true);
+  assert.equal(await page.locator('#selectionFilterLabel').textContent(), 'Статусы: все');
   assert.equal(await page.locator('#reportStatusFilterBar').isVisible(), true);
   assert.equal((await rows()).length, 7);
   assert.deepEqual(errors, []);

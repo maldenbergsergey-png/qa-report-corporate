@@ -18,15 +18,44 @@ function updateTagToolbar() {
   button.setAttribute("aria-expanded", String(Boolean(document.getElementById("tagFilterPanel").firstElementChild?.open)));
   document.getElementById("selectionTagsButton").disabled = !selectedRowIds.size;
 }
+function tagColumnCoverage() {
+  const isTagColumn = window.QaReportTags.isColumn;
+  const count = draft.sections.filter(section => section.columns.some(isTagColumn)).length;
+  if (!count) return "none";
+  return count === draft.sections.length ? "all" : "some";
+}
+function ensureTagColumn(section) {
+  if (section.columns.some(window.QaReportTags.isColumn)) return;
+  const column = { id: `column-${crypto.randomUUID()}`, title: "Метки", type: "tags", width: 200 };
+  section.columns.push(column);
+  section.rows.forEach(row => { row.cells[column.id] = ""; });
+}
+function showTagColumns() {
+  const scope = window.QaReportTags.editorScope;
+  const wasHidden = !scope.showTags;
+  scope.showTags = true;
+  if (tagColumnCoverage() !== "all") {
+    commitSelectionMutation(() => draft.sections.forEach(ensureTagColumn));
+  } else if (wasHidden) {
+    renderSections();
+    renderSummary();
+  }
+}
 function openTagFilter() {
   const host = document.getElementById("tagFilterPanel");
   if (host.firstElementChild?.open) { host.replaceChildren(); document.getElementById("tagFilterButton").setAttribute("aria-expanded", "false"); return; }
   const api = window.QaReportTags;
-  const panel = api.createFilter(draft, api.editorScope, value => {
-    flushDraftFromDom(); api.editorScope = value;
+  const panel = api.createFilter(draft, api.editorScope, (value, field) => {
+    flushDraftFromDom();
+    if (field === "showTags" && value.showTags) {
+      showTagColumns();
+      return;
+    }
+    api.editorScope = value;
     renderSections(); renderSummary();
   }, {
     compact: true,
+    tagColumnCoverage,
     changeColor(value, color) {
       flushDraftFromDom();
       commitSelectionMutation(() => applyTagColors({ [api.key(value)]: color }));
@@ -68,11 +97,11 @@ function tagSelectedRows() {
     commitSelectionMutation(() => {
       const api = window.QaReportTags;
       if (colors) applyTagColors(colors);
+      if (action === "add") draft.sections.forEach(ensureTagColumn);
       for (const section of draft.sections) {
-        const rows = section.rows.filter(row => ids.has(row.id)); if (!rows.length) continue;
-        let column = section.columns.find(api.isColumn);
-        if (!column && action === "remove") continue;
-        if (!column) { column = { id: crypto.randomUUID(), title: "Метки", type: "tags", width: 200 }; section.columns.push(column); section.rows.forEach(row => { row.cells[column.id] = ""; }); }
+        const column = section.columns.find(api.isColumn);
+        if (!column) continue;
+        const rows = section.rows.filter(row => ids.has(row.id));
         for (const row of rows) {
           const existing = api.read(row.cells[column.id]);
           row.cells[column.id] = api.html(action === "remove" ? existing.filter(tag => !values.some(value => api.key(value) === api.key(tag))) : [...existing, ...values]);
@@ -293,6 +322,12 @@ function createSection(title = "Основные проверки", columns = DE
     columns: copiedColumns,
     rows: Array.from({ length: rowCount }, () => createRow(copiedColumns)),
   };
+}
+
+function createSectionForDraft(title, rowCount) {
+  const section = createSection(title, loadDefaultColumns(), rowCount);
+  if (tagColumnCoverage() === "all") ensureTagColumn(section);
+  return section;
 }
 
 const DEFAULT_DRAFT = {
@@ -1845,31 +1880,10 @@ function updateReportStatusFilterUi() {
   const count = rows.filter(matchesReportStatusFilter).length;
   const active = reportStatusFilter !== null;
   document.getElementById("resetReportStatusFilter").disabled = !active && !window.QaReportTags.active(window.QaReportTags.editorScope);
-  document.getElementById("reportStatusFilterBody").hidden = !active;
   const summary = document.getElementById("reportStatusFilterSummary");
   const total = document.createElement("strong");
   total.textContent = `${count} из ${rows.length}`;
   summary.replaceChildren("Показано ", total, " пунктов");
-  const chips = document.getElementById("reportStatusFilterChips");
-  chips.replaceChildren();
-  for (const status of reportStatusFilter || []) {
-    const label = { OK: "OK", "НЕ ОК": "Не ОК", "ПОЧТИ ОК": "Почти ОК" }[status]
-      || status[0] + status.slice(1).toLocaleLowerCase("ru");
-    const chip = document.createElement("span");
-    chip.className = `report-status-filter-chip ${STATUS_META[status].className}`;
-    const text = document.createElement("span");
-    text.textContent = label;
-    const remove = document.createElement("button");
-    remove.type = "button";
-    remove.className = "report-status-filter-remove";
-    remove.dataset.filterStatus = status;
-    remove.setAttribute("aria-label", `Убрать статус «${label}» из фильтра`);
-    remove.title = `Убрать статус «${label}» из фильтра`;
-    remove.append(createUiIcon("x"));
-    chip.append(text, remove);
-    chips.append(chip);
-  }
-  if (active && !reportStatusFilter.size) chips.textContent = "Статусы не выбраны";
   document.getElementById("selectionFilterLabel").textContent = active
     ? `Статусы: ${reportStatusFilter.size} из ${Object.keys(STATUS_META).length}` : "Статусы: все";
   selectionUi.FilterButton.classList.toggle("filter-active", active);
@@ -2240,7 +2254,7 @@ async function deleteSelectedRows() {
   let deletedCount = 0;
   commitSelectionMutation(() => {
     const result = window.QaReportSelection.deleteRows(draft.sections, ids, createRow,
-      () => createSection("Основные проверки", loadDefaultColumns(), 2));
+      () => createSectionForDraft("Основные проверки", 2));
     draft.sections = result.sections;
     deletedCount = result.count;
     selectedRowIds.clear();
@@ -2341,12 +2355,6 @@ function renderSections() {
       renderSections();
       saveLocalMutationNow();
     });
-    if (!section.columns.some(window.QaReportTags.isColumn)) {
-      const addTags = document.createElement("button"); addTags.type = "button";
-      addTags.className = "qa-tags-add-column"; addTags.textContent = "+ Столбец меток";
-      addTags.addEventListener("click", () => insertColumn(section, section.columns.length, "tags"));
-      fragment.querySelector(".add-row-button").after(addTags);
-    }
     renderTable(fragment, section, rowNumbers);
     enableSectionDragging(sectionElement, section.id);
     elements.sections.append(fragment);
@@ -2658,7 +2666,6 @@ function createColumnHeader(section, column, index) {
     const items = [
       { label: "Вставить столбец слева", icon: "column-insert-left", action: () => insertColumn(section, index) },
       { label: "Вставить столбец справа", icon: "column-insert-right", action: () => insertColumn(section, index + 1) },
-      { label: "Добавить столбец меток", icon: "tag", disabled: section.columns.some(window.QaReportTags.isColumn), action: () => insertColumn(section, index + 1, "tags") },
     ];
     if (index > 0) {
       items.push({ label: "Переместить влево", icon: "arrow-left", action: () => moveColumn(section, column.id, -1) });
@@ -2955,9 +2962,9 @@ function createRowElement(section, row, number) {
       { label: "Метки пункта", icon: "tag", action: () => {
         flushDraftFromDom();
         const current = draft.sections.find(item => item.id === section.id);
-        let column = current.columns.find(item => item.type === "tags");
-        if (!column) { insertColumn(current, current.columns.length, "tags"); column = current.columns.find(item => item.type === "tags"); }
-        if (!window.QaReportTags.editorScope.showTags) { window.QaReportTags.editorScope.showTags = true; renderSections(); }
+        if (!current?.rows.some(item => item.id === row.id)) return;
+        showTagColumns();
+        const column = current.columns.find(window.QaReportTags.isColumn);
         const cell = elements.sections.querySelector(`[data-row-id="${CSS.escape(row.id)}"] [data-column-id="${CSS.escape(column.id)}"] .qa-tags-cell`);
         if (cell) cell.click();
       } },
@@ -3037,12 +3044,11 @@ function createStatusSelect(value) {
   return select;
 }
 
-function insertColumn(section, index, type = "text") {
+function insertColumn(section, index) {
   flushDraftFromDom();
   const currentSection = draft.sections.find((item) => item.id === section.id);
   if (!currentSection) return;
-  if (type === "tags") window.QaReportTags.editorScope.showTags = true;
-  const column = { id: `column-${crypto.randomUUID()}`, title: type === "tags" ? "Метки" : "Новый столбец", ...(type === "tags" && { type, width: 200 }) };
+  const column = { id: `column-${crypto.randomUUID()}`, title: "Новый столбец" };
   const insertionIndex = Math.max(0, Math.min(index, currentSection.columns.length));
   currentSection.columns.splice(insertionIndex, 0, column);
   currentSection.rows.forEach((row) => (row.cells[column.id] = ""));
@@ -9932,17 +9938,6 @@ document.getElementById("resetReportStatusFilter").addEventListener("click", () 
   setReportStatusFilter(null);
   selectionUi.FilterButton.focus();
 });
-document.getElementById("reportStatusFilterChips").addEventListener("click", (event) => {
-  const remove = event.target.closest("button[data-filter-status]");
-  if (!remove || !reportStatusFilter?.has(remove.dataset.filterStatus)) return;
-  const buttons = [...document.querySelectorAll(".report-status-filter-remove")];
-  const index = buttons.indexOf(remove);
-  const statuses = new Set(reportStatusFilter);
-  statuses.delete(remove.dataset.filterStatus);
-  setReportStatusFilter(statuses.size ? statuses : null);
-  const remaining = [...document.querySelectorAll(".report-status-filter-remove")];
-  (remaining[index] || remaining.at(-1) || selectionUi.FilterButton).focus();
-});
 selectionUi.StatusButton.addEventListener("click", () => openSelectionMenu("Status"));
 selectionUi.MoveButton.addEventListener("click", () => openSelectionMenu("Move"));
 selectionUi.StatusApply.addEventListener("click", () => {
@@ -10013,8 +10008,7 @@ new ResizeObserver(scheduleStickySectionUpdate).observe(editorTopbar);
 
 elements.addSectionButton.addEventListener("click", () => {
   flushDraftFromDom();
-  const previous = draft.sections[draft.sections.length - 1];
-  const section = createSection(`Новый раздел ${draft.sections.length + 1}`, loadDefaultColumns());
+  const section = createSectionForDraft(`Новый раздел ${draft.sections.length + 1}`);
   draft.sections.push(section);
   renderSections();
   saveLocalMutationNow();

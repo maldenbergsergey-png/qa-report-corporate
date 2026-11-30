@@ -140,7 +140,9 @@
       option.value = value;
       select.append(option);
     }
-    label.append(node("span", "", caption), select);
+    const control = node("span", "qa-tags-color-select");
+    control.append(select, icon("chevron-down"));
+    label.append(node("span", "", caption), control);
     return { label, select };
   }
   function colorField(caption) {
@@ -254,11 +256,11 @@
     }
     paint(); return control;
   }
-  function createFilter(source, initial, changed, { display = true, title = "Метки", compact = false, changeColor, onLayout } = {}) {
+  function createFilter(source, initial, changed, { display = true, title = "Метки", compact = false, tagColumnCoverage, changeColor, onLayout } = {}) {
     if (compact) {
       const details = node("details", "qa-tags-filter qa-tags-filter-editor");
       const summary = node("summary", "", title);
-      details.append(summary, createPublicationFilter(source, initial, changed, { editor: true, changeColor, onLayout }));
+      details.append(summary, createPublicationFilter(source, initial, changed, { editor: true, tagColumnCoverage, changeColor, onLayout }));
       return details;
     }
     let current = scope(initial);
@@ -300,7 +302,7 @@
     refreshSummary(); return details;
   }
   // Publication controls expose both sets without making users cycle through states.
-  function createPublicationFilter(source, initial, changed, { editor = false, changeColor, onLayout } = {}) {
+  function createPublicationFilter(source, initial, changed, { editor = false, tagColumnCoverage = () => "all", changeColor, onLayout } = {}) {
     let current = scope(initial), mode = "include";
     let colors = source?.tagColors;
     const choices = unique([...allNames(source), ...current.include, ...current.exclude]);
@@ -342,7 +344,7 @@
     const options = node("div", "qa-tags-publication-options"); root.append(options);
     function check(caption, field) {
       const label = node("label", "qa-tags-check"), input = node("input"); input.type = "checkbox";
-      input.addEventListener("change", () => { current[field] = input.checked; emit(); }); label.append(input, node("span", "", caption)); options.append(label); return input;
+      input.addEventListener("change", () => { current[field] = input.checked; emit(field); }); label.append(input, node("span", "", caption)); options.append(label); return input;
     }
     const untagged = check(editor ? "Без меток" : "Включать пункты без меток", "untagged"), showTags = check(editor ? "Столбец меток" : "Показывать метки получателю", "showTags");
     if (changeColor && choices.length) {
@@ -377,9 +379,14 @@
         control.hidden = !key(value).includes(key(search.value)); if (!control.hidden) visible++;
       }
       empty.hidden = visible > 0; empty.textContent = choices.length ? "Метки не найдены" : "В чек-листе пока нет меток.";
-      untagged.checked = current.untagged; showTags.checked = current.showTags; reset.disabled = !active(current);
+      const coverage = tagColumnCoverage();
+      untagged.checked = current.untagged;
+      showTags.checked = current.showTags && coverage === "all";
+      showTags.indeterminate = current.showTags && coverage === "some";
+      reset.disabled = !active(current);
       if (editor) {
-        modes.hidden = !choices.length; hint.hidden = true; options.hidden = !choices.length;
+        modes.hidden = !choices.length; hint.hidden = true;
+        untagged.closest("label").hidden = !choices.length && current.untagged;
         modeRow.hidden = !choices.length && !active(current); list.hidden = !choices.length;
         if (!choices.length) {
           empty.classList.add("qa-tags-editor-empty");
@@ -387,7 +394,7 @@
         }
       }
     }
-    function emit() { paint(); changed(scope(current)); }
+    function emit(field) { changed(scope(current), field); paint(); }
     const priority = node("p", "qa-tags-hint qa-tags-priority", "Исключение имеет приоритет, если у пункта несколько меток."); root.append(priority); priority.hidden = editor;
     paint(); return root;
   }

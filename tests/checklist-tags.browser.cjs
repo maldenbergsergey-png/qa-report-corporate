@@ -26,6 +26,8 @@ async function main() {
         { id: 'form', status: 'НЕ ОК', cells: { check: 'Ошибка в форме заказа' } },
         { id: 'mixed', status: 'НЕ ОК', cells: { check: 'Ошибка интеграции формы и API' } },
         { id: 'plain', status: 'OK', cells: { check: 'Проверка без меток' } },
+      ] }, { id: 'hidden-tags', title: 'Скрытый раздел', columns: [{ id: 'check', title: 'Проверка' }], rows: [
+        { id: 'hidden-tag-row', status: 'ПОЧТИ ОК', cells: { check: 'Скрытый пункт' } },
       ] }],
     }));
   });
@@ -42,13 +44,46 @@ async function main() {
   assert.equal(await page.locator('#tagFilterButton use').getAttribute('href'), '#icon-tag');
   await page.locator('#tagFilterButton').click();
   assert.equal(await page.getByText('Меток пока нет', { exact: true }).isVisible(), true);
-  assert.equal(await page.locator('#tagFilterPanel input:visible').count(), 0);
+  const tagColumns = page.getByRole('checkbox', { name: 'Столбец меток', exact: true });
+  assert.equal(await tagColumns.isVisible(), true);
+  assert.equal(await tagColumns.isChecked(), false);
+  assert.equal(await page.locator('#tagFilterPanel input:visible').count(), 1);
   assert.equal(await page.locator('#tagFilterPanel .qa-tags-reset').isVisible(), false);
   assert.ok(await page.locator('#tagFilterPanel > details').evaluate(n => n.getBoundingClientRect().height < 180));
   await page.screenshot({ path: path.join(artifacts, 'empty-editor-filter.png'), fullPage: false });
-  await page.getByRole('button', { name: 'Закрыть фильтр меток', exact: true }).click();
+  const closeTagMenu = page.getByRole('button', { name: 'Закрыть фильтр меток', exact: true });
+  await closeTagMenu.click();
+  await page.locator('.column-menu-button').first().click();
+  assert.equal(await page.getByRole('button', { name: 'Добавить столбец меток', exact: true }).count(), 0);
+  assert.equal(await page.getByRole('button', { name: '+ Столбец меток', exact: true }).count(), 0);
+  await page.evaluate(() => closeFloatingMenu());
 
-  await page.getByRole('button', { name: '+ Столбец меток', exact: true }).click();
+  // The report-level switch also updates tables hidden by a status filter.
+  await page.click('#selectionFilterButton');
+  await page.uncheck('#selectionFilterAll');
+  await page.check('#selectionFilterOptions input[value="НЕ ОК"]');
+  await page.click('#selectionFilterApply');
+  assert.equal(await page.locator('[data-section-id="hidden-tags"]').count(), 0);
+  await page.click('#tagFilterButton');
+  await tagColumns.check();
+  assert.deepEqual(await page.evaluate(() => draft.sections.map(section => {
+    const tags = section.columns.filter(QaReportTags.isColumn);
+    return [tags.length, section.rows.every(row => row.cells[tags[0].id] === '')];
+  })), [[1, true], [1, true]]);
+  assert.equal(await page.locator('.qa-tags-cell').count(), 3);
+  await tagColumns.uncheck();
+  assert.equal(await page.locator('.qa-tags-cell').count(), 0);
+  await tagColumns.check();
+  await closeTagMenu.click();
+  await page.click('#resetReportStatusFilter');
+  assert.equal(await page.locator('[data-row-id="hidden-tag-row"] .qa-tags-cell').count(), 1);
+  await page.click('#addSectionButton');
+  assert.equal(await page.locator('.check-section').last().locator('.qa-tags-cell').count(), 1);
+  await page.evaluate(() => {
+    deleteSection(draft.sections.at(-1).id);
+    deleteSection('hidden-tags');
+  });
+
   await page.locator('[data-row-id="api"] .qa-tags-cell').click();
   const input = page.getByRole('textbox', { name: 'Название метки или поиск' });
   await input.fill('Backend');
@@ -79,10 +114,37 @@ async function main() {
   await page.locator('.qa-tag-option').filter({ hasText: 'Backend' }).click();
   await page.locator('.qa-tag-option').filter({ hasText: 'Frontend' }).click();
   await input.press('Escape');
+  // An older report may already have a custom tag column in only one table.
+  const existingColumn = await page.evaluate(() => {
+    const column = draft.sections[0].columns.find(QaReportTags.isColumn);
+    column.title = 'Метки проекта';
+    draft.sections.push(createSection('Раздел из старого отчёта'));
+    renderSections();
+    return { ...column };
+  });
+  await page.click('#tagFilterButton');
+  assert.equal(await tagColumns.evaluate(input => input.indeterminate), true);
+  await closeTagMenu.click();
   await page.locator('[data-row-id="api"] .row-menu-button').click();
-  assert.equal(await page.getByRole('button', { name: 'Метки пункта', exact: true }).locator('use').getAttribute('href'), '#icon-tag');
+  const rowTags = page.getByRole('button', { name: 'Метки пункта', exact: true });
+  assert.equal(await rowTags.locator('use').getAttribute('href'), '#icon-tag');
   await page.screenshot({ path: path.join(artifacts, 'row-menu.png'), fullPage: false });
-  await page.evaluate(() => closeFloatingMenu());
+  await rowTags.click();
+  assert.equal(await input.isVisible(), true);
+  assert.equal(await page.locator('.check-section').last().locator('.qa-tags-cell').count(), 1);
+  assert.deepEqual(await page.evaluate(() => draft.sections[0].columns.filter(QaReportTags.isColumn)), [existingColumn]);
+  await input.press('Escape');
+  await page.click('#tagFilterButton');
+  await tagColumns.uncheck();
+  assert.equal(await page.locator('.qa-tags-cell').count(), 0);
+  await tagColumns.check();
+  assert.equal(await page.locator('[data-row-id="api"] .qa-tag').first().textContent(), 'Backend');
+  await closeTagMenu.click();
+  await page.evaluate(() => {
+    deleteSection(draft.sections.at(-1).id);
+    draft.sections[0].columns.find(QaReportTags.isColumn).title = 'Метки';
+    renderSections();
+  });
   const exports = await page.evaluate(async () => {
     flushDraftFromDom(); await saveDraft();
     const packed = await QaReportFile.pack(draft), restored = await QaReportFile.unpack(packed.blob);
@@ -127,9 +189,17 @@ async function main() {
   await tagFilter.getByText('Цвета меток', { exact: true }).click();
   await tagFilter.getByLabel('Метка', { exact: true }).selectOption('Frontend');
   const filterColor = tagFilter.getByLabel('Цвет метки', { exact: true });
+  for (const select of [tagFilter.getByLabel('Метка', { exact: true }), filterColor]) {
+    assert.ok(await select.evaluate(control => {
+      const arrow = control.nextElementSibling.getBoundingClientRect();
+      const field = control.getBoundingClientRect();
+      return field.right - arrow.right === 10 && Math.abs((field.top + field.bottom) - (arrow.top + arrow.bottom)) < 1;
+    }));
+  }
   await filterColor.selectOption('11');
   assert.equal(await frontendChoice.getAttribute('data-tone'), '11');
   assert.equal(await mixedTags.filter({ hasText: 'Frontend' }).getAttribute('data-tone'), '11');
+  await tagFilter.locator('.qa-tags-color-settings').screenshot({ path: path.join(artifacts, 'color-selects.png') });
   await filterColor.selectOption('');
   assert.equal(await frontendChoice.getAttribute('data-tone'), await page.evaluate(() => String(QaReportTags.tone('Frontend'))));
   assert.equal(await page.locator('#resetReportStatusFilter').isDisabled(), true);
@@ -156,7 +226,11 @@ async function main() {
   await page.click('#resetReportStatusFilter');
   assert.equal(await page.locator('#sections tr[data-row-id]').count(), 4);
   assert.equal(await page.locator('#resetReportStatusFilter').isDisabled(), true);
-  // Adding/removing a tag in bulk preserves every other tag.
+  // Adding tags in bulk populates the remaining tables and preserves other tags.
+  await page.evaluate(() => {
+    draft.sections.push(createSection('Раздел без меток'));
+    renderSections();
+  });
   await page.locator('#selectionToggle').click();
   await page.locator('[data-selection-row="api"]').check();
   await page.locator('[data-selection-row="form"]').check();
@@ -169,8 +243,12 @@ async function main() {
     ['Backend', 'Нужна аналитика', 'Проверить повторно'], ['Frontend', 'Проверить повторно'],
   ]);
   assert.deepEqual(await page.locator('.qa-tags-cell .qa-tag').filter({ hasText: 'Проверить повторно' }).evaluateAll(chips => chips.map(chip => chip.dataset.tone)), ['5', '5']);
+  assert.equal(await page.locator('.check-section').last().locator('.qa-tags-cell').count(), 1);
   await page.locator('#selectionExit').click();
-  await page.evaluate(() => { window.tagScopeResult = askPublishScope(); });
+  await page.evaluate(() => {
+    deleteSection(draft.sections.at(-1).id);
+    window.tagScopeResult = askPublishScope();
+  });
   const publishTags = page.locator('#tagScope-publish');
   assert.equal(await publishTags.getByRole('heading', { name: 'Метки пунктов', exact: true }).isVisible(), true);
   assert.equal(await publishTags.locator('details').count(), 0);

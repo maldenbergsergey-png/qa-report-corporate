@@ -9804,7 +9804,9 @@ function updateIntroQuickVisibility() {
   const inFocusMode = document.querySelector(".app-shell").classList.contains("focus-mode");
   const toolbarBottom = document.querySelector(".editor-toolbar").getBoundingClientRect().bottom;
   editorDock.style.setProperty("--intro-quick-available", `${Math.max(120, innerHeight - toolbarBottom - 100)}px`);
-  const covered = introHome.getClientRects().length && introHome.getBoundingClientRect().top < toolbarBottom;
+  // Opening the panel also shifts the inline placeholder down by the panel's height and margin.
+  const coverBottom = introQuickPanel.hidden ? toolbarBottom : introQuickPanel.getBoundingClientRect().bottom;
+  const covered = introHome.getClientRects().length && introHome.getBoundingClientRect().top < coverBottom;
   const showToggle = inFocusMode || covered;
   if (!showToggle) closeIntroQuickPanel();
   introQuickToggle.hidden = !showToggle;

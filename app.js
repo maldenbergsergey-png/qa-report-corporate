@@ -2519,9 +2519,7 @@ function updateStickyOffsets() {
   editorDock.style.setProperty("--report-dock-top", `${dockTop}px`);
   const dock = editorDock.getBoundingClientRect();
   if (dock.width) {
-    const inFocusMode = editorTopbar.parentElement.classList.contains("focus-mode");
-    const anchor = inFocusMode ? dock.left + dock.width / 2 : dock.right;
-    reportHeaderToggle.style.right = `${topbar.right - editorTopbar.clientLeft - anchor}px`;
+    reportHeaderToggle.style.right = `${topbar.right - editorTopbar.clientLeft - dock.right}px`;
   }
   updateIntroQuickVisibility();
   const stickyTop = getStickyOffset();

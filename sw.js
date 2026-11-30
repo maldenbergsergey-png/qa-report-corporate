@@ -1,9 +1,9 @@
 // Corporate navigation ALWAYS reaches the server's existing session gate.
 // No editor HTML, user data, login responses or API results are cached.
-const CACHE_NAME = 'qa-report-corporate-assets-v217';
+const CACHE_NAME = 'qa-report-corporate-assets-v218';
 const SHELL = [
   "/share-exclusions.js?v=1", "/share-exclusions.css?v=1",
-  "/checklist-tags.js?v=13", "/checklist-tags.css?v=16",
+  "/checklist-tags.js?v=13", "/checklist-tags.css?v=17",
   "/history-controls.js?v=3", "/history-controls.css?v=3",
   "/task-context.js?v=1", "/task-context-ui.js?v=4", "/task-context.css?v=4",
   "/personal-mcp-settings.js?v=3",

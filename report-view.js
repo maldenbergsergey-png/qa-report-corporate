@@ -152,19 +152,21 @@
 
   function arrangeTableColumns(table, settings) {
     const columns = root.QaReportSharedTableLayout.columns(settings);
-    const lastQa = columns.order.at(-1) === "qa";
+    const trailingColumns = columns.order.slice(2).reverse();
     for (const row of [table.tHead.rows[0], ...table.tBodies[0].rows]) {
-      const qa = row.querySelector(".qa-status");
-      const spacer = row.querySelector(".report-scroll-spacer");
-      const answer = row.querySelector(".correction-status");
-      if (lastQa) {
-        if (row.lastElementChild !== qa || qa.previousElementSibling !== spacer) row.append(spacer, qa);
-      } else if (settings.qaPinned) {
-        if (qa.nextElementSibling !== answer) row.insertBefore(qa, answer);
-        if (spacer.nextElementSibling !== qa) row.insertBefore(spacer, qa);
-      } else {
-        if (spacer.nextElementSibling !== answer) row.insertBefore(spacer, answer);
-        if (qa.nextElementSibling !== spacer) row.insertBefore(qa, spacer);
+      const cells = {
+        qa: [row.querySelector(".qa-status")],
+        spacer: [row.querySelector(".report-scroll-spacer")],
+        previousRetest: [row.querySelector(".previous-retest")],
+        answers: [row.querySelector(".correction-comment"), row.querySelector(".correction-status")],
+      };
+      let next = null;
+      for (const column of trailingColumns) {
+        for (const cell of cells[column]) {
+          if (!cell) continue;
+          if (cell.nextElementSibling !== next) row.insertBefore(cell, next);
+          next = cell;
+        }
       }
     }
     let group = table.querySelector("colgroup");

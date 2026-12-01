@@ -33,16 +33,21 @@
       hiddenRight: section.pinColumns && section.overflow - scrolled > 1.5 };
   }
 
-  // Keep the spacer next to the fixed block, including a mobile QA column
-  // after the scrollable answer fields. Widths still account for every column.
-  function columns({ pointWidth, columnCount, columnWidth, retestResultWidth, spacerWidth, qaWidth, answerWidths, qaPinned, pinAnswers }) {
-    const order = ["point", "data", ...(qaPinned
-      ? answerWidths.length && !pinAnswers ? ["answers", "spacer", "qa"] : ["spacer", "qa", "answers"]
-      : ["qa", "spacer", "answers"])];
-    const data = Array(columnCount).fill(columnWidth);
-    if (retestResultWidth) data.splice(1, 0, retestResultWidth);
-    const widths = { point: [pointWidth], data,
-      spacer: [spacerWidth], qa: [qaWidth], answers: answerWidths };
+  // Keep the spacer before the first fixed column so different sections align.
+  function columns({ pointWidth, columnCount, columnWidth, retestResultWidth, retestPinned,
+    spacerWidth, qaWidth, answerWidths, qaPinned, pinAnswers }) {
+    const answersBeforeStatus = answerWidths.length && !pinAnswers && (qaPinned || retestPinned);
+    const order = ["point", "data"];
+    if (answersBeforeStatus) order.push("answers");
+    if (qaPinned) order.push("spacer");
+    order.push("qa");
+    if (!qaPinned && retestPinned) order.push("spacer");
+    if (retestResultWidth) order.push("previousRetest");
+    if (!qaPinned && !retestPinned) order.push("spacer");
+    if (!answersBeforeStatus) order.push("answers");
+
+    const widths = { point: [pointWidth], data: Array(columnCount).fill(columnWidth),
+      spacer: [spacerWidth], qa: [qaWidth], previousRetest: [retestResultWidth], answers: answerWidths };
     return { order, widths: order.flatMap(part => widths[part]) };
   }
 

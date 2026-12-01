@@ -112,16 +112,29 @@ test('preview without a fixed QA column clamps each section and removes only fix
   }
 });
 
-test('previous retest keeps a dedicated width after the first checklist column', () => {
+test('previous retest stays after the QA status with either or both columns pinned', () => {
   const { columns } = require('../shared-table-layout');
-  for (const [viewportWidth, retestResultWidth] of [[366, 240], [1200, 300]]) {
+  for (const [viewportWidth, retestResultWidth] of [[366, 170], [1200, 300]]) {
     const sections = [2, 0].map(columnCount => ({ columnCount, retestResultWidth }));
-    const result = layout({ viewportWidth, pointWidth: 64, pinnedWidths: [125], sections });
-    for (const section of result.sections) {
-      const cols = columns({ pointWidth: 64, ...section, qaWidth: 125, answerWidths: [], qaPinned: true });
-      assert.equal(cols.widths[Math.min(1, section.columnCount) + 1], retestResultWidth);
-      assert.equal(cols.widths.length, section.columnCount + 4);
-      assert.ok(Math.abs(cols.widths.reduce((sum, width) => sum + width, 0) - section.width) < .001);
+    for (const qaPinned of [false, true]) for (const retestPinned of [false, true]) {
+      for (const pinAnswers of [false, true]) {
+        const answerWidths = [180, 280];
+        const result = layout({ viewportWidth, pointWidth: 64, sections,
+          pinColumns: qaPinned || retestPinned || pinAnswers });
+        for (const section of result.sections) {
+          const cols = columns({ pointWidth: 64, ...section, qaWidth: 125, answerWidths, qaPinned, retestPinned, pinAnswers });
+          const status = cols.order.indexOf('qa');
+          const retest = cols.order.indexOf('previousRetest');
+          const spacer = cols.order.indexOf('spacer');
+          assert.ok(status < retest);
+          assert.equal(spacer + 1, qaPinned ? status : retestPinned ? retest : cols.order.indexOf('answers'));
+          const answersBeforeRetest = cols.order.indexOf('answers') < retest;
+          const retestIndex = 2 + section.columnCount + Number(spacer < retest) + (answersBeforeRetest ? answerWidths.length : 0);
+          assert.equal(cols.widths[retestIndex], retestResultWidth);
+          assert.equal(cols.widths.length, section.columnCount + 6);
+          assert.ok(Math.abs(cols.widths.reduce((sum, width) => sum + width, 0) - section.width) < .001);
+        }
+      }
     }
   }
 });

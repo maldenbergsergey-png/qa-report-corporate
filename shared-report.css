@@ -588,7 +588,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .qa-report-view .report-table { table-layout: fixed; transform: translateX(var(--table-shift, 0px)); }
 .qa-report-view .report-table :is(th, td):is(.point-index, .report-cell) { position: relative; transform: translateX(var(--data-shift, 0px)); }
 .qa-report-view .report-table .report-scroll-spacer { padding: 0; border-inline: 0; pointer-events: none; }
-.qa-report-view .qa-status { width: 125px; min-width: 125px; }
+.qa-report-view .qa-status { width: var(--qa-status-width); min-width: var(--qa-status-width); }
 .qa-report-view .correction-status { width: 230px; min-width: 230px; }
 .qa-report-view .correction-comment { width: 280px; min-width: 280px; }
 .qa-report-view :is(th, td).qa-status,
@@ -831,11 +831,35 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 @media(max-width:760px){
   #report[data-retest-table] .report-table tbody :is(.response-status,.response-comment,.qa-status){padding-inline:5px}
 }
+#report[data-previous-retest][data-pin-qa="true"] .report-table :is(th, td).qa-status {
+  inset-inline-end: var(--pinned-qa-end);
+}
 .qa-report-view .previous-retest { min-width: 0; overflow-wrap: anywhere; }
+.qa-report-view .previous-retest .report-column-heading { justify-content: flex-start; gap: 4px; }
+#report[data-pin-previous-retest="true"] .report-table :is(th, td).previous-retest {
+  position: sticky;
+  inset-inline-end: var(--pinned-answers-width);
+  z-index: 1;
+  transform: none;
+  background: var(--surface);
+}
+#report[data-pin-previous-retest="true"] .report-table th.previous-retest { background: var(--surface-subtle); }
+#report[data-pin-previous-retest="true"][data-answer-view="side"] tr.answer-selected > .previous-retest {
+  background: color-mix(in srgb, var(--accent) 6%, var(--surface));
+}
+#report[data-pin-previous-retest="true"][data-pin-qa="false"] .has-pinned-overlap :is(th, td).previous-retest {
+  box-shadow: -12px 0 16px -9px #091e6659;
+}
+:root:is([data-theme="dark"], [data-theme="graphite"])
+#report[data-pin-previous-retest="true"][data-pin-qa="false"] .has-pinned-overlap :is(th, td).previous-retest {
+  box-shadow: -12px 0 16px -9px #000c;
+}
 .previous-retest-entry + .previous-retest-entry { margin-top: 10px; padding-top: 10px; border-top: 1px solid var(--line); }
 .previous-retest-label { display: block; margin-bottom: 4px; font-size: .8rem; }
 .previous-retest-comment { margin-top: 6px; }
 @media (max-width: 760px) {
   .qa-report-view { --previous-retest-width: 240px; }
+  #report[data-previous-retest] { --qa-status-width: 96px; }
+  #report[data-previous-retest] .qa-status .report-tag { max-width: 100%; overflow-wrap: anywhere; }
 }
 .workflow-point-note { display: block; margin-top: 4px; color: var(--muted); font-size: .78rem; }

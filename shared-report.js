@@ -267,9 +267,11 @@
   });
   let reportLayoutKey;
   let sectionLayouts = [];
+  const previousRetestLabel = "Доработка и ретест";
   const pins = createColumnPins(view, syncReportLayout, {
     replyStatus: [".response-status", "Статус ответа"],
     replyComment: [".response-comment", "Комментарий к ответу"],
+    previousRetest: [".previous-retest", previousRetestLabel],
   });
   function prepareRetestRow(row, columns) {
     const cells = Array.from(row.cells);
@@ -291,10 +293,11 @@
     const compact = viewportWidth < 620;
     const defaults = { point: compact ? 46 : 56, qa: compact ? 90 : 132, replyStatus: compact ? 96 : 158,
       replyComment: compact ? 140 : 218, result: compact ? 144 : 162, note: compact ? 170 : 225, field: compact ? 172 : 182 };
-    const pinSize = Object.keys(pins.state).reduce((total, id) => total + (pins.state[id] ? defaults[id] : 0), 0);
+    const pinned = Object.keys(defaults).filter(id => pins.state[id]);
+    const pinSize = pinned.reduce((total, id) => total + defaults[id], 0);
     const scale = Math.min(1, viewportWidth * (compact ? .60 : .70) / (pinSize || 1));
     const size = id => Math.round(pins.state[id] ? defaults[id] * scale : defaults[id]);
-    const remaining = viewportWidth - Object.keys(pins.state).reduce((total, id) => total + (pins.state[id] ? size(id) : 0), 0);
+    const remaining = viewportWidth - pinned.reduce((total, id) => total + size(id), 0);
     function columnId(cell) {
       if (cell.matches('.response-status')) return 'replyStatus';
       if (cell.matches('.response-comment')) return 'replyComment';
@@ -355,28 +358,45 @@
       layoutRetestTables(viewportWidth);
       return;
     }
-    const pinAnswers = answerView === "table" && matchMedia("(min-width: 761px)").matches;
-    const pinColumns = pins.state.qa || pinAnswers;
-    view.dataset.pinAnswers = String(pinAnswers);
-    const key = JSON.stringify([viewportWidth, answerView, pins.state.qa, pinAnswers, [...selectedStatuses].sort(), sections.map(section => section.element.hidden)]);
+    const desktop = matchMedia("(min-width: 761px)").matches;
+    const showPreviousRetest = view.hasAttribute("data-previous-retest");
+    const retestPinned = showPreviousRetest && pins.state.previousRetest;
+    const key = JSON.stringify([viewportWidth, answerView, desktop, pins.state.qa, pins.state.point,
+      retestPinned, [...selectedStatuses].sort(), sections.map(section => section.element.hidden)]);
     if (key !== reportLayoutKey) {
       const styles = getComputedStyle(view);
       const width = name => parseFloat(styles.getPropertyValue(name));
-      const pinnedWidths = [width("--qa-status-width"), ...(answerView === "table"
-        ? [width("--answer-status-width"), width("--answer-comment-width")] : [])];
+      const qaWidth = width("--qa-status-width");
+      const answerWidths = answerView === "table" ? [width("--answer-status-width"), width("--answer-comment-width")] : [];
+      const answersWidth = answerWidths.reduce((sum, width) => sum + width, 0);
+      const retestMaxWidth = width("--previous-retest-width");
+      const fixedQaWidth = pins.state.qa ? qaWidth : 0;
       const indices = [...document.querySelectorAll("#report-sections tbody tr:not([hidden]) .point-index")];
       const longest = indices.reduce((before, cell) => !before || cell.textContent.length > before.textContent.length ? cell : before, null);
       const range = document.createRange();
       if (longest) range.selectNodeContents(longest);
       const pointWidth = Math.max(64, longest ? Math.ceil(range.getBoundingClientRect().width) + 20 : 0);
+      const fixedPointWidth = pins.state.point ? pointWidth : 0;
+      const minChecklistWidth = 72;
+      const minRetestWidth = 144;
+      const minDataWidth = minChecklistWidth + (retestPinned ? minRetestWidth : 0);
+      const pinAnswers = answerView === "table" && desktop &&
+        (!showPreviousRetest || viewportWidth >= fixedPointWidth + fixedQaWidth + answersWidth + minDataWidth);
+      const fixedAnswersWidth = pinAnswers ? answersWidth : 0;
+      const pinColumns = pins.state.qa || pinAnswers || retestPinned;
+      const freeWidth = Math.max(0, viewportWidth - fixedPointWidth - fixedQaWidth - fixedAnswersWidth);
+      const retestResultWidth = retestPinned
+        ? Math.min(retestMaxWidth, Math.max(Math.min(minRetestWidth, freeWidth), freeWidth - minChecklistWidth))
+        : retestMaxWidth;
+      view.dataset.pinAnswers = String(pinAnswers);
+      view.dataset.pinPreviousRetest = String(retestPinned);
       view.style.setProperty("--point-index-width", `${pointWidth}px`);
-      view.style.setProperty("--pinned-answers-width", `${pinAnswers ? pinnedWidths[1] + pinnedWidths[2] : 0}px`);
-      const fixedQaWidth = pins.state.qa && (answerView === "side" || pinAnswers) ? pinnedWidths[0] : 0;
-      const retestResultWidth = Math.min(width("--previous-retest-width"), Math.max(160, viewportWidth - fixedQaWidth));
+      view.style.setProperty("--pinned-answers-width", `${fixedAnswersWidth}px`);
+      view.style.setProperty("--pinned-qa-end", `${fixedAnswersWidth + (retestPinned ? retestResultWidth : 0)}px`);
       const plan = window.QaReportSharedTableLayout.plan({ viewportWidth, pointWidth,
-        dataMinWidth: width("--report-data-min-width"), pinnedWidths, pinColumns,
+        dataMinWidth: width("--report-data-min-width"), pinnedWidths: [qaWidth, ...answerWidths], pinColumns,
         sections: sections.map(section => ({ columnCount: section.columnCount, hidden: section.element.hidden,
-          retestResultWidth: section.showPreviousRetest ? retestResultWidth : 0 })),
+          retestResultWidth: showPreviousRetest ? retestResultWidth : 0 })),
       });
       const root = document.getElementById("report-sections");
       root.style.width = `${plan.canvasWidth}px`;
@@ -386,9 +406,8 @@
         const layout = sectionLayouts[index];
         section.table.style.width = `${layout.width}px`;
         arrangeTableColumns(section.table, { pointWidth, columnCount: section.columnCount,
-          columnWidth: layout.columnWidth, retestResultWidth: layout.retestResultWidth,
-          spacerWidth: layout.spacerWidth, qaWidth: pinnedWidths[0],
-          answerWidths: pinnedWidths.slice(1), qaPinned: pins.state.qa, pinAnswers });
+          columnWidth: layout.columnWidth, retestResultWidth: layout.retestResultWidth, retestPinned,
+          spacerWidth: layout.spacerWidth, qaWidth, answerWidths, qaPinned: pins.state.qa, pinAnswers });
       });
       reportLayoutKey = key;
     }
@@ -1949,20 +1968,21 @@
       cell.textContent = "—";
       return cell;
     }
-    const answer = previous.answer;
-    const answerMeta = answerStatuses.get(answer?.status);
-    const answerTag = statusTag(answerMeta?.label || answer?.status || "Нет ответа");
-    answerTag.dataset.tone = answerMeta?.tone || "neutral";
-    for (const [label, status, result] of [
-      ["Ответ разработчика", answerTag, answer],
-      ["Ретест тестировщика", statusTag(previous.status), previous],
-    ]) {
+    function appendEntry(label, status, result) {
       const entry = element("div", "previous-retest-entry");
       entry.append(element("strong", "previous-retest-label", label), status);
-      if (result?.comment?.trim()) entry.append(element("p", "prose previous-retest-comment", result.comment));
-      if (result?.updatedAt) entry.append(element("small", "workflow-date", formatDate(result.updatedAt)));
+      if (result.comment?.trim()) entry.append(element("p", "prose previous-retest-comment", result.comment));
+      if (result.updatedAt) entry.append(element("small", "workflow-date", formatDate(result.updatedAt)));
       cell.append(entry);
     }
+    const answer = previous.answer;
+    if (answer?.comment?.trim()) {
+      const meta = answerStatuses.get(answer.status);
+      const tag = statusTag(meta?.label || "Статус не указан");
+      tag.dataset.tone = meta?.tone || "neutral";
+      appendEntry("Ответ разработчика", tag, answer);
+    }
+    appendEntry("Ретест тестировщика", statusTag(previous.status), previous);
     return cell;
   }
 
@@ -1995,7 +2015,6 @@
       } else if (firstCell && workflow.previousRows && !priorRowKeys.has(key)) {
         firstCell.append(element("small", "workflow-point-note", "Новый пункт"));
       }
-      (firstCell || index).after(previousRetestCell(previous));
     }
     if (isRetest()) {
       const answer = answers.get(key);
@@ -2012,6 +2031,7 @@
     statusCell.append(statusTag(row.status));
     if (!section.columns.length && bugs.children.length) statusCell.append(bugs);
     tr.append(statusCell);
+    if (showPreviousRetest) tr.append(previousRetestCell(previous));
     if (isRetest()) {
       prepareRetestRow(tr, section.columns);
       appendRetest(tr, section.id, row.id, number);
@@ -2134,6 +2154,7 @@
 
     const root = document.getElementById("report-sections");
     const showPreviousRetest = workflow?.phase === "corrections" && workflow.round > 1 && !workflow.archived;
+    view.toggleAttribute("data-previous-retest", showPreviousRetest);
     for (const [sectionIndex, section] of report.sections.entries()) {
       const title = section.title || `Раздел ${sectionIndex + 1}`;
       const labels = section.columns.map(column => column.label);
@@ -2152,9 +2173,9 @@
         head.querySelector(".qa-status").before(spacer);
       }
       if (showPreviousRetest) {
-        const header = element("th", "report-cell previous-retest", "Результат ретеста");
+        const header = element("th", "report-cell previous-retest", previousRetestLabel);
         header.scope = "col";
-        head.cells[section.columns.length ? 1 : 0].after(header);
+        head.querySelector(".qa-status").after(header);
       }
       pins.attach(table);
       root.append(node);
@@ -2170,7 +2191,7 @@
         const key = answerKey(section.id, row.id), status = row.status;
         return { element: point, status: statusKey(status), rank: statusMeta(status).rank, key };
       });
-      sections.push({ element: node, points, rows, table, columnCount: labels.length, showPreviousRetest });
+      sections.push({ element: node, points, rows, table, columnCount: labels.length });
     }
     configureStatusFilter(isRetest() || workflow?.handoff?.corrections ? [] : report.defaultStatuses);
     order.addEventListener("change", updateVisibility);

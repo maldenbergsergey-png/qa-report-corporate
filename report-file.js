@@ -77,11 +77,15 @@
     if (!value || value.schemaVersion !== 3 || !Array.isArray(value.sections) || !value.sections.length || value.sections.length > 1000) bad();
     if ((value.overallStatus !== "" && !statuses.has(value.overallStatus)) || !["section", "continuous", "hierarchical", "manual"].includes(value.numberingMode)) bad();
     if (value.sectionNumberingMode !== undefined && !["automatic", "manual"].includes(value.sectionNumberingMode)) bad();
+    if (value.reportTitle !== undefined && (typeof value.reportTitle !== "string" || value.reportTitle.length > 500)) bad();
+    if (value.releaseVersion !== undefined && (typeof value.releaseVersion !== "string" || value.releaseVersion.length > 120)) bad();
     if (value.pinnedColumns !== undefined && (!value.pinnedColumns || Array.isArray(value.pinnedColumns)
       || typeof value.pinnedColumns.number !== "boolean" || typeof value.pinnedColumns.status !== "boolean")) bad();
     let rows = 0;
     const result = { schemaVersion: 3, issueUrl: string(value.issueUrl), environment: string(value.environment), overallStatus: value.overallStatus,
       intro: string(value.intro), numberingMode: value.numberingMode,
+      ...(value.reportTitle ? { reportTitle: value.reportTitle } : {}),
+      ...(value.releaseVersion ? { releaseVersion: value.releaseVersion } : {}),
       ...(TaskContext.normalize(value.taskInfo, value.issueUrl) ? { taskInfo: TaskContext.normalize(value.taskInfo, value.issueUrl) } : {}),
       ...(value.pinnedColumns !== undefined ? { pinnedColumns: { number: value.pinnedColumns.number, status: value.pinnedColumns.status } } : {}),
       ...(value.sectionNumberingMode !== undefined ? { sectionNumberingMode: value.sectionNumberingMode } : {}), sections: value.sections.map(section => {

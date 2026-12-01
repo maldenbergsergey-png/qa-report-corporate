@@ -10,15 +10,16 @@
     <script src="/pwa.js?v=6" defer></script>
     <script src="/usage.js?v=2" defer></script>
     <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=174" />
+    <link rel="stylesheet" href="/styles.css?v=175" />
     <link rel="stylesheet" href="/share-exclusions.css?v=1" />
     <link rel="stylesheet" href="/checklist-tags.css?v=19" />
-    <link rel="stylesheet" href="/report-view.css?v=9" />
-    <link rel="stylesheet" href="/status-palette.css?v=1" />
+    <link rel="stylesheet" href="/report-view.css?v=10" />
+    <link rel="stylesheet" href="/status-palette.css?v=2" />
     <link rel="stylesheet" href="/bug-wizard.css?v=25" />
     <link rel="stylesheet" href="/mcp-settings.css?v=6" />
       <link rel="stylesheet" href="/task-context.css?v=4" />
     <link rel="stylesheet" href="/history-controls.css?v=3" />
+    <link rel="stylesheet" href="/ui-radius.css?v=1" />
   </head>
   <body>
     <svg class="icon-sprite" aria-hidden="true">
@@ -107,8 +108,22 @@
       <symbol id="icon-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="8" /><path d="m21 21-4.35-4.35" /></symbol>
       <symbol id="icon-pencil" viewBox="0 0 24 24"><path d="m16 3 5 5-12 12-6 1 1-6ZM13 6l5 5"/></symbol>
       <symbol id="icon-comment" viewBox="0 0 24 24"><path d="M21 15a3 3 0 0 1-3 3H8l-5 3V6a3 3 0 0 1 3-3h12a3 3 0 0 1 3 3ZM7 8h10M7 12h7"/></symbol>
+      <symbol id="icon-format-bold" viewBox="0 0 24 24"><path d="M6 12h9a4 4 0 0 1 0 8H7a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1h7a4 4 0 0 1 0 8" /></symbol>
+      <symbol id="icon-format-italic" viewBox="0 0 24 24"><line x1="19" x2="10" y1="4" y2="4" /> <line x1="14" x2="5" y1="20" y2="20" /> <line x1="15" x2="9" y1="4" y2="20" /></symbol>
+      <symbol id="icon-format-underline" viewBox="0 0 24 24"><path d="M6 4v6a6 6 0 0 0 12 0V4" /> <line x1="4" x2="20" y1="20" y2="20" /></symbol>
+      <symbol id="icon-format-strikethrough" viewBox="0 0 24 24"><path d="M16 4H9a3 3 0 0 0-2.83 4" /> <path d="M14 12a4 4 0 0 1 0 8H6" /> <line x1="4" x2="20" y1="12" y2="12" /></symbol>
+      <symbol id="icon-format-list" viewBox="0 0 24 24"><path d="M3 12h.01" /> <path d="M3 18h.01" /> <path d="M3 6h.01" /> <path d="M8 12h13" /> <path d="M8 18h13" /> <path d="M8 6h13" /></symbol>
+      <symbol id="icon-format-list-ordered" viewBox="0 0 24 24"><path d="M10 12h11" /> <path d="M10 18h11" /> <path d="M10 6h11" /> <path d="M4 10h2" /> <path d="M4 6h1v4" /> <path d="M6 18H4c0-1 2-2 2-3s-1-1.5-2-1" /></symbol>
+      <symbol id="icon-format-link" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71" /> <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71" /></symbol>
+      <symbol id="icon-format-baseline" viewBox="0 0 24 24"><path d="M4 20h16" stroke="var(--toolbar-color-mark)" /> <path d="m6 16 6-12 6 12" /> <path d="M8 12h8" /></symbol>
+      <symbol id="icon-format-code-xml" viewBox="0 0 24 24"><path d="m18 16 4-4-4-4" /> <path d="m6 8-4 4 4 4" /> <path d="m14.5 4-5 16" /></symbol>
+      <symbol id="icon-format-paperclip" viewBox="0 0 24 24"><path d="M13.234 20.252 21 12.3" /> <path d="m16 6-8.414 8.586a2 2 0 0 0 0 2.828 2 2 0 0 0 2.828 0l8.414-8.586a4 4 0 0 0 0-5.656 4 4 0 0 0-5.656 0l-8.415 8.585a6 6 0 1 0 8.486 8.486" /></symbol>
+      <symbol id="icon-format-mic" viewBox="0 0 24 24"><path d="M12 2a3 3 0 0 0-3 3v7a3 3 0 0 0 6 0V5a3 3 0 0 0-3-3Z" /> <path d="M19 10v2a7 7 0 0 1-14 0v-2" /> <line x1="12" x2="12" y1="19" y2="22" /></symbol>
+      <symbol id="icon-format-square" viewBox="0 0 24 24"><rect width="18" height="18" x="3" y="3" rx="2" /></symbol>
+      <symbol id="icon-format-loader-circle" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-6.219-8.56" /></symbol>
     </svg>
     <div class="app-shell">
+      <span class="topbar-top-cover" aria-hidden="true"></span>
       <header class="topbar">
         <div class="header-brand-group">
           <div class="header-dropdown report-switcher">
@@ -127,6 +142,16 @@
             <span>Сохранено</span>
           </div>
 
+          <div class="header-theme-selector">
+            <button class="header-icon-button" id="headerThemeToggle" type="button" aria-label="Выбрать тему" title="Выбрать тему" aria-haspopup="menu" aria-expanded="false" aria-controls="headerThemeMenu">
+              <svg class="ui-icon" aria-hidden="true"><use href="#icon-sun"></use></svg>
+            </button>
+            <div class="theme-menu" id="headerThemeMenu" role="menu" aria-label="Тема оформления" hidden>
+              <button class="header-theme-option" data-theme="light" type="button" role="menuitemradio" aria-checked="false"><svg class="ui-icon" aria-hidden="true"><use href="#icon-sun"></use></svg><span>Светлая</span></button>
+              <button class="header-theme-option" data-theme="graphite" type="button" role="menuitemradio" aria-checked="false"><svg class="ui-icon" aria-hidden="true"><use href="#icon-contrast"></use></svg><span>Графитовая</span></button>
+              <button class="header-theme-option" data-theme="dark" type="button" role="menuitemradio" aria-checked="false"><svg class="ui-icon" aria-hidden="true"><use href="#icon-moon"></use></svg><span>Тёмная</span></button>
+            </div>
+          </div>
         </div>
 
         <nav class="header-report-actions" aria-label="Действия с отчётом">
@@ -233,7 +258,7 @@
           </button>
         </div>
         <button class="report-header-toggle" id="reportHeaderToggle" type="button" aria-expanded="true"
-          aria-controls="reportHeadingArea" aria-label="Свернуть шапку отчёта" title="Свернуть шапку отчёта">
+          aria-controls="reportHeadingArea reportContextArea" aria-label="Свернуть шапку отчёта" title="Свернуть шапку отчёта">
           <svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
         </button>
       </header>
@@ -248,12 +273,65 @@
       <main class="workspace" id="reportWorkspace">
         <section class="report-card">
           <div class="report-header-area" id="reportHeadingArea">
-          <div class="report-heading">
-            <div><div class="eyebrow">Отчёт о тестировании</div><h1>Чек-лист</h1></div>
-            <div class="retest-entry" id="editorRetestEntry" aria-live="polite"></div>
+            <div class="report-heading">
+              <div class="eyebrow">Отчёт о тестировании</div>
+              <h1><button type="button" class="report-title-button" id="reportTitleButton" title="Изменить название отчёта">Чек-лист</button></h1>
+              <textarea id="reportTitleInput" class="report-title-input" aria-label="Название отчёта" maxlength="500" rows="1" hidden></textarea>
+            </div>
+          </div>
+
+          <div class="report-editor-dock">
+            <div class="report-header-area" id="reportContextArea">
+              <div class="report-context">
+              <span id="reportContextTitle" hidden></span>
+              <div class="report-context-task">
+                <button type="button" id="reportContextEdit" class="context-trigger context-task-trigger" aria-expanded="false" aria-controls="taskDetailsPanel"><strong id="reportContextKey">+ Добавить задачу</strong><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
+                <div class="context-popover task-details-panel" id="taskDetailsPanel" hidden>
+                  <h2>Задача</h2>
+                  <div class="field issue-field">
+                    <label for="issueUrl"><span>Ссылка или ключ задачи</span></label>
+                    <input id="issueUrl" type="text" placeholder="Вставьте ссылку или ключ задачи" aria-required="true" aria-describedby="issueUrlError" />
+                    <p id="issueUrlError" class="field-error" role="alert" hidden></p>
+                  </div>
+                  <label class="field release-field" for="reportRelease"><span>Релиз <small>Необязательно</small></span><input id="reportRelease" type="text" maxlength="120" placeholder="Например, 2.14.0" /></label>
+                  <button class="button button-secondary context-done" type="button" data-close-context>Готово</button>
+                </div>
+              </div>
+              <div class="report-context-properties">
+                <div class="report-context-stage"><span class="context-label">Этап</span><div class="retest-entry" id="editorRetestEntry" aria-live="polite"></div></div>
+                <div class="report-context-environment">
+                  <button class="context-trigger" id="reportEnvironmentButton" type="button" aria-expanded="false" aria-haspopup="dialog" aria-controls="environmentPanel"><span class="context-label">Окружение</span><span id="reportContextEnvironment">Не задано</span><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
+                  <div class="context-popover context-choice-panel" id="environmentPanel" role="dialog" aria-label="Выбор окружения" hidden>
+            <div class="field environment-field">
+              <label class="sr-only" for="environment">Найти или ввести окружение</label>
+              <div class="environment-input">
+                <input id="environment" type="text" role="combobox" aria-label="Найти или ввести окружение" aria-autocomplete="list" aria-expanded="false" aria-controls="environmentOptions" aria-haspopup="listbox" autocomplete="off" placeholder="Найти или ввести окружение" aria-required="true" aria-describedby="environmentError" />
+              </div>
+              <div id="environmentOptions" class="environment-options" role="listbox" aria-label="Окружения" hidden></div>
+              <p id="environmentError" class="field-error" role="alert" hidden></p>
+            </div>
+                  </div>
+                </div>
+                <div class="report-context-status">
+                  <button class="context-trigger" id="reportStatusButton" type="button" aria-expanded="false" aria-haspopup="listbox" aria-controls="overallStatusPanel" aria-describedby="overallStatusError"><span class="context-label">Итог</span><span id="reportContextStatus">Выбрать</span><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
+                  <div class="context-popover context-choice-panel" id="overallStatusPanel" role="listbox" aria-label="Итог проверки" hidden>
+                <select id="overallStatus" aria-label="Итог" aria-required="true" aria-describedby="overallStatusError" hidden>
+                  <option value="">Выберите итог</option>
+                  <option value="OK">OK</option>
+                  <option value="НЕ ОК">НЕ ОК</option>
+                  <option value="ПОЧТИ ОК">ПОЧТИ ОК</option>
+                  <option value="НЕ ПРОВЕРЕНО">НЕ ПРОВЕРЕНО</option>
+                  <option value="ЗАБЛОКИРОВАНО">ЗАБЛОКИРОВАНО</option>
+                  <option value="ЧАСТИЧНО ПРОВЕРЕНО">ЧАСТИЧНО ПРОВЕРЕНО</option>
+                  <option value="ТРЕБУЕТ УТОЧНЕНИЯ">ТРЕБУЕТ УТОЧНЕНИЯ</option>
+                </select>
+              <div id="overallStatusOptions"></div>
+              <p id="overallStatusError" class="field-error" role="alert" hidden></p>
+                  </div>
+                </div>
             <div class="report-publication header-dropdown">
               <button class="button header-dropdown-trigger publication-menu-trigger" id="publicationMenuButton" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="publicationMenu">
-                <svg class="ui-icon" aria-hidden="true"><use href="#icon-ticket"></use></svg>
+                <svg class="ui-icon" aria-hidden="true"><use href="#icon-send"></use></svg>
                 <span class="publication-menu-label">Публикация</span><span class="publication-attention"><span class="sr-only">Есть правки или незавершённая отправка</span></span>
                 <svg class="ui-icon chevron-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
               </button>
@@ -279,80 +357,108 @@
                 </div>
               </div>
             </div>
-          </div>
-
-          <div class="metadata-grid">
-            <div class="field issue-field">
-              <label for="issueUrl"><span>Ссылка или ключ задачи</span></label>
-              <input
-                id="issueUrl"
-                type="text"
-                placeholder="https://company.atlassian.net/browse/QA-1234"
-                aria-required="true"
-                aria-describedby="issueUrlError"
-              />
-              <p id="issueUrlError" class="field-error" role="alert" hidden></p>
-            </div>
-            <div class="field environment-field">
-              <label for="environment"><span>Окружение</span></label>
-              <div class="environment-input">
-                <input id="environment" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="environmentOptions" aria-haspopup="listbox" autocomplete="off" placeholder="Укажите окружение" aria-required="true" aria-describedby="environmentError" />
-                <button id="environmentToggle" class="environment-toggle" type="button" title="Выбрать окружение" aria-label="Выбрать окружение" aria-haspopup="listbox" aria-expanded="false" aria-controls="environmentOptions"><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
               </div>
-              <div id="environmentOptions" class="environment-options" role="listbox" aria-label="Окружения" hidden></div>
-              <p id="environmentError" class="field-error" role="alert" hidden></p>
-            </div>
-            <div class="field overall-status-field">
-              <label for="overallStatus"><span>Итог</span></label>
-              <div class="overall-status-input">
-                <select id="overallStatus" aria-required="true" aria-describedby="overallStatusError">
-                  <option value="">Выберите итог</option>
-                  <option value="OK">OK</option>
-                  <option value="НЕ ОК">НЕ ОК</option>
-                  <option value="ПОЧТИ ОК">ПОЧТИ ОК</option>
-                  <option value="НЕ ПРОВЕРЕНО">НЕ ПРОВЕРЕНО</option>
-                  <option value="ЗАБЛОКИРОВАНО">ЗАБЛОКИРОВАНО</option>
-                  <option value="ЧАСТИЧНО ПРОВЕРЕНО">ЧАСТИЧНО ПРОВЕРЕНО</option>
-                  <option value="ТРЕБУЕТ УТОЧНЕНИЯ">ТРЕБУЕТ УТОЧНЕНИЯ</option>
-                </select>
-                <svg class="ui-icon overall-status-chevron" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
               </div>
-              <p id="overallStatusError" class="field-error" role="alert" hidden></p>
             </div>
-          </div>
-          </div>
-
-          <div class="editor-toolbar-dock">
+            <div id="reportStatusFilterBar" class="report-status-filter-bar" role="region" aria-labelledby="reportFilterTitle">
+              <div class="report-status-filter-header">
+                <span id="reportFilterTitle" class="sr-only">Фильтры списка</span>
+                <div class="report-filter-controls">
+                  <div class="selection-menu-wrap report-status-filter-picker">
+                    <button id="selectionFilterButton" class="report-status-filter-trigger" type="button" aria-expanded="false" aria-controls="selectionFilterMenu"><span id="selectionFilterLabel">Статусы: все</span> <svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
+                    <div id="selectionFilterMenu" class="selection-menu" role="group" aria-labelledby="selectionFilterTitle" hidden>
+                      <strong id="selectionFilterTitle">Показывать пункты со статусами</strong>
+                      <label class="selection-all"><input id="selectionFilterAll" class="selection-checkbox" type="checkbox" /> Все статусы</label>
+                      <div id="selectionFilterOptions"></div>
+                      <div class="selection-menu-footer"><button id="selectionFilterReset" type="button">Сбросить</button><button id="selectionFilterApply" type="button" class="button button-primary">Применить</button></div>
+                    </div>
+                  </div>
+                  <div class="qa-tags-toolbar"><button id="tagFilterButton" type="button" aria-label="Отбор пунктов по меткам" aria-expanded="false" aria-controls="tagFilterPanel"><span data-tag-filter-label>Метки</span><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button><div id="tagFilterPanel"></div></div>
+                  <button id="resetReportStatusFilter" type="button" class="report-filter-clear" title="Сбросить фильтры статусов и меток" aria-label="Сбросить всё" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-x"></use></svg><span>Сбросить всё</span></button>
+                </div>
+                <div class="report-filter-trailing"><span id="reportStatusFilterSummary" role="status" aria-live="polite" aria-atomic="true"></span>
+                  <button type="button" id="selectionToggle" class="report-status-filter-trigger" title="Выделение строк" aria-label="Выделение строк" aria-pressed="false" aria-controls="selectionToolbar">
+                    <span>Выбрать строки</span>
+                  </button>
+                </div>
+            <div id="selectionToolbar" class="selection-toolbar" role="region" aria-label="Выделение строк" hidden>
+              <div class="selection-controls" role="group" aria-label="Выделение пунктов">
+                <div class="selection-summary">
+                  <label class="selection-all" title="Выделить все показанные строки"><input id="selectionAll" type="checkbox" aria-label="Выделить все показанные строки" /> Все</label>
+                  <span id="selectionCount" class="selection-count" role="status" aria-live="polite">Выбрано: 0</span>
+                </div>
+                <div class="selection-menu-wrap">
+                  <button id="selectionStatusButton" type="button" aria-expanded="false" aria-controls="selectionStatusMenu">По статусу<span id="selectionStatusBadge" class="selection-status-badge" aria-hidden="true" hidden></span><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
+                  <div id="selectionStatusMenu" class="selection-menu" hidden>
+                    <strong>Выбрать показанные пункты по статусу</strong>
+                    <div id="selectionStatusOptions"></div>
+                    <div class="selection-menu-footer"><span id="selectionStatusCount"></span><button id="selectionStatusApply" type="button" class="button button-primary">Выбрать</button></div>
+                  </div>
+                </div>
+              </div>
+              <div class="selection-actions" role="group" aria-label="Действия с выбранными пунктами">
+                <div class="selection-menu-wrap">
+                  <button id="selectionMoveButton" type="button" aria-expanded="false" aria-controls="selectionMoveMenu" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-section-split"></use></svg><span>Копировать или перенести</span><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
+                <div id="selectionMoveMenu" class="selection-menu selection-move-menu" role="region" aria-labelledby="selectionMoveTitle" hidden>
+                  <div class="selection-move-heading">
+                    <strong id="selectionMoveTitle">Действие с выбранными строками</strong>
+                    <button id="selectionMoveClose" class="selection-move-close" type="button" aria-label="Закрыть" title="Закрыть"><svg class="ui-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+                  </div>
+                    <fieldset class="selection-transfer-options" aria-describedby="selectionTransferHint">
+                      <legend class="sr-only">Действие с выбранными строками</legend>
+                      <label><input type="radio" name="selectionTransferAction" value="copy" checked /> Копировать</label>
+                      <label><input type="radio" name="selectionTransferAction" value="move" /> Перенести</label>
+                    </fieldset>
+                    <small id="selectionTransferHint" class="selection-transfer-hint" aria-live="polite">Исходные строки останутся на месте.</small>
+                    <label class="selection-search-label" for="selectionSearch">Найти раздел</label>
+                    <input id="selectionSearch" type="search" placeholder="Поиск раздела…" autocomplete="off" />
+                    <div id="selectionDestinations" class="selection-destinations"></div>
+                    <button id="selectionNewSection" type="button" aria-expanded="false" aria-controls="selectionCreateForm">＋ Создать новый раздел</button>
+                    <form id="selectionCreateForm" hidden>
+                      <label for="selectionNewTitle">Название нового раздела</label>
+                      <input id="selectionNewTitle" type="text" placeholder="Название раздела" required maxlength="200" />
+                      <small>Новый раздел появится в конце списка разделов после подтверждения.</small>
+                      <button id="selectionCreateSubmit" type="submit" class="button button-primary">Копировать в новый раздел</button>
+                    </form>
+                    <button id="selectionCopyButton" type="button" class="selection-copy-checklist" disabled>Копировать в новый чек-лист</button>
+                  </div>
+                </div>
+                <button id="selectionTagsButton" type="button" aria-haspopup="dialog" aria-label="Назначить метки" title="Назначить метки" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-tag"></use></svg><span>Назначить метки</span></button>
+                <button id="selectionDelete" type="button" class="selection-delete" aria-label="Удалить" title="Удалить" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-trash"></use></svg><span>Удалить</span></button>
+              </div>
+              <button id="selectionExit" type="button" class="selection-exit" aria-label="Выйти из режима выделения" title="Выйти из режима выделения"><svg class="ui-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+            </div>
+              </div>
+            </div>
             <div class="editor-toolbar" role="toolbar" aria-label="Форматирование текста">
-              <button type="button" id="selectionToggle" class="toolbar-icon-button" title="Выделение строк" aria-label="Выделение строк" aria-pressed="false" aria-controls="selectionToolbar">
-                <svg class="ui-icon" aria-hidden="true" viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="3" fill="none" stroke="currentColor" stroke-width="1.8"/><path d="m7 12 3 3 7-7" fill="none" stroke="currentColor" stroke-width="1.8"/></svg>
-              </button>
+              <div class="toolbar-format-select">
+                <select id="blockFormat" title="Стиль текста" aria-label="Стиль текста">
+                  <option value="p">Обычный текст</option>
+                  <option value="h2">Заголовок 2</option>
+                  <option value="h3">Заголовок 3</option>
+                </select>
+                <svg class="ui-icon toolbar-chevron" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
+              </div>
               <span class="toolbar-divider"></span>
-              <select id="blockFormat" title="Стиль текста" aria-label="Стиль текста">
-                <option value="p">Обычный текст</option>
-                <option value="h2">Заголовок 2</option>
-                <option value="h3">Заголовок 3</option>
-              </select>
-              <span class="toolbar-divider"></span>
-              <button type="button" class="toolbar-icon-button" data-command="bold" title="Жирный" aria-label="Жирный"><span class="toolbar-text-icon toolbar-bold">B</span></button>
-              <button type="button" class="toolbar-icon-button" data-command="italic" title="Курсив" aria-label="Курсив"><span class="toolbar-text-icon toolbar-italic">I</span></button>
-              <button type="button" class="toolbar-icon-button" data-command="underline" title="Подчёркнутый" aria-label="Подчёркнутый"><span class="toolbar-text-icon toolbar-underline">U</span></button>
-              <button type="button" class="toolbar-icon-button" data-command="strikeThrough" title="Зачёркнутый" aria-label="Зачёркнутый"><span class="toolbar-text-icon toolbar-strike">S</span></button>
+              <button type="button" class="toolbar-icon-button" data-command="bold" title="Жирный" aria-label="Жирный"><svg class="ui-icon" aria-hidden="true"><use href="#icon-format-bold"></use></svg></button>
+              <button type="button" class="toolbar-icon-button" data-command="italic" title="Курсив" aria-label="Курсив"><svg class="ui-icon" aria-hidden="true"><use href="#icon-format-italic"></use></svg></button>
+              <button type="button" class="toolbar-icon-button" data-command="underline" title="Подчёркнутый" aria-label="Подчёркнутый"><svg class="ui-icon" aria-hidden="true"><use href="#icon-format-underline"></use></svg></button>
+              <button type="button" class="toolbar-icon-button" data-command="strikeThrough" title="Зачёркнутый" aria-label="Зачёркнутый"><svg class="ui-icon" aria-hidden="true"><use href="#icon-format-strikethrough"></use></svg></button>
               <span class="toolbar-divider"></span>
               <button type="button" class="toolbar-icon-button" data-command="insertUnorderedList" title="Маркированный список" aria-label="Маркированный список">
-                <svg class="ui-icon" aria-hidden="true"><use href="#icon-list"></use></svg>
+                <svg class="ui-icon" aria-hidden="true"><use href="#icon-format-list"></use></svg>
               </button>
               <button type="button" class="toolbar-icon-button" data-command="insertOrderedList" title="Нумерованный список" aria-label="Нумерованный список">
-                <svg class="ui-icon" aria-hidden="true"><use href="#icon-list-ordered"></use></svg>
+                <svg class="ui-icon" aria-hidden="true"><use href="#icon-format-list-ordered"></use></svg>
               </button>
               <button type="button" id="linkButton" class="toolbar-icon-button" title="Ссылка (Ctrl/⌘+K)" aria-label="Добавить или изменить ссылку" aria-haspopup="dialog" aria-expanded="false" aria-controls="linkPopover">
-                <svg class="ui-icon" aria-hidden="true"><use href="#icon-link"></use></svg>
-                <svg class="toolbar-chevron" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
+                <svg class="ui-icon" aria-hidden="true"><use href="#icon-format-link"></use></svg>
+                <svg class="ui-icon toolbar-chevron" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
               </button>
               <div class="toolbar-color-wrap">
                 <button type="button" id="textColorInput" class="toolbar-color-button" title="Цвет текста" aria-label="Цвет текста" aria-haspopup="true" aria-expanded="false">
-                  <span class="toolbar-color-letter">A</span>
-                  <svg class="toolbar-chevron" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
+                  <svg class="ui-icon" aria-hidden="true"><use href="#icon-format-baseline"></use></svg>
+                  <svg class="ui-icon toolbar-chevron" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
                 </button>
                 <div class="toolbar-color-menu" id="textColorMenu" hidden>
                   <button type="button" style="--swatch:#172b4d" data-color="#172b4d" aria-label="Чёрный"></button>
@@ -370,20 +476,20 @@
                 </div>
               </div>
               <button type="button" id="codeButton" class="toolbar-icon-button" title="Вставить блок кода" aria-label="Вставить блок кода">
-                <svg class="ui-icon" aria-hidden="true"><use href="#icon-code"></use></svg>
+                <svg class="ui-icon" aria-hidden="true"><use href="#icon-format-code-xml"></use></svg>
               </button>
               <button type="button" id="imageButton" class="toolbar-icon-button" title="Добавить вложение" aria-label="Добавить вложение">
-                <svg class="ui-icon" aria-hidden="true"><use href="#icon-paperclip"></use></svg>
+                <svg class="ui-icon" aria-hidden="true"><use href="#icon-format-paperclip"></use></svg>
               </button>
               <input id="imageInput" type="file" multiple hidden />
               <div class="dictation-tools">
                 <div class="dictation-caption"><span id="dictationStatus" role="status" aria-live="polite" hidden></span></div>
                 <button type="button" id="dictationButton" class="toolbar-icon-button dictation-button" title="Надиктовать текст" aria-label="Надиктовать текст" aria-pressed="false" aria-describedby="dictationStatus">
-                  <svg class="ui-icon dictation-icon-mic" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" aria-hidden="true"><rect x="9" y="2" width="6" height="12" rx="3"/><path d="M5 10v2a7 7 0 0 0 14 0v-2M12 19v3M8 22h8"/></svg>
-                  <svg class="ui-icon dictation-icon-stop" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><rect x="5" y="5" width="14" height="14" rx="2"/></svg>
-                  <svg class="ui-icon dictation-icon-spinner" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="12" r="8" stroke-dasharray="36 15"/></svg>
+                  <svg class="ui-icon dictation-icon-mic" aria-hidden="true"><use href="#icon-format-mic"></use></svg>
+                  <svg class="ui-icon dictation-icon-stop" aria-hidden="true"><use href="#icon-format-square"></use></svg>
+                  <svg class="ui-icon dictation-icon-spinner" aria-hidden="true"><use href="#icon-format-loader-circle"></use></svg>
                 </button>
-                <button type="button" id="dictationCancel" class="toolbar-icon-button" title="Отменить диктовку" aria-label="Отменить диктовку" hidden>×</button>
+                <button type="button" id="dictationCancel" class="toolbar-icon-button" title="Отменить диктовку" aria-label="Отменить диктовку" hidden><svg class="ui-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
                 <button type="button" id="dictationSetup" class="dictation-setup" hidden>Connect</button>
               </div>
               <button id="introQuickToggle" class="intro-quick-toggle" type="button" title="Открыть вводный текст" aria-label="Открыть вводный текст" aria-controls="introQuickPanel" aria-expanded="false" hidden><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
@@ -396,51 +502,6 @@
             <button type="button" id="dictationDiscard" class="button button-ghost">Закрыть</button>
           </div>
           <p id="attachmentLimitsHint" class="attachment-limits-hint" role="status" hidden></p>
-          <div id="selectionToolbar" class="selection-toolbar" role="region" aria-label="Выделение строк" hidden>
-            <div class="selection-controls" role="group" aria-label="Выделение пунктов">
-              <span class="selection-group-label">Выделение</span>
-              <div class="selection-summary">
-                <label class="selection-all"><input id="selectionAll" type="checkbox" /> Все показанные</label>
-                <span id="selectionCount" class="selection-count" role="status" aria-live="polite">Выбрано: 0</span>
-              </div>
-              <div class="selection-menu-wrap">
-                <button id="selectionStatusButton" type="button" aria-expanded="false" aria-controls="selectionStatusMenu">Выбрать по статусу<span id="selectionStatusBadge" class="selection-status-badge" aria-hidden="true" hidden></span><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
-                <div id="selectionStatusMenu" class="selection-menu" hidden>
-                  <strong>Выбрать показанные пункты по статусу</strong>
-                  <div id="selectionStatusOptions"></div>
-                  <div class="selection-menu-footer"><span id="selectionStatusCount"></span><button id="selectionStatusApply" type="button" class="button button-primary">Выбрать</button></div>
-                </div>
-              </div>
-            </div>
-            <div class="selection-actions" role="group" aria-label="Действия с выбранными пунктами">
-              <span class="selection-group-label">С выбранными</span>
-              <div class="selection-menu-wrap">
-                <button id="selectionMoveButton" type="button" aria-expanded="false" aria-controls="selectionMoveMenu" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-section-split"></use></svg> Копировать или перенести <svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
-                <div id="selectionMoveMenu" class="selection-menu selection-move-menu" hidden>
-                  <fieldset class="selection-transfer-options" aria-describedby="selectionTransferHint">
-                    <legend>Действие с выбранными строками</legend>
-                    <label><input type="radio" name="selectionTransferAction" value="copy" checked /> Копировать</label>
-                    <label><input type="radio" name="selectionTransferAction" value="move" /> Перенести</label>
-                  </fieldset>
-                  <small id="selectionTransferHint" class="selection-transfer-hint" aria-live="polite">Исходные строки останутся на месте.</small>
-                  <label class="selection-search-label" for="selectionSearch">Найти раздел</label>
-                  <input id="selectionSearch" type="search" placeholder="Поиск раздела…" autocomplete="off" />
-                  <div id="selectionDestinations" class="selection-destinations"></div>
-                  <button id="selectionNewSection" type="button" aria-expanded="false" aria-controls="selectionCreateForm">＋ Создать новый раздел</button>
-                  <form id="selectionCreateForm" hidden>
-                    <label for="selectionNewTitle">Название нового раздела</label>
-                    <input id="selectionNewTitle" type="text" placeholder="Название раздела" required maxlength="200" />
-                    <small>Новый раздел появится в конце списка разделов после подтверждения.</small>
-                    <button id="selectionCreateSubmit" type="submit" class="button button-primary">Копировать в новый раздел</button>
-                  </form>
-                  <button id="selectionCopyButton" type="button" class="selection-copy-checklist" disabled>Копировать в новый чек-лист</button>
-                </div>
-              </div>
-              <button id="selectionTagsButton" type="button" aria-haspopup="dialog" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-tag"></use></svg>Назначить метки</button>
-              <button id="selectionDelete" type="button" class="selection-delete" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-trash"></use></svg> Удалить</button>
-            </div>
-            <button id="selectionExit" type="button" class="selection-exit" aria-label="Выйти из режима выделения" title="Выйти из режима выделения">×</button>
-          </div>
           <div class="link-popover" id="linkPopover" role="dialog" aria-labelledby="linkPopoverTitle" aria-describedby="linkPopoverHint" hidden>
             <div class="link-popover-heading">
               <strong id="linkPopoverTitle">Добавить ссылку</strong>
@@ -485,25 +546,6 @@
             </div>
           </div>
 
-          <div id="reportStatusFilterBar" class="report-status-filter-bar" role="region" aria-labelledby="reportFilterTitle">
-            <div class="report-status-filter-header">
-              <span id="reportFilterTitle" class="report-filter-title">Фильтры списка</span>
-              <div class="report-filter-controls">
-                <div class="selection-menu-wrap report-status-filter-picker">
-                  <button id="selectionFilterButton" class="report-status-filter-trigger" type="button" aria-expanded="false" aria-controls="selectionFilterMenu"><span id="selectionFilterLabel">Статусы: все</span> <svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
-                  <div id="selectionFilterMenu" class="selection-menu" role="group" aria-labelledby="selectionFilterTitle" hidden>
-                    <strong id="selectionFilterTitle">Показывать пункты со статусами</strong>
-                    <label class="selection-all"><input id="selectionFilterAll" class="selection-checkbox" type="checkbox" /> Все статусы</label>
-                    <div id="selectionFilterOptions"></div>
-                    <div class="selection-menu-footer"><button id="selectionFilterReset" type="button">Сбросить</button><button id="selectionFilterApply" type="button" class="button button-primary">Применить</button></div>
-                  </div>
-                </div>
-                <div class="qa-tags-toolbar"><button id="tagFilterButton" type="button" aria-label="Отбор пунктов по меткам" aria-expanded="false" aria-controls="tagFilterPanel"><svg class="ui-icon" aria-hidden="true"><use href="#icon-tag"></use></svg><span data-tag-filter-label>Метки</span></button><div id="tagFilterPanel"></div></div>
-                <button id="resetReportStatusFilter" type="button" class="report-filter-clear" title="Сбросить фильтры статусов и меток" disabled>Сбросить всё</button>
-              </div>
-              <span id="reportStatusFilterSummary" role="status" aria-live="polite" aria-atomic="true"></span>
-            </div>
-          </div>
           <div class="sections" id="sections"></div>
 
           <button class="add-section-button" id="addSectionButton" type="button">
@@ -515,16 +557,13 @@
         <aside class="summary-card">
           <div class="summary-heading">
             <div>
-              <div class="eyebrow">Сводка</div>
-              <h2>Результат проверок</h2>
+
+              <h2 id="reportSummaryHeading">Сводка</h2>
             </div>
             <span class="summary-total" id="summaryTotal">0</span>
           </div>
           <div class="summary-chart" id="summaryChart"></div>
           <div class="summary-list" id="summaryList"></div>
-          <div class="summary-note" id="summaryNote">
-            Статусы пересчитываются автоматически. Незаполненные строки не попадают в сводку.
-          </div>
         </aside>
       </main>
     </div>
@@ -1019,8 +1058,13 @@
               <span>Родитель</span>
               <select class="history-related-filter" id="historyParentFilter" data-history-filter aria-label="Фильтр по родительской задаче"><option value="">Все родительские задачи</option></select>
             </div>
+            <div class="history-related-filter-group">
+              <span>Релиз</span>
+              <select class="history-related-filter" id="historyReleaseFilter" data-history-filter aria-label="Фильтр по релизу"><option value="">Все релизы</option></select>
+            </div>
             <button class="button button-ghost history-reset-filters" id="historyResetFilters" type="button" disabled>Сбросить фильтры</button>
             <button class="button button-ghost history-load-tasks" id="historyLoadTasks" type="button" hidden>Загрузить задачи родителя</button>
+            <button class="button button-ghost history-load-tasks" id="historyLoadReleaseTasks" type="button" hidden>Загрузить задачи релиза</button>
           </div>
           <div class="history-selection-toolbar" id="historySelectionToolbar" hidden>
             <label class="history-select-all"><input id="historySelectAll" type="checkbox" title="Выделить чек-листы в текущем списке" /> Выбрать всё</label>
@@ -1375,7 +1419,7 @@
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
     <script src="/checklist-numbering.js?v=4"></script>
-    <script src="/release-notes.js?v=169"></script>
+    <script src="/release-notes.js?v=170"></script>
     <script src="/jira-upload-client.js?v=1"></script>
     <script src="/jira-attachment-reuse.js?v=5"></script>
     <script src="/attachment-limits.js?v=1"></script>
@@ -1385,10 +1429,10 @@
     <script src="/file-preview.js?v=4"></script>
     <script src="/tracker-links.js?v=6"></script>
     <script src="/task-context.js?v=1"></script>
-    <script src="/report-file.js?v=12"></script>
+    <script src="/report-file.js?v=13"></script>
     <script src="/bug-voice-input.js?v=5"></script>
     <script src="/dictation-input.js?v=2"></script>
-    <script src="/history-content.js?v=2"></script>
+    <script src="/history-content.js?v=3"></script>
     <script src="/jira-publication.js?v=7"></script>
     <div class="bug-dock-stack" id="bugDockStack" aria-label="Баг-репорты" hidden>
     <section class="bug-report-dock" id="bugReportDock" aria-label="Свёрнутый баг-репорт" hidden>
@@ -1502,9 +1546,9 @@
       <a id="corporateProfileAdmin" class="corporate-profile-admin" hidden>Админ-панель · отдельный вход администратора</a>
     </dialog>
     <script src="/personal-cloud-client.js?v=3"></script>
-    <script src="/task-context-ui.js?v=4"></script>
-    <script src="/retest.js?v=2"></script>
-    <script src="/app.js?v=205"></script>
+    <script src="/task-context-ui.js?v=5"></script>
+    <script src="/retest.js?v=3"></script>
+    <script src="/app.js?v=206"></script>
     <script src="/corporate-profile.js?v=1"></script>
     <script src="/shared-mcp-setup.js?v=8"></script>
     <script src="/local-import-client.js?v=14"></script>

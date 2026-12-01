@@ -14,6 +14,8 @@
     content.sectionNumberingMode = content.sectionNumberingMode === "manual" ? "manual" : "automatic";
     content.issueUrl = content.issueUrl || "";
     if (!content.taskInfo) delete content.taskInfo;
+    if (!content.reportTitle) delete content.reportTitle;
+    if (!content.releaseVersion) delete content.releaseVersion;
     if (Array.isArray(content.sections)) content.sections = content.sections.map((section, index) => ({
       ...section,
       title: String(section.title || "").trim() || `Раздел ${index + 1}`,

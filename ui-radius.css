@@ -1,0 +1,62 @@
+/* Shared corner sizes for the editor, preview and published report. */
+:root {
+  --radius-control: 9px;
+  --radius-surface: 12px;
+  --radius-floating: 14px;
+  --radius-dialog: 16px;
+}
+
+/* Floating chrome and standalone panels. */
+:root .topbar { border-radius: var(--radius-floating); }
+:root :is(.summary-card, .editor-toolbar, .selection-toolbar, .selection-menu,
+  .selection-actions, .context-popover, .header-dropdown-menu, .floating-context-menu,
+  .link-popover, .toolbar-color-menu, .qa-tags-picker, .qa-tags-filter,
+  .profile-menu, .profile-card, .report-selected-file, .import-section-card) {
+  border-radius: var(--radius-surface);
+}
+:root :is(.modal, .report-account-dialog, .report-image-dialog, .report-code-dialog) {
+  border-radius: var(--radius-dialog);
+}
+
+/* Buttons, fields and compact action surfaces keep a smaller matching radius. */
+:root :is(.button, .icon-button, .header-action, .header-icon-button,
+  .header-dropdown-trigger, .toolbar-icon-button, .toolbar-color-button,
+  .report-status-filter-trigger, .context-trigger, .intro-jump, .intro-resize-handle,
+  .selection-actions-menu > summary, .selection-toolbar button, .overall-status-option,
+  .environment-option, .add-section-button, .column-menu-button, .row-menu-button,
+  .status-select, .code-save-button, .link-popover-action, .link-popover-close,
+  .profile-icon-button, .profile-menu-link, .settings-nav-item, .import-source-tab) {
+  border-radius: var(--radius-control);
+}
+:root .report-filter-controls .qa-tags-toolbar > button,
+:root #environmentPanel .environment-input #environment,
+:root .field :is(input:not([type="checkbox"]):not([type="radio"]), select, textarea),
+:root .report-account-dialog input:not([type="checkbox"]),
+:root .profile-name-form input {
+  border-radius: var(--radius-control);
+}
+:root #bugReportModal :is(.bug-rich-toolbar button, .bug-rich-extra-menu button,
+  .bug-rich-link-row button, .bug-rich-attachment-picker button, .bug-user-toggle,
+  .bug-context-tools .icon-button) { border-radius: var(--radius-control); }
+:root #bugReportModal :is(.bug-preparation-main, .bug-ai-panel, .bug-rich-field,
+  .bug-rich-attachment-picker, .bug-success-issue) { border-radius: var(--radius-surface); }
+
+/* Joined pieces use one continuous outer contour. */
+:root .report-card > .intro-heading { border-radius: var(--radius-surface) var(--radius-surface) 0 0; }
+:root .report-card > .intro-editor { border-radius: 0 0 var(--radius-surface) var(--radius-surface); }
+:root .check-section { border-radius: var(--radius-surface); }
+:root .section-sticky-block { border-radius: var(--radius-surface) var(--radius-surface) 0 0; }
+:root .check-section.collapsed .section-sticky-block { border-radius: var(--radius-surface); }
+:root .check-section .add-row-button { border-radius: 0 0 var(--radius-surface) var(--radius-surface); }
+
+/* The reader and the public link use the same shape hierarchy. */
+:root .qa-report-view :is(.report-overview, .report-scroll-frame, .report-code-block,
+  .preview-filter-panel, .report-filter-panel, .answer-panel, .file-card) {
+  border-radius: var(--radius-surface);
+}
+:root .qa-report-view :is(.toolbar-select select, details.toolbar-select > summary, .report-status-filter > summary,
+  .toolbar-select-order, .answer-view-control, .toolbar-info button, .answer-panel button,
+  .report-view-empty button) {
+  border-radius: var(--radius-control);
+}
+:root #report-filter > summary { border-radius: var(--radius-control); }

@@ -24,9 +24,9 @@ async function main() {
   await page.locator("#report").waitFor();
   const select = page.getByRole("combobox", { name: "Статус ответа пункта 1.1", exact: true });
   const comment = page.getByRole("textbox", { name: "Комментарий к пункту 1.1", exact: true });
-  const labels = ["Не рассмотрено", "Исправлено", "Не исправлено", "Требует уточнения", "Уточнено", "Изменения не требуются", "Отложено"];
+  const labels = ["Не рассмотрено", "Исправлено", "Частично исправлено", "Не исправлено", "Требует уточнения", "Уточнено", "Изменения не требуются", "Отложено"];
   assert.deepEqual(await select.locator("option").allTextContents(), labels);
-  const cases = [["not_fixed", "negative"], ["clarified", "informative"], ["no_changes_needed", "positive"], ["deferred", "muted"]];
+  const cases = [["partially_fixed", "warning"], ["not_fixed", "negative"], ["clarified", "informative"], ["no_changes_needed", "positive"], ["deferred", "muted"]];
   for (const [status, tone] of cases) {
     const explanation = "Решение по пункту: " + status;
     await comment.fill(explanation);
@@ -67,7 +67,7 @@ async function main() {
     await page.goto(f.url(f.publication.readToken));
     await page.locator("#report").waitFor();
     await page.locator('button[data-answer-view="table"]').click();
-    assert.equal(await page.locator("td.correction-status").textContent(), labels[{ not_fixed: 2, clarified: 4, no_changes_needed: 5, deferred: 6 }[status]]);
+    assert.equal(await page.locator("td.correction-status").textContent(), labels[{ partially_fixed: 2, not_fixed: 3, clarified: 5, no_changes_needed: 6, deferred: 7 }[status]]);
     assert.equal(await page.locator("td.correction-status select").count(), 0);
     await page.goto(url);
     await select.waitFor();

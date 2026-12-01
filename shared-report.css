@@ -603,6 +603,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .qa-report-view .report-table thead :is(th, td) { background: var(--surface-subtle); }
 .qa-report-view td:is(.correction-status, .correction-comment)[data-tone="neutral"] { background: var(--surface); }
 .qa-report-view td:is(.correction-status, .correction-comment)[data-tone="positive"] { background: var(--positive-bg); }
+.qa-report-view td:is(.correction-status, .correction-comment)[data-tone="warning"] { background: var(--warning-bg); }
 .qa-report-view td:is(.correction-status, .correction-comment)[data-tone="negative"] { background: var(--answer-negative-bg); }
 .qa-report-view td.correction-status[data-tone="negative"] { color: var(--answer-negative); }
 .qa-report-view td:is(.correction-status, .correction-comment)[data-tone="clarification"] { background: var(--clarification-bg); }
@@ -863,3 +864,16 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
   #report[data-previous-retest] .qa-status .report-tag { max-width: 100%; overflow-wrap: anywhere; }
 }
 .workflow-point-note { display: block; margin-top: 4px; color: var(--muted); font-size: .78rem; }
+
+
+/* Keep the report and the answer panel inside the floating header's edges. */
+.shared-workspace { margin-inline: 24px; }
+@media (max-width: 760px) {
+  .shared-workspace { margin-inline: 12px; }
+}
+@media (max-width: 760px) {
+  .qa-report-view .toolbar-inner {
+    grid-template-areas: "title title" "filters filters" "view view" "info actions";
+  }
+  .qa-report-view .toolbar-info { margin-inline-start: 0; }
+}

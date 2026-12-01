@@ -32,6 +32,16 @@ test('document projection preserves report content and excludes credentials and 
   assert.equal(actual.sections[0].columns[0].width, 345);
   assert.equal(actual.overallStatus, 'НЕ ОК');
 });
+test('report title and release survive portable and cloud document projection', () => {
+  const value = fixture();
+  value.reportTitle = 'Проверка входа';
+  value.releaseVersion = '2.14.0';
+  const saved = report.documentFields(value);
+  assert.equal(saved.reportTitle, value.reportTitle);
+  assert.equal(saved.releaseVersion, value.releaseVersion);
+  assert.throws(() => report.documentFields({ ...value, reportTitle: 'x'.repeat(501) }), /структура/);
+  assert.throws(() => report.documentFields({ ...value, releaseVersion: 'x'.repeat(121) }), /структура/);
+});
 test('invalid, duplicate and prototype-related IDs and unknown schemas are rejected', () => {
   for (const mutate of [d => d.sections[0].columns[0].id = '__proto__', d => d.sections.push(d.sections[0]), d => d.schemaVersion = 4, d => d.sections[0].rows[0].status = '<img onerror=alert(1)>', d => d.sections[0].rows[0].cells = {}]) {
     const value = fixture(); mutate(value); assert.throws(() => report.documentFields(value), /структура/);

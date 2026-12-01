@@ -30,16 +30,40 @@ test("corporate bug creation retains session, CSRF and OAuth boundaries and isol
 
 test('task metadata reads require the same session, CSRF and configured OAuth connection', async t => {
   const directory = fs.mkdtempSync(path.join(os.tmpdir(), 'corporate-task-context-')); t.after(() => fs.rmSync(directory, { recursive: true, force: true }));
-  let reads = 0;
+  const reads = [];
+  const task = { key: 'APP-1', fields: { summary: 'Название задачи', issuetype: { name: 'История' } } };
   const service = createBugReportService({ directory,
     readJson: async req => req.body, sendJson: (res, status, value) => Object.assign(res, { status, value }), audit() {},
     requireUser: req => { if (!req.user) throw Object.assign(Error('Login required'), { status: 401 }); return req.user; },
     verifyCsrf: (_, token) => token === 'csrf',
     jiraConnection: (req, body) => { if (body.instanceId !== 'allowed') throw Object.assign(Error('Forbidden'), { status: 403 }); return { baseUrl: 'https://jira.example.test', token: 'private-oauth-token', user: req.user }; },
-    jiraFetch: async (connection, route) => { reads++; assert.equal(connection.token, 'private-oauth-token'); return route.endsWith('/field') ? [] : { key: 'APP-1', fields: { summary: 'Название задачи', issuetype: { name: 'История' } } }; },
+    jiraFetch: async (connection, route) => {
+      assert.equal(connection.token, 'private-oauth-token');
+      assert.equal(connection.user, 'alice');
+      reads.push(route);
+      if (route.endsWith('/field')) return [];
+      if (route.endsWith('/project/APP/versions')) return [{ id: 12, name: '2.1' }];
+      if (route.startsWith('/rest/api/2/search?')) return { issues: [task], total: 1 };
+      return task;
+    },
   });
-  const call = async (user, extra = {}) => { const response = {}; await service({ url: '/api/jira/issue-details', method: 'POST', user, body: { instanceId: 'allowed', csrfToken: 'csrf', issueKey: 'APP-1', ...extra } }, response); return response; };
-  await assert.rejects(call(null), { status: 401 }); await assert.rejects(call('alice', { csrfToken: 'wrong' }), { status: 403 });
-  await assert.rejects(call('alice', { instanceId: 'foreign', baseUrl: 'https://other.test' }), { status: 403 }); assert.equal(reads, 0);
-  const result = await call('alice'); assert.equal(result.value.task.summary, 'Название задачи'); assert(!JSON.stringify(result.value).includes('private-oauth-token'));
+  const call = async (action, user, extra = {}) => {
+    const response = {};
+    const body = { instanceId: 'allowed', csrfToken: 'csrf', issueKey: 'APP-1', projectKey: 'APP', releaseVersion: '2.1', ...extra };
+    await service({ url: '/api/jira/' + action, method: 'POST', user, body }, response);
+    return response.value;
+  };
+  for (const action of ['issue-details', 'issue-release']) {
+    await assert.rejects(call(action, null), { status: 401 });
+    await assert.rejects(call(action, 'alice', { csrfToken: 'wrong' }), { status: 403 });
+    await assert.rejects(call(action, 'alice', { instanceId: 'foreign', baseUrl: 'https://other.test' }), { status: 403 });
+  }
+  assert.equal(reads.length, 0);
+
+  const details = await call('issue-details', 'alice');
+  assert.equal(details.task.summary, 'Название задачи');
+  const release = await call('issue-release', 'alice');
+  assert.equal(release.releaseVersion, '2.1');
+  assert.deepEqual(release.tasks.map(task => task.issueUrl), ['https://jira.example.test/browse/APP-1']);
+  assert(!JSON.stringify({ details, release }).includes('private-oauth-token'));
 });

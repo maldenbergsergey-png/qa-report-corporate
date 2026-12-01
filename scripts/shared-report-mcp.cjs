@@ -1,7 +1,7 @@
 const { createInterface } = require("node:readline");
 
 const protocolVersions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
-const answerStatuses = ["fixed", "not_fixed", "needs_clarification", "unreviewed", "clarified", "no_changes_needed", "deferred"];
+const answerStatuses = ["fixed", "partially_fixed", "not_fixed", "needs_clarification", "unreviewed", "clarified", "no_changes_needed", "deferred"];
 const textTypes = new Set(["text/plain", "text/csv", "text/markdown", "text/xml", "application/json", "application/xml"]);
 const textLimit = 32 * 1024;
 const reportLimit = 12 * 1024 * 1024;

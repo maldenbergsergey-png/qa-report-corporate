@@ -118,12 +118,13 @@ test("merge preserves earlier comments, skips changed points and distinguishes s
     { id: "other", columns: [], rows: [] }] };
   const result = { sectionId: "s", rowId: "r", status: "OK", comment: "Retested", updatedAt: "date" };
   const report = { id: "a".repeat(32), sections: [{ id: "s", columns: [], rows: [{ id: "r", status: "НЕ ОК" }, { id: "changed", status: "НЕ ОК" }] }],
-    answers: [{ sectionId: "s", rowId: "r", status: "fixed", comment: "Dev response", updatedAt: "date" }],
+    answers: [{ sectionId: "s", rowId: "r", status: "partially_fixed", comment: "Dev response", updatedAt: "date" }],
     workflow: { round: 1, finishedAt: "date", results: [result, { ...result, rowId: "changed", status: "ПОЧТИ ОК" }, { ...result, rowId: "absent" }] } };
   const plan = () => Retest.planMerge(draft, report, () => "");
   assert.equal(plan().skipped.length, 2);
   Retest.applyMerge(plan(), report, String, String);
   assert.equal(draft.sections[0].rows[0].status, "OK");
+  assert.equal(draft.sections[0].rows[0].cells["reply-" + report.id], "Частично исправлено · date");
   assert.match(draft.sections[0].rows[0].cells.comment, /^First<br>.*Retested$/);
   assert.equal(plan().applied, 1);
   const plain = Retest.withoutServiceColumns(draft);

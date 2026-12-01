@@ -119,6 +119,7 @@
   const answerStatuses = new Map([
     ["unreviewed", { label: "Не рассмотрено", tone: "neutral" }],
     ["fixed", { label: "Исправлено", tone: "positive" }],
+    ["partially_fixed", { label: "Частично исправлено", tone: "warning" }],
     ["not_fixed", { label: "Не исправлено", tone: "negative" }],
     ["needs_clarification", { label: "Требует уточнения", tone: "clarification" }],
     ["clarified", { label: "Уточнено", tone: "informative" }],

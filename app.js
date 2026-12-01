@@ -163,7 +163,8 @@ function revealTagColumns() {
 }
 function openTagFilter() {
   const host = document.getElementById("tagFilterPanel");
-  if (host.firstElementChild?.open) { host.replaceChildren(); document.getElementById("tagFilterButton").setAttribute("aria-expanded", "false"); return; }
+  if (host.firstElementChild?.open) { closeTagFilter(); return; }
+  closeSelectionMenus();
   const api = window.QaReportTags;
   const panel = api.createFilter(draft, api.editorScope, (value, field) => {
     flushDraftFromDom();
@@ -189,14 +190,13 @@ function openTagFilter() {
   document.getElementById("tagFilterButton").setAttribute("aria-expanded", "true");
   positionTagFilter();
 }
+function closeTagFilter() {
+  document.getElementById("tagFilterPanel").replaceChildren();
+  document.getElementById("tagFilterButton").setAttribute("aria-expanded", "false");
+}
 function positionTagFilter() {
   const panel = document.getElementById("tagFilterPanel").firstElementChild;
-  if (!panel?.open) return;
-  const rect = document.getElementById("tagFilterButton").getBoundingClientRect();
-  panel.style.left = `${Math.max(12, Math.min(rect.left, innerWidth - panel.getBoundingClientRect().width - 12))}px`;
-  panel.style.maxHeight = `${Math.max(0, Math.min(520, innerHeight - 24))}px`;
-  const height = panel.getBoundingClientRect().height;
-  panel.style.top = `${Math.max(12, Math.min(rect.bottom + 8, innerHeight - height - 12))}px`;
+  if (panel?.open) positionEditorPopover(document.getElementById("tagFilterButton"), panel);
 }
 window.addEventListener("resize", positionTagFilter);
 window.addEventListener("scroll", positionTagFilter, true);
@@ -226,7 +226,7 @@ function tagSelectedRows() {
 document.getElementById("tagFilterButton").addEventListener("click", openTagFilter);
 document.getElementById("selectionTagsButton").addEventListener("click", tagSelectedRows);
 document.addEventListener("pointerdown", event => {
-  if (!event.target.closest(".qa-tags-toolbar")) { document.getElementById("tagFilterPanel").replaceChildren(); document.getElementById("tagFilterButton").setAttribute("aria-expanded", "false"); }
+  if (!event.target.closest(".qa-tags-toolbar")) closeTagFilter();
 });
 
 const STORAGE_KEY = "qa-report-editor-draft-v2";
@@ -260,19 +260,19 @@ window.fetch = async (...args) => {
 };
 
 const STATUS_META = {
-  OK: { className: "status-ok", color: "#22a06b", jiraColor: "#14892c" },
-  "НЕ ОК": { className: "status-fail", color: "#c9372c", jiraColor: "#de350b" },
-  "ПОЧТИ ОК": { className: "status-almost", color: "#579dff", jiraColor: "#59afe1" },
-  "НЕ ПРОВЕРЕНО": { className: "status-unchecked", color: "#8270db", jiraColor: "#654982" },
-  "ЗАБЛОКИРОВАНО": { className: "status-blocked", color: "#758195", jiraColor: "#505f79" },
+  OK: { className: "status-ok", color: "var(--qa-positive)", jiraColor: "#14892c" },
+  "НЕ ОК": { className: "status-fail", color: "var(--qa-negative)", jiraColor: "#de350b" },
+  "ПОЧТИ ОК": { className: "status-almost", color: "var(--qa-informative)", jiraColor: "#59afe1" },
+  "НЕ ПРОВЕРЕНО": { className: "status-unchecked", color: "var(--qa-unchecked)", jiraColor: "#654982" },
+  "ЗАБЛОКИРОВАНО": { className: "status-blocked", color: "var(--qa-muted)", jiraColor: "#505f79" },
   "ЧАСТИЧНО ПРОВЕРЕНО": {
     className: "status-partial",
-    color: "#f18d13",
+    color: "var(--qa-warning)",
     jiraColor: "#ff8b00",
   },
   "ТРЕБУЕТ УТОЧНЕНИЯ": {
     className: "status-clarification",
-    color: "#9f5f00",
+    color: "var(--qa-clarification)",
     jiraColor: "#bf6700",
   },
 };
@@ -454,6 +454,8 @@ const DEFAULT_DRAFT = {
   lastSavedClientId: "",
   issueUrl: "",
   taskInfo: null,
+  reportTitle: "",
+  releaseVersion: "",
   environment: "",
   overallStatus: "",
   intro: "",
@@ -465,6 +467,7 @@ const DEFAULT_DRAFT = {
 
 const elements = {
   issueUrl: document.querySelector("#issueUrl"),
+  reportRelease: document.querySelector("#reportRelease"),
   environment: document.querySelector("#environment"),
   overallStatus: document.querySelector("#overallStatus"),
   reportCard: document.querySelector(".report-card"),
@@ -549,6 +552,7 @@ const elements = {
   historySearch: document.querySelector("#historySearch"),
   historyProjectFilter: document.querySelector("#historyProjectFilter"),
   historyParentFilter: document.querySelector("#historyParentFilter"),
+  historyReleaseFilter: document.querySelector("#historyReleaseFilter"),
   historyResetFilters: document.querySelector("#historyResetFilters"),
   historySort: document.querySelector("#historySort"),
   historySelectionToggle: document.querySelector("#historySelectionToggle"),
@@ -635,12 +639,6 @@ let editingCodeBlock = null;
 let codeEditorInitialValue = "";
 let codeEditorTextViews = null;
 let stickyUpdateFrame = 0;
-const editorDock = document.querySelector(".editor-toolbar-dock");
-const editorTopbar = document.querySelector(".topbar");
-const reportHeaderToggle = document.getElementById("reportHeaderToggle");
-const reportHeaderAreas = [document.getElementById("reportHeadingArea")];
-let reportHeaderDraftId = draft.publicId;
-let reportHeaderCollapsedBeforeFocus = false;
 let pinnedColumns = draft.pinnedColumns;
 let selectionMode = false;
 let reportStatusFilter = null;
@@ -653,6 +651,11 @@ const selectionUi = Object.fromEntries([
   "FilterButton", "FilterMenu", "FilterOptions", "FilterAll", "FilterApply", "FilterReset",
   "MoveButton", "MoveMenu", "TransferHint", "Search", "Destinations", "NewSection", "CreateForm", "CreateSubmit", "NewTitle", "CopyButton", "Delete", "Exit",
 ].map((name) => [name, document.getElementById(`selection${name}`)]));
+const editorDock = document.querySelector(".report-editor-dock");
+const editorTopbar = document.querySelector(".topbar");
+const reportHeaderToggle = document.getElementById("reportHeaderToggle");
+const reportHeaderAreas = ["reportHeadingArea", "reportContextArea"].map(id => document.getElementById(id));
+let reportHeaderDraftId = draft.publicId;
 let linkEditorRange = null;
 let editingLink = null;
 let linkPopoverAnchor = null;
@@ -803,6 +806,8 @@ function normalizeDraft(value) {
     lastSavedClientId: parsed.lastSavedClientId || "",
     issueUrl: parsed.issueUrl || "",
     taskInfo: window.QaReportTaskContext.normalize(parsed.taskInfo, parsed.issueUrl),
+    reportTitle: String(parsed.reportTitle || "").slice(0, 500),
+    releaseVersion: String(parsed.releaseVersion || "").slice(0, 120),
     tagColors: window.QaReportTags.normalizeColors(parsed.tagColors),
     environment: String(parsed.environment || "").trim().replace(/^Не указано$/i, ""),
     overallStatus: parsed.overallStatus || "",
@@ -1189,6 +1194,25 @@ function renderHistoryProjectFilter(reports, names) {
     ? selected : "";
 }
 
+function historyReportRelease(report) {
+  const value = report.document?.releaseVersion;
+  return typeof value === "string" ? value.trim() : "";
+}
+
+function renderHistoryReleaseFilter(reports) {
+  const select = elements.historyReleaseFilter;
+  const selected = select.value;
+  const releases = new Set(reports.map(historyReportRelease));
+  const hasUnreleasedReports = releases.delete("");
+  const options = [new Option("Все релизы", "")];
+  if (hasUnreleasedReports) options.push(new Option("Без релиза", "none"));
+  for (const release of [...releases].sort((a, b) => a.localeCompare(b, "ru", { numeric: true }))) {
+    options.push(new Option(release, `release:${release}`));
+  }
+  select.replaceChildren(...options);
+  select.value = options.some(option => option.value === selected) ? selected : "";
+}
+
 function resetProjectSettingsForm() {
   projectSettingsRequestId++;
   projectSettingsLoaded = false;
@@ -1270,7 +1294,7 @@ async function getReportMetadata(id) {
   await openDatabase();
   try {
     if (!reportMetadataWorker) {
-      reportMetadataWorker = new Worker("/draft-storage-worker.js?v=4");
+      reportMetadataWorker = new Worker("/draft-storage-worker.js?v=5");
       reportMetadataWorker.addEventListener("message", ({ data }) => {
         const pending = reportMetadataRequests.get(data.requestId);
         if (!pending) return;
@@ -1305,7 +1329,7 @@ async function getReportMetadata(id) {
   }
 }
 
-async function saveReportSnapshot(reason = "manual", candidate = null, { expectedDocument, validate } = {}) {
+async function saveReportSnapshot(reason = "manual", candidate = null, { expectedDocument, validate, uniqueTask = false } = {}) {
   if (!candidate) flushDraftFromDom();
   const snapshot = candidate || copyDraftValue(draft);
   const now = new Date().toISOString();
@@ -1334,8 +1358,19 @@ async function saveReportSnapshot(reason = "manual", candidate = null, { expecte
     schemaVersion: 3,
   };
   const expected = JSON.stringify(expectedDocument);
-  let conflict;
+  let conflict, duplicate;
   await dbTransaction("readwrite", (store) => {
+    if (uniqueTask) {
+      const request = store.openCursor();
+      request.onsuccess = () => {
+        const cursor = request.result;
+        if (!cursor) { store.add(record); return; }
+        const report = cursor.value;
+        duplicate = window.QaReportTrackerLinks.identity(report.document?.issueUrl ?? report.issueUrl) === snapshot.issueUrl;
+        if (!duplicate) cursor.continue();
+      };
+      return;
+    }
     if (expectedDocument === undefined) return store.put(record);
     const request = store.get(record.id);
     request.onsuccess = () => {
@@ -1350,6 +1385,7 @@ async function saveReportSnapshot(reason = "manual", candidate = null, { expecte
     return request;
   });
   if (conflict) throw conflict;
+  if (duplicate) return null;
   if (candidate) trimReportHistory().catch(() => {});
   else await trimReportHistory();
   return record;
@@ -1859,6 +1895,11 @@ function setReportMetadataError(control, message = "") {
   const error = document.getElementById(`${control.id}Error`);
   if (message) control.setAttribute("aria-invalid", "true");
   else control.removeAttribute("aria-invalid");
+  if (control === elements.overallStatus) {
+    const trigger = document.getElementById("reportStatusButton");
+    if (message) trigger.setAttribute("aria-invalid", "true");
+    else trigger.removeAttribute("aria-invalid");
+  }
   error.textContent = message;
   error.hidden = !message;
 }
@@ -1884,8 +1925,12 @@ function validateReportMetadata() {
   if (!firstInvalid) return true;
   setReportHeaderCollapsed(false);
   environmentPicker.close();
-  firstInvalid.scrollIntoView({ block: "center", behavior: "smooth" });
-  firstInvalid.focus({ preventScroll: true });
+  openContextPanel(firstInvalid === elements.environment ? "environmentPanel" : "overallStatusPanel");
+  if (firstInvalid === elements.environment) environmentPicker.open();
+  else updateOverallStatusChoices();
+  const focusTarget = firstInvalid === elements.environment ? firstInvalid : document.querySelector("#overallStatusOptions [role=option]");
+  focusTarget.scrollIntoView({ block: "nearest" });
+  focusTarget.focus({ preventScroll: true });
   showToast("Заполните окружение и итог перед публикацией");
   return false;
 }
@@ -1902,7 +1947,7 @@ async function validateReportPublication() {
   );
   if (edit) {
     setFocusMode(false);
-    setReportHeaderCollapsed(false);
+    openContextPanel("taskDetailsPanel");
     elements.issueUrl.scrollIntoView({ block: "center", behavior: "smooth" });
     elements.issueUrl.focus({ preventScroll: true });
   } else {
@@ -1918,6 +1963,7 @@ function collectDocumentFields() {
   draft.taskInfo = window.QaReportTaskContext.normalize(draft.taskInfo, draft.issueUrl);
   draft.environment = elements.environment.value.trim();
   draft.overallStatus = elements.overallStatus.value;
+  if (elements.reportRelease) draft.releaseVersion = elements.reportRelease.value.trim();
   draft.intro = cleanEditorHtml(elements.introEditor);
   collectSectionsFromDom();
 }
@@ -1957,12 +2003,34 @@ function flushDraftFromDom() {
   collectDocumentFields();
 }
 
+function renderReportContext() {
+  const task = window.QaReportTaskContext.forReport(draft);
+  const taskKey = task?.key || issueKeyFromUrl(draft.issueUrl) || String(draft.issueUrl || "").trim();
+  const key = document.getElementById("reportContextKey");
+  const title = document.getElementById("reportContextTitle");
+  const environment = document.getElementById("reportContextEnvironment");
+  const status = document.getElementById("reportContextStatus");
+
+  key.textContent = taskKey || "+ Добавить задачу";
+  key.title = taskKey;
+  title.textContent = draft.reportTitle || task?.summary || "";
+  title.title = title.textContent;
+  title.hidden = !title.textContent;
+  environment.textContent = draft.environment || "Не задано";
+  environment.title = draft.environment;
+  status.textContent = draft.overallStatus || "Выбрать";
+  status.title = draft.overallStatus;
+  setStatusClass(status, draft.overallStatus);
+  const heading = document.getElementById("reportTitleButton");
+  heading.textContent = draft.reportTitle || task?.summary || "Чек-лист";
+  heading.title = `${heading.textContent} — изменить название`;
+}
+
 function render() {
   window.QaReportTags.refreshLibraryEntries(draft.sections, globalTagLibrary);
   if (reportHeaderDraftId !== draft.publicId) {
     reportHeaderDraftId = draft.publicId;
-    reportHeaderCollapsedBeforeFocus = false;
-    setReportHeaderCollapsed(editorTopbar.parentElement.classList.contains("focus-mode"));
+    setReportHeaderCollapsed(false);
   }
   elements.issueUrl.value = draft.issueUrl || "";
   window.QaReportTaskUI?.render();
@@ -1974,6 +2042,8 @@ function render() {
   setStatusClass(elements.overallStatus, draft.overallStatus);
   setReportMetadataError(elements.environment);
   setReportMetadataError(elements.overallStatus);
+  renderReportContext();
+  document.getElementById("reportRelease").value = draft.releaseVersion || "";
   elements.introEditor.innerHTML = draft.intro;
   elements.introEditor.querySelectorAll("figcaption").forEach((caption) => caption.remove());
   highlightCodeBlocks(elements.introEditor);
@@ -2043,6 +2113,7 @@ function setSelectionMode(enabled) {
   selectedRowIds.clear();
   closeSelectionMenus();
   selectionUi.Toolbar.hidden = !enabled;
+  document.querySelector(".report-filter-trailing").hidden = enabled;
   selectionUi.Toggle.setAttribute("aria-pressed", String(enabled));
   document.body.classList.toggle("selection-mode", enabled);
   renderSections();
@@ -2093,29 +2164,32 @@ function openSelectionMenu(name) {
   const opening = selectionUi[`${name}Menu`].hidden;
   closeSelectionMenus();
   if (!opening) return;
+  closeTagFilter();
   selectionUi[`${name}Menu`].hidden = false;
   selectionUi[`${name}Button`].setAttribute("aria-expanded", "true");
+  let initialFocus;
   if (name === "Move") {
     flushDraftFromDom();
     selectionUi.Search.value = "";
     setSelectionCreateExpanded(false);
     document.querySelector('[name="selectionTransferAction"][value="copy"]').checked = true;
     updateSelectionTransferAction();
-    selectionUi.Search.focus();
+    initialFocus = selectionUi.Search;
   } else if (name === "Filter") {
     selectionUi.FilterOptions.querySelectorAll("input").forEach(input => {
       input.checked = reportStatusFilter === null || reportStatusFilter.has(input.value);
     });
     updateReportStatusFilterOptions();
-    selectionUi.FilterAll.focus();
+    initialFocus = selectionUi.FilterAll;
   } else {
     selectionUi.StatusOptions.querySelectorAll("input").forEach(input => {
       input.checked = appliedSelectionStatuses.has(input.value);
     });
     updateSelectionStatusCount();
-    selectionUi.StatusOptions.querySelector("input")?.focus();
+    initialFocus = selectionUi.StatusOptions.querySelector("input");
   }
   updateSelectionMenuLayout();
+  initialFocus?.focus({ preventScroll: true });
   scheduleStickySectionUpdate();
 }
 
@@ -2175,6 +2249,10 @@ async function moveSelectedRows(targetId, newTitle = "") {
   return transferSelectedRows(targetId, newTitle, "move");
 }
 
+function focusSelectionMoveTrigger() {
+  selectionUi.MoveButton.focus();
+}
+
 async function transferSelectedRows(targetId, newTitle = "", action = selectionTransferAction) {
   const copying = action === "copy";
   if (!copying && !window.QaReportTable.canMove(draft.sections, selectedRowIds, targetId)) return;
@@ -2195,7 +2273,7 @@ async function transferSelectedRows(targetId, newTitle = "", action = selectionT
   const confirmed = await askConfirmation(`${message} ${copying ? "Исходные строки останутся на месте." : "Строки будут удалены из исходных разделов."}`, {
     title: copying ? "Копирование строк" : "Перенос строк", confirmText: copying ? "Копировать" : "Перенести",
   });
-  if (!confirmed) { selectionUi.MoveButton.focus(); return; }
+  if (!confirmed) { focusSelectionMoveTrigger(); return; }
   if (draft.draftId !== documentId) { showToast("Отчёт изменился. Выберите строки заново."); return; }
   flushDraftFromDom();
   if (targetId && !draft.sections.some((section) => section.id === targetId)) {
@@ -2317,7 +2395,8 @@ async function copySelectedRowsToNewChecklist() {
     if (!sections.length) return;
     const next = normalizeDraft({
       ...clone(DEFAULT_DRAFT),
-      issueUrl: before.issueUrl, taskInfo: before.taskInfo, environment: before.environment, overallStatus: before.overallStatus,
+      issueUrl: before.issueUrl, taskInfo: before.taskInfo, reportTitle: before.reportTitle, releaseVersion: before.releaseVersion,
+      environment: before.environment, overallStatus: before.overallStatus,
       intro: before.intro, numberingMode: before.numberingMode, sections,
       tagColors: window.QaReportTags.colorsForSections(before.tagColors, sections),
       draftId: crypto.randomUUID(), reportId: crypto.randomUUID(), publicId: createPublicId(),
@@ -2350,7 +2429,7 @@ async function copySelectedRowsToNewChecklist() {
   } finally {
     selectionCopyBusy = false;
     updateSelectionUi();
-    if (draft.draftId === documentId && selectionMode && elements.confirmModal.hidden) selectionUi.MoveButton.focus();
+    if (draft.draftId === documentId && selectionMode && elements.confirmModal.hidden) focusSelectionMoveTrigger();
   }
 }
 
@@ -2432,7 +2511,7 @@ function renderSections() {
   const rowNumbers = ChecklistNumbering.rowNumbers(draft);
   const sectionNumbers = ChecklistNumbering.sectionNumbers(draft);
   elements.sections.innerHTML = "";
-  draft.sections.forEach((section) => {
+  draft.sections.forEach((section, sectionIndex) => {
     if ((reportStatusFilter !== null || window.QaReportTags.active(window.QaReportTags.editorScope)) && !checklistRows(section).length) return;
     const fragment = elements.sectionTemplate.content.cloneNode(true);
     const sectionElement = fragment.querySelector(".check-section");
@@ -2466,14 +2545,29 @@ function renderSections() {
       scheduleSave();
     });
 
-    fragment.querySelector(".collapse-section").addEventListener("click", () => {
+    const collapseButton = fragment.querySelector(".collapse-section");
+    const sectionContent = fragment.querySelector(".section-content");
+    sectionContent.id = `check-section-content-${sectionIndex}`;
+    collapseButton.setAttribute("aria-controls", sectionContent.id);
+    const updateCollapseButton = () => {
+      collapseButton.title = section.collapsed ? "Развернуть раздел" : "Свернуть раздел";
+      collapseButton.setAttribute("aria-label", collapseButton.title);
+      collapseButton.setAttribute("aria-expanded", String(!section.collapsed));
+    };
+    updateCollapseButton();
+    collapseButton.addEventListener("click", () => {
       section.collapsed = !section.collapsed;
       sectionElement.classList.toggle("collapsed", section.collapsed);
+      updateCollapseButton();
       scheduleStickySectionUpdate();
       scheduleSave();
     });
-    fragment.querySelector(".move-section-up").addEventListener("click", () => moveSection(section.id, -1));
-    fragment.querySelector(".move-section-down").addEventListener("click", () => moveSection(section.id, 1));
+    const moveUpButton = fragment.querySelector(".move-section-up");
+    const moveDownButton = fragment.querySelector(".move-section-down");
+    moveUpButton.disabled = sectionIndex === 0;
+    moveDownButton.disabled = sectionIndex === draft.sections.length - 1;
+    moveUpButton.addEventListener("click", () => moveSection(section.id, -1));
+    moveDownButton.addEventListener("click", () => moveSection(section.id, 1));
     fragment.querySelector(".delete-section").addEventListener("click", () => deleteSection(section.id));
     fragment.querySelector(".add-row-button").addEventListener("click", () => {
       flushDraftFromDom();
@@ -2619,33 +2713,26 @@ function getSectionTableWidth(section) {
   return Math.max(56, ChecklistNumbering.columnWidth(draft)) + 164 + 40 + (selectionMode ? 44 : 0) + section.columns.filter(column => column.type !== "tags" || window.QaReportTags.editorScope.showTags).reduce((sum, item) => sum + (Number(item.width) || 240), 0);
 }
 
-function getStickyOffset() {
-  const dock = editorDock.getBoundingClientRect();
-  const gap = !introQuickToggle.hidden && introQuickPanel.hidden ? 16 : 8;
-  if (selectionMode) {
-    const top = parseFloat(getComputedStyle(editorDock).top) || 0;
-    selectionUi.Toolbar.style.top = `${top + dock.height + gap}px`;
-    return Math.max(0, selectionUi.Toolbar.getBoundingClientRect().bottom) + 8;
-  }
-  return Math.max(0, dock.bottom) + gap;
+function positionEditorPopover(trigger, panel) {
+  const margin = 12;
+  const gap = 8;
+  const viewportWidth = document.documentElement.clientWidth;
+  const anchor = trigger.getBoundingClientRect();
+  const viewportTop = editorTopbar.getBoundingClientRect().bottom + margin;
+  panel.style.maxHeight = `${Math.max(0, Math.min(520, innerHeight - viewportTop - margin))}px`;
+  const { width, height } = panel.getBoundingClientRect();
+  const below = anchor.bottom + gap;
+  const above = anchor.top - height - gap;
+  // Prefer the space below the trigger, then above, then fit over the document.
+  const top = below + height > innerHeight - margin && above >= viewportTop ? above : below;
+  panel.style.left = `${Math.max(margin, Math.min(anchor.left, viewportWidth - width - margin))}px`;
+  panel.style.top = `${Math.max(viewportTop, Math.min(top, innerHeight - height - margin))}px`;
 }
 
 function updateSelectionMenuLayout() {
-  for (const [menu, list] of [[selectionUi.StatusMenu, selectionUi.StatusOptions], [selectionUi.FilterMenu, selectionUi.FilterOptions], [selectionUi.MoveMenu, selectionUi.Destinations]]) {
-    if (menu.hidden) continue;
-    const scrollTop = list.scrollTop;
-    // Only the options list scrolls. Keep search, the creation form and actions visible.
-    menu.style.transform = "";
-    menu.style.maxHeight = `${Math.max(0, Math.min(520, window.innerHeight - 24))}px`;
-    const rect = menu.getBoundingClientRect();
-    const fixedHeight = rect.height - list.getBoundingClientRect().height;
-    const minimumHeight = fixedHeight + Math.min(72, list.scrollHeight);
-    const availableBelow = window.innerHeight - rect.top - 12;
-    const shift = Math.min(Math.max(0, rect.top - 12), Math.max(0, minimumHeight - availableBelow));
-    if (shift) menu.style.transform = `translateY(-${shift}px)`;
-    menu.style.maxHeight = `${Math.max(0, Math.min(520, availableBelow + shift))}px`;
-    // Temporary expansion during measurement must not clamp the user's position.
-    list.scrollTop = scrollTop;
+  for (const name of ["Status", "Filter", "Move"]) {
+    const menu = selectionUi[`${name}Menu`];
+    if (!menu.hidden) positionEditorPopover(selectionUi[`${name}Button`], menu);
   }
 }
 
@@ -2653,31 +2740,26 @@ function updateStickyOffsets() {
   updatePinnedColumnOffsets();
   const topbar = editorTopbar.getBoundingClientRect();
   const toggleHeight = reportHeaderToggle.offsetHeight;
-  const dockTop = Math.ceil(topbar.bottom) + (toggleHeight ? toggleHeight + 4 : 0);
+  const dockTop = Math.ceil(topbar.bottom) + (toggleHeight ? toggleHeight + 4 : 16);
   editorDock.style.setProperty("--report-dock-top", `${dockTop}px`);
+  document.documentElement.style.setProperty("--summary-sticky-top", `${dockTop}px`);
   const dock = editorDock.getBoundingClientRect();
   if (dock.width) {
     reportHeaderToggle.style.right = `${topbar.right - editorTopbar.clientLeft - dock.right}px`;
   }
+  editorDock.classList.toggle("is-stuck", dock.height > 0 && dock.top <= dockTop + 1);
   updateIntroQuickVisibility();
-  const stickyTop = getStickyOffset();
-  // Gap covers follow their own panels, including while section headers change.
-  for (const panel of [editorDock, selectionUi.Toolbar]) {
-    const top = parseFloat(getComputedStyle(panel).top) || 0;
-    panel.classList.toggle("is-stuck", !panel.hidden && panel.getBoundingClientRect().top <= top + 1);
-  }
+  const dockBottom = editorDock.getBoundingClientRect().bottom;
+  const stickyTop = Math.max(0, dockBottom) + (!introQuickToggle.hidden && introQuickPanel.hidden ? 16 : !introQuickPanel.hidden ? 4 : 8);
   document.documentElement.style.setProperty("--section-sticky-top", `${stickyTop}px`);
   updateSelectionMenuLayout();
-  let hasStuckSection = false;
   elements.sections?.querySelectorAll(".section-sticky-block").forEach((stickyBlock) => {
     const rect = stickyBlock.getBoundingClientRect();
     const isPushedOut = rect.top < stickyTop - 1;
     const isStuck = !isPushedOut && rect.top <= stickyTop + 1;
     stickyBlock.classList.toggle("is-pushed-out", isPushedOut);
     stickyBlock.classList.toggle("is-stuck", isStuck);
-    hasStuckSection ||= isStuck;
   });
-  document.body.classList.toggle("section-sticky-active", hasStuckSection);
 }
 
 function updateStickySection() {
@@ -2790,6 +2872,7 @@ function createColumnHeader(section, column, index) {
   menuButton.className = "column-menu-button";
   menuButton.textContent = "•••";
   menuButton.title = "Действия со столбцом";
+  menuButton.setAttribute("aria-label", menuButton.title);
   menuButton.addEventListener("click", (event) => {
     event.stopPropagation();
     const items = [
@@ -3077,8 +3160,14 @@ function createRowElement(section, row, number) {
   const statusCell = document.createElement("td");
   statusCell.className = "status-cell";
   const statusSelect = createStatusSelect(row.status);
+  const statusControl = document.createElement("span");
+  statusControl.className = "status-select-control";
+  const statusChevron = createUiIcon("chevron-down");
+  statusChevron.classList.add("status-select-chevron");
+  statusControl.append(statusSelect, statusChevron);
   statusSelect.addEventListener("change", () => {
     row.status = statusSelect.value;
+    statusSelect.title = row.status;
     setStatusClass(statusSelect, row.status);
     if (section.statusSort || reportStatusFilter !== null) {
       flushDraftFromDom(); renderSections(); renderSummary(); saveLocalMutationNow(); return;
@@ -3087,7 +3176,7 @@ function createRowElement(section, row, number) {
     scheduleSave();
     renderSummary();
   });
-  statusCell.append(statusSelect);
+  statusCell.append(statusControl);
   tr.append(statusCell);
 
   const actions = document.createElement("td");
@@ -3108,7 +3197,10 @@ function createRowElement(section, row, number) {
         showTagColumns();
         const column = current.columns.find(window.QaReportTags.isColumn);
         const cell = elements.sections.querySelector(`[data-row-id="${CSS.escape(row.id)}"] [data-column-id="${CSS.escape(column.id)}"] .qa-tags-cell`);
-        if (cell) cell.click();
+        if (cell) {
+          cell.scrollIntoView({ block: "nearest", inline: "nearest", behavior: "instant" });
+          cell.click();
+        }
       } },
       { label: "Добавить строку выше", icon: "row-insert-above", disabled: Boolean(section.statusSort), action: () => applyRowAction(section, row.id, "insert-above") },
       { label: "Добавить строку ниже", icon: "row-insert-below", disabled: Boolean(section.statusSort), action: () => applyRowAction(section, row.id, "insert-below") },
@@ -3182,6 +3274,7 @@ function createStatusSelect(value) {
     select.append(option);
   });
   select.value = value;
+  select.title = value;
   setStatusClass(select, value);
   return select;
 }
@@ -3457,8 +3550,16 @@ function moveSection(sectionId, offset) {
   const index = draft.sections.findIndex((section) => section.id === sectionId);
   const next = index + offset;
   if (index < 0 || next < 0 || next >= draft.sections.length) return;
+  const moveButton = offset < 0 ? ".move-section-up" : ".move-section-down";
+  const restoreFocus = document.activeElement?.matches(`${moveButton}:focus-visible`);
   [draft.sections[index], draft.sections[next]] = [draft.sections[next], draft.sections[index]];
   renderSections();
+  if (restoreFocus) {
+    const sectionElement = elements.sections.querySelector(`[data-section-id="${CSS.escape(sectionId)}"]`);
+    const button = sectionElement?.querySelector(`${moveButton}:enabled`) ||
+      sectionElement?.querySelector(".section-actions .icon-button:enabled");
+    button?.focus({ preventScroll: true });
+  }
   scheduleSave();
 }
 
@@ -3565,9 +3666,8 @@ function hasRowContent(row) {
 
 function renderSummary() {
   const rows = draft.sections.flatMap((section) => section.rows).filter(matchesReportStatusFilter).filter(hasRowContent);
-  document.getElementById("summaryNote").textContent = reportStatusFilter !== null || window.QaReportTags.active(window.QaReportTags.editorScope)
-    ? "Сводка по показанным пунктам. Незаполненные строки не учитываются."
-    : "Статусы пересчитываются автоматически. Незаполненные строки не попадают в сводку.";
+  const filtered = reportStatusFilter !== null || window.QaReportTags.active(window.QaReportTags.editorScope);
+  document.getElementById("reportSummaryHeading").textContent = filtered ? "Показанные проверки" : "Сводка";
   elements.summaryTotal.textContent = rows.length;
   elements.summaryChart.innerHTML = "";
   elements.summaryList.innerHTML = "";
@@ -5064,7 +5164,7 @@ function runTrackerPublicationAction() {
   if (!target) {
     if (draft.issueUrl.trim()) setReportMetadataError(elements.issueUrl, "Проверьте ссылку на задачу");
     setFocusMode(false);
-    setReportHeaderCollapsed(false);
+    openContextPanel("taskDetailsPanel");
     elements.issueUrl.focus();
     return;
   }
@@ -5362,62 +5462,16 @@ function closeImport() {
 }
 
 function setFocusMode(enabled) {
-  const shell = editorTopbar.parentElement;
-  if (enabled !== shell.classList.contains("focus-mode")) {
-    if (enabled) reportHeaderCollapsedBeforeFocus = reportHeaderToggle.getAttribute("aria-expanded") === "false";
-    setReportHeaderCollapsed(enabled || reportHeaderCollapsedBeforeFocus);
-  }
-  shell.classList.toggle("focus-mode", enabled);
+  document.querySelector(".app-shell").classList.toggle("focus-mode", enabled);
   document.body.classList.toggle("focus-mode-active", enabled);
   elements.focusExitButton.hidden = !enabled;
   elements.focusModeButton.querySelector("span:last-child").textContent = enabled ? "Выйти" : "Фокус";
   requestAnimationFrame(scheduleStickySectionUpdate);
 }
 
-function setReportHeaderCollapsed(collapsed, animate = false) {
-  if (collapsed) {
-    closeHeaderDropdowns();
-    environmentPicker.close();
-    if (reportHeaderAreas.some(area => area.contains(document.activeElement))) {
-      reportHeaderToggle.focus({ preventScroll: true });
-    }
-  }
-  const frames = animate ? reportHeaderAreas.map(area => ({
-    height: `${area.getBoundingClientRect().height}px`,
-    opacity: getComputedStyle(area).opacity,
-    overflow: "clip",
-  })) : [];
-
-  const label = collapsed ? "Показать шапку отчёта" : "Свернуть шапку отчёта";
-  reportHeaderToggle.classList.toggle("is-animated", animate);
-  reportHeaderToggle.setAttribute("aria-expanded", String(!collapsed));
-  reportHeaderToggle.setAttribute("aria-label", label);
-  reportHeaderToggle.title = label;
-  for (const area of reportHeaderAreas) {
-    area.getAnimations().forEach(animation => animation.cancel());
-    area.inert = collapsed;
-  }
-
-  if (animate) {
-    reportHeaderAreas.forEach((area, index) => {
-      area.animate([frames[index], {
-        height: `${area.getBoundingClientRect().height}px`,
-        opacity: collapsed ? 0 : 1,
-        overflow: "clip",
-      }], { duration: 200, easing: "cubic-bezier(.23, 1, .32, 1)" });
-    });
-  }
-  scheduleStickySectionUpdate();
-}
-
-reportHeaderToggle.addEventListener("click", event => {
-  const animate = event.detail > 0 && !matchMedia("(prefers-reduced-motion: reduce)").matches;
-  setReportHeaderCollapsed(reportHeaderToggle.getAttribute("aria-expanded") === "true", animate);
-});
-
 function historyHasFilters() {
   return Boolean(elements.historySearch.value.trim() || elements.historyProjectFilter.value
-    || elements.historyParentFilter.value);
+    || elements.historyParentFilter.value || elements.historyReleaseFilter.value);
 }
 
 function updateHistoryResetButton() {
@@ -5442,6 +5496,8 @@ function updateHistorySelectionUi() {
   elements.historySearch.disabled = historyDeleting;
   elements.historyProjectFilter.disabled = historyDeleting;
   elements.historyParentFilter.disabled = historyDeleting;
+  elements.historyReleaseFilter.disabled = historyDeleting;
+  window.QaReportTaskUI?.disableHistoryActions(historyLoading || historyDeleting);
   updateHistoryResetButton();
   elements.historyList.classList.toggle("history-selecting", historySelectionMode);
   elements.historySort.disabled = historyDeleting;
@@ -5831,13 +5887,18 @@ async function renderHistoryList({ showLoading = false, saveSnapshot = false, re
   const projectReports = selectedProject
     ? reports.filter(report => reportProjectKey(report) === (selectedProject === "none" ? "" : selectedProject)) : reports;
   window.QaReportTaskUI.historyParents(reports, selectedProject, projectReports);
+  renderHistoryReleaseFilter(projectReports);
+  window.QaReportTaskUI.historyRelease(projectReports);
+  const selectedRelease = elements.historyReleaseFilter.value;
   const query = elements.historySearch.value.trim().toLowerCase();
   const filtered = sortHistoryReports(projectReports.filter((report) => {
+    const release = historyReportRelease(report);
+    if (selectedRelease && selectedRelease !== (release ? `release:${release}` : "none") && !window.QaReportTaskUI.matchesLoadedRelease(report)) return false;
     if (!window.QaReportTaskUI.historyMatches(report)) return false;
     const projectKey = reportProjectKey(report);
     const taskInfo = window.QaReportTaskContext.forReport(report);
     const taskSearch = [window.QaReportTaskContext.label(taskInfo), window.QaReportTaskContext.label(taskInfo?.parent)].join(" ");
-    return `${taskSearch} ${reportIssueLabel(report)} ${report.title} ${report.issueKey} ${report.document?.issueUrl ?? report.issueUrl} ${report.historyComment || ""} ${names[projectKey] || projectKey}`.toLowerCase().includes(query);
+    return `${taskSearch} ${reportIssueLabel(report)} ${report.title} ${report.issueKey} ${report.document?.reportTitle || ""} ${release} ${report.document?.issueUrl ?? report.issueUrl} ${report.historyComment || ""} ${names[projectKey] || projectKey}`.toLowerCase().includes(query);
   }), elements.historySort.value);
   const availableIds = new Set(reports.map(report => report.id));
   for (const id of selectedHistoryReportIds) if (!availableIds.has(id)) selectedHistoryReportIds.delete(id);
@@ -9927,6 +9988,11 @@ function applyTheme(theme) {
     "href",
     iconMap[theme] || "#icon-moon",
   );
+  document.querySelectorAll(".header-theme-option").forEach((item) => {
+    const isActive = item.dataset.theme === theme;
+    item.classList.toggle("current", isActive);
+    item.setAttribute("aria-checked", String(isActive));
+  });
   document.querySelectorAll(".theme-menu-item").forEach((item) => {
     const isActive = item.dataset.theme === theme;
     item.classList.toggle("current", isActive);
@@ -9983,6 +10049,13 @@ function resolveConfirmation(value) {
   resolve(value);
 }
 
+function createBlankChecklist(metadata = {}) {
+  return normalizeDraft({
+    ...clone(DEFAULT_DRAFT), draftId: crypto.randomUUID(), reportId: crypto.randomUUID(), publicId: createPublicId(),
+    jiraPublication: null, sections: [createSection("Основные проверки", loadDefaultColumns(), 2)], ...metadata,
+  });
+}
+
 async function resetDraft() {
   try {
     await saveReportSnapshot("before-new");
@@ -9991,12 +10064,7 @@ async function resetDraft() {
     return;
   }
   hideDraftSyncBanner();
-  draft = normalizeDraft(clone(DEFAULT_DRAFT));
-  draft.draftId = crypto.randomUUID();
-  draft.reportId = crypto.randomUUID();
-  draft.jiraPublication = null;
-  draft.publicId = createPublicId();
-  draft.sections = [createSection("Основные проверки", loadDefaultColumns(), 2)];
+  draft = createBlankChecklist();
   historyCurrent = serializeDraft();
   undoStack = [];
   redoStack = [];
@@ -10008,6 +10076,165 @@ async function resetDraft() {
   showToast("Создан новый отчёт");
 }
 
+const contextPanels = ["taskDetailsPanel", "environmentPanel", "overallStatusPanel"];
+function openContextPanel(id) {
+  if (id && reportHeaderToggle.getAttribute("aria-expanded") === "false") setReportHeaderCollapsed(false);
+  if (id !== "environmentPanel") environmentPicker.close();
+  for (const name of contextPanels) {
+    const panel = document.getElementById(name), button = document.querySelector(`[aria-controls="${name}"]`);
+    panel.hidden = name !== id;
+    button.setAttribute("aria-expanded", String(name === id));
+  }
+}
+
+function setReportHeaderCollapsed(collapsed, animate = false) {
+  if (collapsed) {
+    closeHeaderDropdowns();
+    openContextPanel(null);
+    if (reportHeaderAreas.some(area => area.contains(document.activeElement))) {
+      reportHeaderToggle.focus({ preventScroll: true });
+    }
+  }
+  const frames = animate ? reportHeaderAreas.map(area => ({
+    height: `${area.getBoundingClientRect().height}px`,
+    opacity: getComputedStyle(area).opacity,
+    overflow: "clip",
+  })) : [];
+
+  const label = collapsed ? "Показать шапку отчёта" : "Свернуть шапку отчёта";
+  reportHeaderToggle.classList.toggle("is-animated", animate);
+  reportHeaderToggle.setAttribute("aria-expanded", String(!collapsed));
+  reportHeaderToggle.setAttribute("aria-label", label);
+  reportHeaderToggle.title = label;
+  for (const area of reportHeaderAreas) {
+    area.getAnimations().forEach(animation => animation.cancel());
+    area.inert = collapsed;
+  }
+
+  if (animate) {
+    reportHeaderAreas.forEach((area, index) => {
+      area.animate([frames[index], {
+        height: `${area.getBoundingClientRect().height}px`,
+        opacity: collapsed ? 0 : 1,
+        overflow: "clip",
+      }], { duration: 200, easing: "cubic-bezier(.23, 1, .32, 1)" });
+    });
+  }
+  scheduleStickySectionUpdate();
+}
+
+reportHeaderToggle.addEventListener("click", event => {
+  const animate = event.detail > 0 && !matchMedia("(prefers-reduced-motion: reduce)").matches;
+  setReportHeaderCollapsed(reportHeaderToggle.getAttribute("aria-expanded") === "true", animate);
+});
+
+for (const id of contextPanels) {
+  const panel = document.getElementById(id), button = document.querySelector(`[aria-controls="${id}"]`);
+  button.addEventListener("click", () => {
+    const opening = panel.hidden;
+    openContextPanel(opening ? id : null);
+    if (!opening) return;
+    if (id === "environmentPanel") {
+      environmentPicker.open();
+      elements.environment.focus({ preventScroll: true });
+    } else if (id === "overallStatusPanel") {
+      updateOverallStatusChoices();
+      (panel.querySelector('[role="option"][aria-selected="true"]') || panel.querySelector('[role="option"]')).focus({ preventScroll: true });
+    } else panel.querySelector("input")?.focus({ preventScroll: true });
+  });
+}
+const overallStatusOptions = document.getElementById("overallStatusOptions");
+for (const [value, meta] of [["", null], ...Object.entries(STATUS_META)]) {
+  const option = document.createElement("button");
+  option.type = "button";
+  option.className = "overall-status-option";
+  option.setAttribute("role", "option");
+  option.dataset.value = value;
+  if (meta) {
+    const dot = document.createElement("span");
+    dot.className = "overall-status-dot";
+    dot.style.backgroundColor = meta.color;
+    option.append(dot);
+  }
+  const label = document.createElement("span");
+  label.className = "overall-status-label";
+  label.textContent = value || "Не выбран";
+  option.append(label, createUiIcon("check"));
+  option.addEventListener("click", () => {
+    elements.overallStatus.value = value;
+    elements.overallStatus.dispatchEvent(new Event("change", { bubbles: true }));
+    updateOverallStatusChoices();
+    openContextPanel(null);
+    document.getElementById("reportStatusButton").focus({ preventScroll: true });
+  });
+  overallStatusOptions.append(option);
+}
+function updateOverallStatusChoices() {
+  overallStatusOptions.querySelectorAll('[role="option"]').forEach(option => {
+    const selected = option.dataset.value === elements.overallStatus.value;
+    option.setAttribute("aria-selected", String(selected));
+    option.tabIndex = selected ? 0 : -1;
+  });
+}
+overallStatusOptions.addEventListener("keydown", event => {
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+  event.preventDefault();
+  const options = [...overallStatusOptions.querySelectorAll('[role="option"]')];
+  const current = options.indexOf(document.activeElement);
+  const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1
+    : (Math.max(0, current) + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+  options.forEach((option, index) => { option.tabIndex = index === next ? 0 : -1; });
+  options[next].focus();
+});
+document.querySelector("[data-close-context]").addEventListener("click", () => { openContextPanel(null); document.getElementById("reportContextEdit").focus(); });
+document.addEventListener("pointerdown", event => {
+  if (!event.target.closest(".report-context-task, .report-context-environment, .report-context-status")) openContextPanel(null);
+});
+document.addEventListener("keydown", event => {
+  if (event.key !== "Escape") return;
+  const open = contextPanels.find(id => !document.getElementById(id).hidden);
+  if (open) { event.stopPropagation(); openContextPanel(null); document.querySelector(`[aria-controls="${open}"]`).focus(); }
+});
+const reportTitleButton = document.getElementById("reportTitleButton");
+const reportTitleInput = document.getElementById("reportTitleInput");
+const reportTitleHeading = reportTitleButton.closest("h1");
+
+function resizeReportTitleInput() {
+  if (reportTitleInput.hidden) return;
+  reportTitleInput.style.height = "auto";
+  const borderHeight = reportTitleInput.offsetHeight - reportTitleInput.clientHeight;
+  reportTitleInput.style.height = `${reportTitleInput.scrollHeight + borderHeight}px`;
+}
+
+reportTitleButton.addEventListener("click", () => {
+  reportTitleInput.value = draft.reportTitle || window.QaReportTaskContext.forReport(draft)?.summary || "";
+  reportTitleHeading.hidden = true;
+  reportTitleInput.hidden = false;
+  resizeReportTitleInput();
+  reportTitleInput.focus();
+  reportTitleInput.select();
+});
+
+function finishReportTitle(save) {
+  if (reportTitleInput.hidden) return;
+  if (save) {
+    draft.reportTitle = reportTitleInput.value.replace(/\s*\n\s*/g, " ").trim();
+    scheduleSave({ collect: false });
+  }
+  reportTitleInput.hidden = true;
+  reportTitleHeading.hidden = false;
+  renderReportContext();
+}
+reportTitleInput.addEventListener("input", resizeReportTitleInput);
+reportTitleInput.addEventListener("keydown", event => {
+  if (event.isComposing || (event.key !== "Enter" && event.key !== "Escape")) return;
+  event.preventDefault();
+  event.stopPropagation();
+  finishReportTitle(event.key === "Enter");
+  reportTitleButton.focus();
+});
+reportTitleInput.addEventListener("blur", () => finishReportTitle(true));
+document.getElementById("reportRelease").addEventListener("input", event => { draft.releaseVersion = event.target.value.trim(); scheduleSave({ collect: false }); });
 const introHome = document.getElementById("introHome");
 const introPanel = document.getElementById("introPanel");
 const introQuickPanel = document.getElementById("introQuickPanel");
@@ -10132,13 +10359,17 @@ selectionUi.FilterReset.addEventListener("click", () => { setReportStatusFilter(
 document.getElementById("resetReportStatusFilter").addEventListener("click", () => {
   const tags = window.QaReportTags;
   tags.editorScope = tags.scope({ showTags: tags.editorScope.showTags });
-  document.getElementById("tagFilterPanel").replaceChildren();
-  document.getElementById("tagFilterButton").setAttribute("aria-expanded", "false");
+  closeTagFilter();
   setReportStatusFilter(null);
   selectionUi.FilterButton.focus();
 });
 selectionUi.StatusButton.addEventListener("click", () => openSelectionMenu("Status"));
 selectionUi.MoveButton.addEventListener("click", () => openSelectionMenu("Move"));
+function closeSelectionMovePanel() {
+  closeSelectionMenus();
+  selectionUi.MoveButton.focus({ preventScroll: true });
+}
+document.getElementById("selectionMoveClose").addEventListener("click", closeSelectionMovePanel);
 selectionUi.StatusApply.addEventListener("click", () => {
   flushDraftFromDom();
   appliedSelectionStatuses = new Set([...selectionUi.StatusOptions.querySelectorAll("input:checked")].map((input) => input.value));
@@ -10196,14 +10427,15 @@ selectionUi.Toolbar.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   event.stopPropagation();
   const openName = ["Status", "Filter", "Move"].find((name) => !selectionUi[`${name}Menu`].hidden);
-  if (openName) {
+  if (openName === "Move") closeSelectionMovePanel();
+  else if (openName) {
     closeSelectionMenus();
     selectionUi[`${openName}Button`].focus();
   } else setSelectionMode(false);
 });
-new ResizeObserver(scheduleStickySectionUpdate).observe(selectionUi.Toolbar);
-new ResizeObserver(scheduleStickySectionUpdate).observe(editorDock);
-new ResizeObserver(scheduleStickySectionUpdate).observe(editorTopbar);
+const editorDockObserver = new ResizeObserver(scheduleStickySectionUpdate);
+editorDockObserver.observe(editorDock);
+editorDockObserver.observe(editorTopbar);
 
 elements.addSectionButton.addEventListener("click", () => {
   flushDraftFromDom();
@@ -10238,19 +10470,10 @@ function loadEnvironments() {
 }
 
 const environmentPicker = (() => {
-  const input = elements.environment, toggle = document.getElementById("environmentToggle");
+  const input = elements.environment;
   const menu = document.getElementById("environmentOptions"), field = input.closest(".environment-field");
   let query = "", values = [], activeIndex = -1, selecting = false;
   const isOpen = () => !menu.hidden;
-  function position() {
-    const rect = input.getBoundingClientRect(), below = innerHeight - rect.bottom - 12, above = rect.top - 12;
-    menu.style.width = rect.width + "px";
-    const upward = below < Math.min(menu.scrollHeight, 240) && above > below;
-    menu.style.left = Math.max(8, Math.min(rect.left, innerWidth - rect.width - 8)) + "px";
-    menu.style.maxHeight = Math.max(48, Math.min(240, upward ? above : below)) + "px";
-    menu.style.top = upward ? "auto" : rect.bottom + 6 + "px";
-    menu.style.bottom = upward ? innerHeight - rect.top + 6 + "px" : "auto";
-  }
   function activate(index, scroll = true) {
     activeIndex = index;
     menu.querySelectorAll("[data-value]").forEach((option, i) => option.classList.toggle("is-active", i === index));
@@ -10282,32 +10505,28 @@ const environmentPicker = (() => {
     }
     const selected = values.findIndex(value => value.toLocaleLowerCase() === input.value.trim().toLocaleLowerCase());
     activate(selected, false);
-    if (isOpen()) { position(); activate(selected); }
+    if (isOpen()) activate(selected);
   }
   function close() {
     const filtered = Boolean(query); query = ""; menu.hidden = true; activeIndex = -1;
     input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant");
-    toggle.setAttribute("aria-expanded", "false");
     if (filtered) refresh();
   }
   function open(all = true) {
     query = all ? "" : input.value.trim(); menu.hidden = false;
-    input.setAttribute("aria-expanded", "true"); toggle.setAttribute("aria-expanded", "true"); refresh();
+    input.setAttribute("aria-expanded", "true"); refresh();
   }
   function choose(index) {
     if (index < 0 || index >= values.length) return;
-    input.value = values[index]; close(); input.focus({ preventScroll: true });
+    input.value = values[index];
     selecting = true;
     try {
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
     } finally { selecting = false; }
+    openContextPanel(null);
+    document.getElementById("reportEnvironmentButton").focus({ preventScroll: true });
   }
-  toggle.addEventListener("pointerdown", event => { if (event.pointerType === "mouse") event.preventDefault(); });
-  toggle.addEventListener("click", () => {
-    input.focus({ preventScroll: true });
-    if (isOpen() && !query) close(); else open();
-  });
   input.addEventListener("input", event => { if (!selecting && !event.isComposing) open(false); });
   input.addEventListener("compositionend", () => { if (!selecting) open(false); });
   input.addEventListener("keydown", event => {
@@ -10319,16 +10538,16 @@ const environmentPicker = (() => {
     } else if (isOpen() && ["Home", "End"].includes(event.key)) {
       event.preventDefault(); activate(event.key === "Home" ? 0 : values.length - 1);
     } else if (isOpen() && event.key === "Enter") {
-      event.preventDefault(); if (activeIndex >= 0) choose(activeIndex); else close();
+      event.preventDefault();
+      if (activeIndex >= 0) choose(activeIndex);
+      else { openContextPanel(null); document.getElementById("reportEnvironmentButton").focus({ preventScroll: true }); }
     } else if (isOpen() && event.key === "Escape") {
-      event.preventDefault(); event.stopPropagation(); close();
-    } else if (event.key === "Tab") close();
+      event.preventDefault(); event.stopPropagation(); openContextPanel(null); document.getElementById("reportEnvironmentButton").focus({ preventScroll: true });
+    } else if (event.key === "Tab") openContextPanel(null);
   });
   field.addEventListener("focusout", () => queueMicrotask(() => { if (!field.contains(document.activeElement)) close(); }));
   document.addEventListener("pointerdown", event => { if (!field.contains(event.target)) close(); });
-  window.addEventListener("resize", close);
-  window.addEventListener("scroll", event => { if (isOpen() && !menu.contains(event.target)) close(); }, true);
-  return { refresh, close };
+  return { refresh, close, open };
 })();
 
 function renderEnvironmentOptions() {
@@ -10426,6 +10645,7 @@ renderEnvironmentOptions();
       draft.overallStatus = elements.overallStatus.value;
       if (control === elements.issueUrl) { renderPublicationState(); window.QaReportTaskUI.render(); }
       if (control === elements.overallStatus) setStatusClass(control, draft.overallStatus);
+      renderReportContext();
       if (control.hasAttribute("aria-invalid")) setReportMetadataError(control, reportMetadataError(control));
       scheduleSave({ collect: false });
     });
@@ -11278,10 +11498,12 @@ elements.historyProjectFilter.addEventListener("change", () => {
   refreshHistoryFilters();
 });
 elements.historyParentFilter.addEventListener("change", refreshHistoryFilters);
+elements.historyReleaseFilter.addEventListener("change", refreshHistoryFilters);
 elements.historyResetFilters.addEventListener("click", () => {
   elements.historySearch.value = "";
   elements.historyProjectFilter.value = "";
   elements.historyParentFilter.value = "";
+  elements.historyReleaseFilter.value = "";
   document.getElementById("historyProjectFilterButton")?.focus();
   refreshHistoryFilters();
 });
@@ -11365,6 +11587,45 @@ document.querySelectorAll('.settings-sidebar [data-settings-section]').forEach((
 
 elements.jiraSettingsModal.addEventListener("input", markSettingsDirty);
 elements.jiraSettingsModal.addEventListener("change", markSettingsDirty);
+const headerThemeToggle = document.getElementById("headerThemeToggle");
+const headerThemeMenu = document.getElementById("headerThemeMenu");
+function closeHeaderThemeMenu(restoreFocus = false) {
+  headerThemeMenu.hidden = true;
+  headerThemeToggle.setAttribute("aria-expanded", "false");
+  if (restoreFocus) headerThemeToggle.focus();
+}
+headerThemeToggle.addEventListener("click", () => {
+  if (!headerThemeMenu.hidden) return closeHeaderThemeMenu();
+  closeHeaderDropdowns();
+  headerThemeMenu.hidden = false;
+  headerThemeToggle.setAttribute("aria-expanded", "true");
+  (headerThemeMenu.querySelector('[aria-checked="true"]') || headerThemeMenu.querySelector("button")).focus();
+});
+headerThemeMenu.addEventListener("click", (event) => {
+  const option = event.target.closest(".header-theme-option");
+  if (!option) return;
+  localStorage.setItem("qa-report-theme", option.dataset.theme);
+  applyTheme(option.dataset.theme);
+  closeHeaderThemeMenu(true);
+});
+headerThemeMenu.addEventListener("keydown", (event) => {
+  if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+  event.preventDefault();
+  const options = [...headerThemeMenu.querySelectorAll("button")];
+  const current = options.indexOf(document.activeElement);
+  const next = event.key === "Home" ? 0 : event.key === "End" ? options.length - 1
+    : (Math.max(0, current) + (event.key === "ArrowDown" ? 1 : -1) + options.length) % options.length;
+  options[next].focus();
+});
+document.addEventListener("click", (event) => {
+  if (!event.target.closest(".header-theme-selector")) closeHeaderThemeMenu();
+});
+document.addEventListener("keydown", (event) => {
+  if (event.key === "Escape" && !headerThemeMenu.hidden) {
+    event.stopImmediatePropagation();
+    closeHeaderThemeMenu(true);
+  }
+});
 elements.themeToggle.addEventListener("click", (e) => {
   e.stopPropagation();
   const menu = document.getElementById("themeMenu");
@@ -11431,6 +11692,7 @@ window.addEventListener("resize", () => {
   closeHeaderDropdowns();
   closeFloatingMenu();
   if (!elements.linkPopover.hidden) positionLinkPopover();
+  resizeReportTitleInput();
   scheduleStickySectionUpdate();
 });
 draftSyncChannel?.addEventListener("message", (event) => {
@@ -11899,11 +12161,16 @@ window.QaReportTaskUI.init({
   getDraft: () => draft,
   apply: (info, url) => { flushDraftFromDom(); draft.issueUrl = url; draft.taskInfo = window.QaReportTaskContext.normalize(info, url); render(); scheduleSave({ collect: false }); },
   historyRender: async () => { await flushVisibleHistoryComments(); await renderHistoryList({ reuseReports: true }); }, toast: showToast,
-  start: async info => { const previous = draft.reportId; await resetDraft(); if (draft.reportId === previous) return; closeHistory(); draft.issueUrl = info.issueUrl; draft.taskInfo = window.QaReportTaskContext.normalize(info, info.issueUrl); render(); scheduleSave({ collect: false }); },
+  createChecklist: async (info, releaseVersion) => {
+    const snapshot = createBlankChecklist({ issueUrl: info.issueUrl, taskInfo: info, releaseVersion, updatedAt: new Date().toISOString() });
+    const record = await saveReportSnapshot("tracker-checklist", snapshot, { uniqueTask: true });
+    if (record) broadcastDraftUpdate(snapshot);
+    return Boolean(record);
+  },
   connections: async () => { const { instances } = await reportApi("/api/jira/connections"); return instances.filter(item => item.connected).map(item => ({ provider: "jira", baseUrl: item.baseUrl })); },
   request: async (action, target) => { const { instances } = await reportApi("/api/jira/connections");
     const connection = instances.find(item => item.connected && item.baseUrl.replace(/\/$/, "") === target.baseUrl.replace(/\/$/, ""));
     if (!connection) throw new Error("Подключите выбранную Jira в настройках приложения.");
     const { csrfToken } = await reportApi("/api/auth/csrf");
-    return reportApi(`/api/jira/${action}`, { method: "POST", body: JSON.stringify({ instanceId: connection.id, issueKey: target.issueKey, csrfToken }) }); },
+    return reportApi(`/api/jira/${action}`, { method: "POST", body: JSON.stringify({ instanceId: connection.id, issueKey: target.issueKey, projectKey: target.projectKey, releaseVersion: target.releaseVersion, csrfToken }) }); },
 });

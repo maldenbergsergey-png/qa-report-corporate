@@ -2,7 +2,7 @@
   "use strict";
 
   const outcomes = ["OK", "НЕ ОК", "ПОЧТИ ОК", "ТРЕБУЕТ УТОЧНЕНИЯ", "ЗАБЛОКИРОВАНО", "ЧАСТИЧНО ПРОВЕРЕНО", "НЕ ПРОВЕРЕНО"];
-  const replies = { fixed: "Исправлено", not_fixed: "Не исправлено", needs_clarification: "Требует уточнения",
+  const replies = { fixed: "Исправлено", partially_fixed: "Частично исправлено", not_fixed: "Не исправлено", needs_clarification: "Требует уточнения",
     clarified: "Уточнено", no_changes_needed: "Изменения не требуются", deferred: "Отложено", unreviewed: "Не рассмотрено" };
   const key = (sectionId, rowId) => JSON.stringify([sectionId, rowId]);
 

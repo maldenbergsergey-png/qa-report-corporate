@@ -11,7 +11,7 @@ function data(reply) {
 test("new answer statuses round-trip through both MCP adapters and API without changing QA results", async t => {
   const f = await fixture(t);
   const clients = [await f.connect(), await f.connect({}, "shared-report-mcp.cjs")];
-  const statuses = { clarified: "Уточнено", no_changes_needed: "Изменения не требуются", deferred: "Отложено" };
+  const statuses = { partially_fixed: "Частично исправлено", clarified: "Уточнено", no_changes_needed: "Изменения не требуются", deferred: "Отложено" };
   const capabilities = data(await clients[0].call("qa_report_capabilities"));
   assert.equal(capabilities.answerStatuses.not_fixed, "Не исправлено");
   assert.equal(capabilities.qaStatusEditable, false);

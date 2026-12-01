@@ -39,9 +39,9 @@ async function main() {
     const filters = document.getElementById('reportStatusFilterBar');
     return tag.width >= 86 && filters.contains(document.getElementById('tagFilterButton'))
       && !document.querySelector('.editor-toolbar').contains(document.getElementById('tagFilterButton'))
-      && tag.top > format.bottom && selection.right <= format.left && mic.left > format.right;
+      && tag.bottom <= format.top && selection.left > tag.right && mic.left > format.right;
   }));
-  assert.equal(await page.locator('#tagFilterButton use').getAttribute('href'), '#icon-tag');
+  assert.equal(await page.locator('#tagFilterButton use').getAttribute('href'), '#icon-chevron-down');
   await page.locator('#tagFilterButton').click();
   assert.equal(await page.getByText('Меток пока нет', { exact: true }).isVisible(), true);
   const tagColumns = page.locator('#tagFilterPanel .qa-editor-tag-column input');

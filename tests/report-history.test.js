@@ -35,6 +35,7 @@ function element() {
     set innerHTML(value) { this.html = value; this.children = []; },
     get innerHTML() { return this.html || ""; },
     append(...items) { this.children.push(...items); },
+    replaceChildren(...items) { this.children = items; },
     setAttribute(name, value) { (this.attributes ||= {})[name] = value; },
     getAttribute(name) { return this.attributes?.[name]; },
     addEventListener() {}, querySelector() { return element(); }, querySelectorAll() { return []; },
@@ -47,17 +48,18 @@ function harness(records = new Map(), preferences = new Map()) {
     HISTORY_PROJECT_COLORS_KEY: "qa-report-project-colors-v1",
     HISTORY_PROJECT_NAMES_KEY: "qa-report-project-names-v1",
     localStorage: { getItem: key => preferences.get(key) || null, setItem: (key, value) => preferences.set(key, value) },
-    URL, localEditGeneration: 0, historyRenderRequestId: 0, historyLoading: false, historySelectionMode: false, historyDeleting: false,
+    URL, Option: function (text, value) { Object.assign(this, { text, value }); }, localEditGeneration: 0, historyRenderRequestId: 0, historyLoading: false, historySelectionMode: false, historyDeleting: false,
     historyFilteredReports: [], historyReportsCache: null, historyStoreRevision: 0, selectedHistoryReportIds: new Set(), pendingHistoryServerSaves: new Map(), document: { createElement: element, querySelectorAll: () => [] },
     window: { QaReportJiraPublication: JiraPublication, QaReportTaskContext: require("../task-context"),
-      QaReportTaskUI: { historyParents() {}, historyMatches: () => true, decorateHistory() {}, renderInventory() {} } },
+      QaReportTaskUI: { historyParents() {}, historyRelease() {}, historyMatches: () => true, matchesLoadedRelease: () => false,
+        decorateHistory() {}, renderInventory() {}, disableHistoryActions() {} } },
     draft: { reportId: "report", publicId: "abc12345", issueUrl: "", environment: "STAGE", sections: [] },
     elements: {
       issueUrl: element(), environment: { value: "STAGE" }, overallStatus: { value: "OK" },
       historyModal: { hidden: true }, closeHistoryButton: element(),
       historySelectionToggle: element(), historySelectionToolbar: element(), historySelectAll: element(),
       historySelectionCount: element(), historySelectionExit: element(), deleteSelectedHistoryButton: element(),
-      historyParentFilter: element(), historyResetFilters: element(),
+      historyParentFilter: element(), historyResetFilters: element(), historyReleaseFilter: element(),
       introEditor: element(), sections: element(), historySearch: element(), historyProjectFilter: element(), historySort: element(), historyList: element(), historyUsage: element(),
     },
     requestAnimationFrame: callback => setImmediate(callback), syncBodyModalOverflow() {}, setSaveStatus() {},
@@ -71,7 +73,7 @@ function harness(records = new Map(), preferences = new Map()) {
     getServerReports: async () => [], reportPublicId: report => report.publicId,
   });
   for (const name of ["copyDraftValue", "issueKeyFromUrl", "collectDocumentFields", "collectSectionsFromDom", "flushDraftFromDom",
-    "historyTimestamp", "sortHistoryReports", "historyDate", "historyDatesMarkup", "updateLocalReportComment", "getReportMetadata", "saveReportSnapshot", "reportIssueLabel", "getAllHistoryReports", "historyHasFilters", "updateHistoryResetButton", "updateHistorySelectionUi", "setHistoryLoading", "openHistory", "closeHistory", "flushVisibleHistoryComments", "reportProjectKey", "loadProjectNames", "normalizeProjectColor", "loadProjectColors", "historyProjectKeys", "renderHistoryProjectFilter", "renderHistoryList", "createSmallButton", "createHistoryMoreMenu", "closeHistoryActionMenus", "historyPublication", "publicationInfoMarkup", "escapeHtml"]) {
+    "historyTimestamp", "sortHistoryReports", "historyDate", "historyDatesMarkup", "updateLocalReportComment", "getReportMetadata", "saveReportSnapshot", "reportIssueLabel", "getAllHistoryReports", "historyHasFilters", "updateHistoryResetButton", "updateHistorySelectionUi", "setHistoryLoading", "openHistory", "closeHistory", "flushVisibleHistoryComments", "reportProjectKey", "loadProjectNames", "normalizeProjectColor", "loadProjectColors", "historyProjectKeys", "renderHistoryProjectFilter", "historyReportRelease", "renderHistoryReleaseFilter", "renderHistoryList", "createSmallButton", "createHistoryMoreMenu", "closeHistoryActionMenus", "historyPublication", "publicationInfoMarkup", "escapeHtml"]) {
     vm.runInContext(functionSource("app.js", name), ctx);
   }
   return ctx;

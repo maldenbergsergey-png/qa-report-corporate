@@ -424,3 +424,39 @@
 
 .qa-report-view .metadata dd { min-width: 0; }
 .qa-report-view .metadata dd > a { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+
+
+/* The reading views use the same floating, translucent header as the editor. */
+.qa-report-view > .toolbar {
+  width: calc(100% - 48px);
+  margin: 8px auto 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-floating, 14px);
+  background: rgba(255, 255, 255, .92);
+  box-shadow: 0 14px 36px rgba(37, 60, 97, .12);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
+}
+:root[data-theme="dark"] .qa-report-view > .toolbar {
+  background: linear-gradient(to bottom, rgba(29, 38, 53, .96), rgba(22, 30, 44, .84));
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .22);
+}
+:root[data-theme="graphite"] .qa-report-view > .toolbar {
+  background: linear-gradient(to bottom, rgba(31, 35, 41, .96), rgba(23, 25, 29, .84));
+  border-color: rgba(255, 255, 255, .08);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .22);
+}
+.qa-report-view > .toolbar .toolbar-inner { width: calc(100% - 32px); }
+.report-preview > .report-document { margin-inline: 24px; }
+@media (max-width: 760px) {
+  .qa-report-view > .toolbar { width: calc(100% - 24px); }
+  .qa-report-view > .toolbar .toolbar-inner { width: calc(100% - 24px); }
+  .report-preview > .report-document { margin-inline: 12px; }
+}
+@media (max-width: 760px) {
+  .report-preview .preview-filter-panel { inset-inline: 0 auto; max-width: calc(100vw - 48px); }
+}
+@media (min-width: 1191px) {
+  .qa-report-view > .toolbar .toolbar-inner { min-height: 46px; padding-block: 4px; }
+  .qa-report-view > .toolbar .report-home { padding-block: 0; }
+}

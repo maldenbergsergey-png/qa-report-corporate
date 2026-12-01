@@ -4,12 +4,18 @@
   const node = (tag, text, className) => { const el = document.createElement(tag); if (text) el.textContent = text; if (className) el.className = className; return el; };
   function link(task) { const a = node("a", Context.label(task)); a.title = Context.label(task); a.href = task.issueUrl; a.target = "_blank"; a.rel = "noopener noreferrer"; return a; }
   let api, busy = false, inventory = null, historyReports = [], historyProject = "", lastReport = "";
+  let releaseReports = [], inventoryLoading = null, inventoryRequestId = 0, historyActionsDisabled = false;
+  const creating = new Set();
   const field = document.getElementById("issueUrl");
   const button = node("button", "Получить данные", "task-context-fetch"); button.type = "button";
   const inputWrap = node("div", "", "task-context-input"); field.before(inputWrap); inputWrap.append(field, button);
   const metadata = node("div", "", "task-context-metadata"); inputWrap.after(metadata);
   const feedback = node("p", "", "task-context-feedback"); feedback.setAttribute("role", "status"); feedback.hidden = true; metadata.after(feedback);
   const parentFilter = document.getElementById("historyParentFilter"), loadChildren = document.getElementById("historyLoadTasks");
+  const releaseFilter = document.getElementById("historyReleaseFilter"), loadRelease = document.getElementById("historyLoadReleaseTasks");
+  const projectFilter = document.getElementById("historyProjectFilter");
+  const selectedRelease = () => releaseFilter.value.startsWith("release:") ? releaseFilter.value.slice(8) : "";
+  const reportUrl = report => report.document?.issueUrl ?? report.issueUrl;
   function message(text = "") { feedback.textContent = text; feedback.hidden = !text; }
   function render() {
     if (!api) return;
@@ -57,7 +63,7 @@
     let chosen = matches[0];
     if (matches.length > 1) {
       const select = node("select"); select.setAttribute("aria-label", "Подключение системы задач");
-      matches.forEach((item, i) => select.add(new Option(`${item.provider === "eva" ? "EVA" : "Jira"} · ${item.baseUrl}`, String(i))));
+      matches.forEach((item, i) => select.add(new Option(`${"Jira"} · ${item.baseUrl}`, String(i))));
       if (!await promptForm("Откуда получить задачу", [["Подключение", select]])) return null;
       chosen = matches[Number(select.value)];
     }
@@ -94,6 +100,7 @@
     api.apply({ ...info, parent, ancestors: [], parentSource: "manual" }, info.issueUrl); message();
   }
   function historyParents(reports, project, projectReports) {
+    if (historyProject !== project) inventoryRequestId++;
     historyReports = reports; historyProject = project;
     const parents = new Map();
     let hasParentlessReports = false;
@@ -114,13 +121,31 @@
     parentFilter.replaceChildren(...options);
     parentFilter.value = options.some(option => option.value === selected) ? selected : "";
     parentFilter.title = Context.label(parents.get(parentFilter.value)) || "Фильтр по родительской задаче";
+    if (inventory?.kind === "parent" && inventory.parent.issueUrl !== parentFilter.value) inventory = null;
+    updateHistoryActions();
+  }
+  function historyRelease(projectReports) {
+    const release = selectedRelease();
+    releaseReports = release ? projectReports.filter(report => typeof report.document?.releaseVersion === "string" && report.document.releaseVersion.trim() === release) : [];
+    if (inventory?.kind === "release" && (inventory.release !== release || inventory.project !== historyProject)) inventory = null;
+    updateHistoryActions();
+  }
+  function updateHistoryActions() {
     loadChildren.hidden = !parentFilter.value || parentFilter.value === "none";
-    loadChildren.disabled = busy;
-    if (inventory?.parent.issueUrl !== parentFilter.value) inventory = null;
+    loadRelease.hidden = !selectedRelease();
+    loadChildren.disabled = loadRelease.disabled = historyActionsDisabled || Boolean(inventoryLoading);
+    loadChildren.textContent = inventoryLoading === "parent" ? "Загружаем…" : "Загрузить задачи родителя";
+    loadRelease.textContent = inventoryLoading === "release" ? "Загружаем…" : "Загрузить задачи релиза";
+    const section = document.querySelector("#historyList .history-task-inventory");
+    if (section) section.inert = historyActionsDisabled;
   }
   function historyMatches(report) {
     const value = parentFilter.value, info = Context.forReport(report);
-    return !value || (value === "none" ? !info?.parent : info?.parent?.issueUrl === value || inventory?.tasks.some(item => item.issueUrl === Links.identity(report.document?.issueUrl ?? report.issueUrl)));
+    return !value || (value === "none" ? !info?.parent : info?.parent?.issueUrl === value
+      || inventory?.kind === "parent" && inventory.taskUrls.has(Links.identity(reportUrl(report))));
+  }
+  function matchesLoadedRelease(report) {
+    return inventory?.kind === "release" && inventory.release === selectedRelease() && inventory.taskUrls.has(Links.identity(reportUrl(report)));
   }
   function decorateHistory(heading, report) {
     const info = Context.forReport(report); if (!info) return;
@@ -129,37 +154,117 @@
       const parent = link(info.parent); parent.className = "task-parent-label history-task-parent"; parent.textContent = `${info.parent.typeName || "Родитель"} · ${info.parent.key}`; parent.title = Context.label(info.parent); heading.after(parent);
     }
   }
-  async function fetchChildren() {
-    const value = parentFilter.value; if (!value || value === "none" || busy) return;
-    busy = true; loadChildren.disabled = true; loadChildren.textContent = "Загружаем…";
+  async function releaseTarget(reports, project) {
+    const connections = await api.connections();
+    if (!connections.length) throw new Error("Подключите Jira в настройках приложения.");
+    const candidates = new Map();
+    for (const report of reports) {
+      const reference = Links.parse(reportUrl(report));
+      const projectKey = Context.forReport(report)?.projectKey
+        || (reference?.key || String(reportUrl(report) || "").trim()).match(/^(.+)-\d+$/)?.[1] || project;
+      if (!projectKey) continue;
+      for (const connection of connections) {
+        if (reference && (connection.provider !== reference.provider || connection.baseUrl !== reference.baseUrl)) continue;
+        const key = `${connection.provider} ${connection.baseUrl} ${projectKey.toUpperCase()}`;
+        if (reference || !candidates.has(key)) candidates.set(key, { ...connection, projectKey });
+      }
+    }
+    const targets = [...candidates.values()];
+    if (targets.length === 1) return targets[0];
+    const select = node("select"), projectInput = node("input");
+    const choices = targets.length ? targets : connections;
+    choices.forEach((item, i) => select.add(new Option([item.projectKey, "Jira", item.baseUrl].filter(Boolean).join(" · "), String(i))));
+    const controls = [[targets.length ? "Проект и подключение" : "Подключение", select]];
+    if (!targets.length) {
+      projectInput.value = project;
+      projectInput.required = true;
+      projectInput.maxLength = 120;
+      controls.push(["Ключ проекта", projectInput]);
+    }
+    if (!await promptForm("Откуда загрузить задачи релиза", controls)) return null;
+    const choice = choices[Number(select.value)];
+    return { ...choice, projectKey: choice.projectKey || projectInput.value.trim() };
+  }
+  async function fetchInventory(kind) {
+    const isRelease = kind === "release";
+    const value = isRelease ? selectedRelease() : parentFilter.value;
+    if (!value || !isRelease && value === "none" || inventoryLoading || historyActionsDisabled) return;
+    const requestId = ++inventoryRequestId, project = historyProject;
+    const isCurrent = () => requestId === inventoryRequestId && project === projectFilter.value
+      && value === (isRelease ? selectedRelease() : parentFilter.value);
+    inventoryLoading = kind;
+    updateHistoryActions();
     try {
-      const selected = await target(value); if (!selected) return;
-      const result = await api.request("issue-children", selected);
-      if (parentFilter.value !== value) return;
-      const parent = Context.task(result.parent);
-      if (!parent || parent.issueUrl !== value || !Array.isArray(result.tasks)) throw new Error("Не удалось проверить состав родителя.");
-      const source = Links.parse(value);
-      inventory = { parent, tasks: result.tasks.map(Context.task).filter(item => item && Links.parse(item.issueUrl).baseUrl === source.baseUrl && Links.parse(item.issueUrl).provider === source.provider) };
+      const selected = isRelease ? await releaseTarget(releaseReports, project === "none" ? "" : project) : await target(value);
+      if (!selected || !isCurrent()) return;
+      const result = await api.request(isRelease ? "issue-release" : "issue-children", isRelease ? { ...selected, releaseVersion: value } : selected);
+      if (!isCurrent()) return;
+      const parent = isRelease ? null : Context.task(result.parent);
+      if (!Array.isArray(result.tasks) || (isRelease ? result.releaseVersion !== value : parent?.issueUrl !== value)) {
+        throw new Error(isRelease ? "Не удалось проверить состав релиза." : "Не удалось проверить состав родителя.");
+      }
+      const tasks = new Map();
+      for (const raw of result.tasks) {
+        const task = Context.normalize(raw, raw?.issueUrl), source = Links.parse(task?.issueUrl);
+        if (source?.baseUrl === selected.baseUrl && source.provider === selected.provider) tasks.set(task.issueUrl, task);
+      }
+      inventory = { kind, parent, release: isRelease ? value : "", project, tasks: [...tasks.values()], taskUrls: new Set(tasks.keys()) };
       await api.historyRender();
-    } catch (error) { api.toast(error.message); }
-    finally { busy = false; loadChildren.disabled = false; loadChildren.textContent = "Загрузить задачи родителя"; }
+    } catch (error) {
+      if (isCurrent()) api.toast(error.message, 7000);
+    } finally {
+      inventoryLoading = null;
+      updateHistoryActions();
+    }
   }
   function renderInventory(container) {
-    if (!inventory || parentFilter.value !== inventory.parent.issueUrl) return;
-    const known = new Set(historyReports.map(report => Links.identity(report.document?.issueUrl ?? report.issueUrl)));
-    const tasks = inventory.tasks.filter(task => !historyProject || (historyProject === "none" ? !task.projectKey : task.projectKey === historyProject));
+    if (!inventory) return;
+    const { parent, release } = inventory;
+    const known = new Set(historyReports.map(report => Links.identity(reportUrl(report))));
+    const tasks = inventory.tasks.filter(task => !historyProject || (historyProject === "none" ? !task.projectKey : task.projectKey.toUpperCase() === historyProject));
     const missing = tasks.filter(task => !known.has(task.issueUrl)), section = node("section", "", "history-task-inventory");
-    section.append(node("h3", `Задачи родителя · ${tasks.length} · Без чек-листов в этом браузере: ${missing.length}`));
-    if (!missing.length) section.append(node("p", tasks.length ? "Для всех загруженных задач есть локальные чек-листы." : "В выбранном проекте нет доступных дочерних задач."));
+    section.inert = historyActionsDisabled;
+    section.append(node("h3", `${release ? `Задачи релиза ${release}` : "Задачи родителя"} · ${tasks.length} · Без чек-листов в этом браузере: ${missing.length}`));
+    if (!missing.length) section.append(node("p", tasks.length ? "Для всех загруженных задач есть локальные чек-листы."
+      : release ? "В релизе нет доступных задач." : "В выбранном проекте нет доступных дочерних задач."));
     for (const task of missing) {
-      const row = node("div", "", "history-task-missing"), create = node("button", "Создать чек-лист"); create.type = "button";
-      create.addEventListener("click", () => api.start({ ...task, parent: inventory.parent, ancestors: [] })); row.append(link(task), create); section.append(row);
+      const row = node("div", "", "history-task-missing"), create = node("button", "Создать чек-лист");
+      create.type = "button";
+      create.disabled = creating.has(task.issueUrl);
+      create.addEventListener("click", async () => {
+        if (creating.has(task.issueUrl) || historyActionsDisabled) return;
+        creating.add(task.issueUrl);
+        create.disabled = true;
+        try {
+          const saved = await api.createChecklist(parent ? { ...task, parent, ancestors: [] } : task, release);
+          creating.delete(task.issueUrl);
+          await api.historyRender();
+          api.toast(saved ? `Чек-лист ${task.key} создан` : `Для ${task.key} уже есть чек-лист`);
+        } catch (error) {
+          api.toast(`Не удалось создать чек-лист: ${error.message}`, 7000);
+        } finally {
+          creating.delete(task.issueUrl);
+          create.disabled = false;
+          if (document.activeElement === document.body && !document.getElementById("historyModal").hidden) {
+            (container.querySelector(".history-task-missing button:not(:disabled)") || (release ? loadRelease : loadChildren)).focus({ preventScroll: true });
+          }
+        }
+      });
+      row.append(link(task), create);
+      section.append(row);
     }
     container.append(section);
   }
   button.addEventListener("click", fetchDetails);
   field.addEventListener("input", () => { message(); render(); });
-  parentFilter.addEventListener("change", () => { inventory = null; });
-  loadChildren.addEventListener("click", fetchChildren);
-  window.QaReportTaskUI = { init(value) { api = value; render(); }, render, historyParents, historyMatches, decorateHistory, renderInventory, releaseHistory() { historyReports = []; } };
+  for (const filter of [parentFilter, releaseFilter, projectFilter]) {
+    filter.addEventListener("change", () => { inventoryRequestId++; });
+  }
+  loadChildren.addEventListener("click", () => fetchInventory("parent"));
+  loadRelease.addEventListener("click", () => fetchInventory("release"));
+  window.QaReportTaskUI = {
+    init(value) { api = value; render(); }, render, historyParents, historyRelease, historyMatches, matchesLoadedRelease, decorateHistory, renderInventory,
+    disableHistoryActions(disabled) { historyActionsDisabled = disabled; updateHistoryActions(); },
+    releaseHistory() { inventoryRequestId++; inventory = null; historyReports = []; releaseReports = []; },
+  };
 })();

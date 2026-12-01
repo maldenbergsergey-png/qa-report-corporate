@@ -79,7 +79,7 @@ function createDeveloperReportMcp(env, config) {
   }, async () => {
     const result = { scope: config.mode === "project" ? "project" : "shared-report", role: "developer", readOnly: config.readOnly,
       answerPermission: config.readOnly ? "disabled" : "requires-canReply-from-qa_report_read",
-      answerStatuses: { fixed: "Исправлено", not_fixed: "Не исправлено", needs_clarification: "Требует уточнения", unreviewed: "Не рассмотрено", clarified: "Уточнено", no_changes_needed: "Изменения не требуются", deferred: "Отложено" },
+      answerStatuses: { fixed: "Исправлено", partially_fixed: "Частично исправлено", not_fixed: "Не исправлено", needs_clarification: "Требует уточнения", unreviewed: "Не рассмотрено", clarified: "Уточнено", no_changes_needed: "Изменения не требуются", deferred: "Отложено" },
       qaStatusEditable: false, requiresOpenEditor: false, attachmentUploadEnabled: false };
     return { content: [{ type: "text", text: JSON.stringify(result) }], structuredContent: result };
   });

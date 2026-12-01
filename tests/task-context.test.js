@@ -86,6 +86,24 @@ test('Jira Data Center child selection includes subtasks and epic members, and p
 });
 
 
+test('Jira searches the selected project by exact release name and resolved version ID', async () => {
+  const releaseVersion = '2026 "November"';
+  for (const type of ['cloud', 'server']) {
+    const apiVersion = type === 'cloud' ? '3' : '2';
+    const result = await executeTaskContext({ baseUrl, type }, 'issue-release', { projectKey: 'shop', releaseVersion }, async (_connection, route, options) => {
+      if (route === `/rest/api/${apiVersion}/project/SHOP/versions`) {
+        return [{ id: '10000', name: `${releaseVersion} hotfix` }, { id: '10001', name: releaseVersion }];
+      }
+      const query = type === 'cloud' ? JSON.parse(options.body).jql : new URL(route, baseUrl).searchParams.get('jql');
+      assert.equal(query, 'project = "SHOP" AND fixVersion in (10001) ORDER BY key ASC');
+      return { issues: [raw('SHOP-112')], total: 1, isLast: true };
+    });
+    assert.equal(result.releaseVersion, releaseVersion);
+    assert.equal(result.tasks[0].issueUrl, `${baseUrl}/browse/SHOP-112`);
+  }
+  await assert.rejects(executeTaskContext({ baseUrl }, 'issue-release', { projectKey: 'SHOP', releaseVersion: 'absent' }, async () => []), /не найден/);
+});
+
 test('clearing task metadata in the document overrides a stale history summary', () => {
   const info = taskInfo();
   assert.equal(Context.forReport({ issueUrl: info.issueUrl, taskInfo: info, document: { issueUrl: "", taskInfo: null } }), null);

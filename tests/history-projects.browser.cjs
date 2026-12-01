@@ -48,8 +48,6 @@ async function main() {
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
-  await page.route('**/api/agent/status', route => route.fulfill({ json: { devices: [] } }));
-  await page.route('**/api/agent/downloads', route => route.fulfill({ json: { downloads: [] } }));
   page.setDefaultTimeout(10000);
   await page.goto(origin);
   await page.waitForSelector('.cell-editor');
@@ -60,7 +58,8 @@ async function main() {
     const reports = keys.map((key, index) => {
       const document = normalizeDraft({ ...clone(DEFAULT_DRAFT),
         reportId: `fixture-${index}`, draftId: `draft-${index}`, publicId: `abc000${index + 1}`,
-        issueUrl: index === 1 ? `https://tasks.example.test/project/Task/${key}` : key,
+        issueUrl: index === 1 ? `https://tasks.example.test/browse/${key}` : key,
+        releaseVersion: ['2.10', ' 2.1 ', '2.1', 'none'][index],
         environment: 'STAGE', updatedAt: '2026-10-08T09:00:00.000Z',
       });
       return { id: document.reportId, publicId: document.publicId, document,
@@ -208,11 +207,11 @@ async function main() {
   await page.evaluate(async () => {
     const report = await getReportRecord('fixture-1');
     report.document.taskInfo = { issueUrl: report.document.issueUrl, summary: 'Оплата с длинным названием задачи',
-      parent: { issueUrl: 'https://tasks.example.test/project/Task/SHOP-100', summary: 'Оформление заказа' } };
+      parent: { issueUrl: 'https://tasks.example.test/browse/SHOP-100', summary: 'Оформление заказа' } };
     const appReport = await getReportRecord('fixture-2');
-    appReport.document.issueUrl = 'https://tasks.example.test/project/Task/APP-3';
+    appReport.document.issueUrl = 'https://tasks.example.test/browse/APP-3';
     appReport.document.taskInfo = { issueUrl: appReport.document.issueUrl,
-      parent: { issueUrl: 'https://tasks.example.test/project/Task/APP-100' } };
+      parent: { issueUrl: 'https://tasks.example.test/browse/APP-100' } };
     await dbTransaction('readwrite', store => { store.put(report); store.put(appReport); });
     await renderHistoryList();
   });
@@ -246,12 +245,36 @@ async function main() {
   await page.locator('.history-filter-popover:popover-open button').click();
   await page.waitForFunction(() => document.querySelectorAll('.history-item').length === 1);
   assert.equal(await page.locator('.history-item h3').innerText(), 'SHOP-2');
-  await chooseFilter('historyProjectFilter', '');
-  await page.waitForFunction(() => document.querySelectorAll('.history-item').length === 5);
-  assert.equal(await page.inputValue('#historyParentFilter'), '');
+  const releaseTrigger = page.locator('#historyReleaseFilterButton');
+  const parentTrigger = page.locator('#historyParentFilterButton');
+  assert.equal((await releaseTrigger.boundingBox()).y, (await parentTrigger.boundingBox()).y);
+  assert.deepEqual(await page.locator('#historyReleaseFilter option').evaluateAll(options => options.map(option => option.value)),
+    ['', 'none', 'release:2.1', 'release:2.10', 'release:none']);
+  await releaseTrigger.click();
+  await page.locator('.history-filter-popover:popover-open input').fill('2.1');
+  await page.locator('.history-filter-popover:popover-open button[data-value="release:2.10"]').click();
+  await page.waitForSelector('.history-empty');
+  await chooseFilter('historyReleaseFilter', 'release:2.1');
+  await page.waitForSelector('.history-item');
+  assert.equal(await page.locator('.history-item h3').innerText(), 'SHOP-2');
+  assert.match(await page.locator('#historyUsage').innerText(), /Показано: 1 из 5/);
+  await page.locator('#historyLoadReleaseTasks').waitFor();
+  await page.setViewportSize({ width: 390, height: 1000 });
+  assert.equal(await controlsFit('.history-modal'), true, 'mobile history with both task load actions');
+  await page.setViewportSize({ width: 1600, height: 1000 });
+  await chooseFilter('historyParentFilter', '');
+  await page.waitForFunction(() => document.querySelectorAll('.history-item').length === 2);
+  await chooseFilter('historyReleaseFilter', 'none');
+  await page.waitForFunction(() => document.querySelector('.history-item h3')?.textContent === 'CLOUD-5');
+  await chooseFilter('historyReleaseFilter', 'release:none');
+  await page.waitForFunction(() => document.querySelector('.history-item h3')?.textContent === 'Без задачи');
   await chooseFilter('historyProjectFilter', 'SHOP');
   await page.waitForFunction(() => document.querySelectorAll('.history-item').length === 2);
-  await chooseFilter('historyParentFilter', 'https://tasks.example.test/desk/Task/SHOP-100');
+  assert.equal(await page.inputValue('#historyReleaseFilter'), '');
+  assert.deepEqual(await page.locator('#historyReleaseFilter option').evaluateAll(options => options.map(option => option.value)),
+    ['', 'release:2.1', 'release:2.10']);
+  await chooseFilter('historyReleaseFilter', 'release:2.1');
+  await chooseFilter('historyParentFilter', 'https://tasks.example.test/browse/SHOP-100');
   await page.fill('#historySearch', 'оплата');
   await page.selectOption('#historySort', 'created');
   await page.click('#historyResetFilters');
@@ -261,16 +284,75 @@ async function main() {
   assert.equal(await page.inputValue('#historySearch'), '');
   assert.equal(await page.inputValue('#historySort'), 'created');
   assert.equal(await page.locator('#historyProjectFilterButton').evaluate(node => node === document.activeElement), true);
+  assert.equal(await page.inputValue('#historyReleaseFilter'), '');
+  assert.equal(await releaseTrigger.innerText(), 'Все релизы');
   await page.selectOption('#historySort', 'updated');
   await page.click('#historyParentFilterButton');
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#historyModal').isVisible(), true);
   assert.equal(await page.locator('#historyParentFilterButton').evaluate(node => node === document.activeElement), true);
-  await chooseFilter('historyParentFilter', 'https://tasks.example.test/desk/Task/APP-100');
+  await chooseFilter('historyParentFilter', 'https://tasks.example.test/browse/APP-100');
   await page.waitForFunction(() => document.querySelectorAll('.history-item').length === 1);
   await chooseFilter('historyProjectFilter', 'SHOP');
   await page.waitForFunction(() => document.querySelectorAll('.history-item').length === 2);
   assert.equal(await page.inputValue('#historyParentFilter'), '');
+  await page.click('#closeHistoryButton');
+
+  // Tracker inventory saves drafts into history while the active editor stays open.
+  const baseUrl = 'https://tasks.example.test';
+  const task = key => ({ issueUrl: `${baseUrl}/browse/${key}`, summary: `Задача ${key}`, projectKey: 'SHOP' });
+  await page.route('**/api/jira/connections', route => route.fulfill({
+    json: { instances: [{ id: 'fixture-jira', connected: true, baseUrl }] },
+  }));
+  await page.route('**/api/jira/issue-children', route => {
+    const { csrfToken, ...payload } = route.request().postDataJSON();
+    assert.ok(csrfToken);
+    assert.deepEqual(payload, { instanceId: 'fixture-jira', issueKey: 'SHOP-100' });
+    return route.fulfill({ json: { ok: true, parent: task('SHOP-100'), tasks: [task('SHOP-2'), task('SHOP-101')] } });
+  });
+  await page.route('**/api/jira/issue-release', route => {
+    const { csrfToken, ...payload } = route.request().postDataJSON();
+    assert.ok(csrfToken);
+    assert.deepEqual(payload, { instanceId: 'fixture-jira', projectKey: 'SHOP', releaseVersion: '2.1' });
+    return route.fulfill({ json: { ok: true, releaseVersion: '2.1', tasks: [task('SHOP-2'), task('SHOP-102'), task('SHOP-102')] } });
+  });
+  await openHistory();
+  const editor = await page.evaluate(() => ({ id: draft.reportId, url: location.href, issue: elements.issueUrl.value }));
+  const assertEditorUnchanged = async () => {
+    assert.equal(await page.locator('#historyModal').isVisible(), true);
+    assert.deepEqual(await page.evaluate(() => ({ id: draft.reportId, url: location.href, issue: elements.issueUrl.value })), editor);
+  };
+  const inventory = page.locator('.history-task-inventory');
+  const create = inventory.getByRole('button', { name: 'Создать чек-лист' });
+  await chooseFilter('historyParentFilter', `${baseUrl}/browse/SHOP-100`);
+  await page.click('#historyLoadTasks');
+  await create.waitFor();
+  await create.click();
+  await page.waitForFunction(() => [...document.querySelectorAll('.history-item h3')].some(item => item.textContent === 'SHOP-101'));
+  await assertEditorUnchanged();
+  assert.equal(await create.count(), 0);
+  await chooseFilter('historyParentFilter', '');
+  await chooseFilter('historyReleaseFilter', 'release:2.1');
+  await page.click('#historyLoadReleaseTasks');
+  await create.waitFor();
+  assert.equal(await create.count(), 1);
+  assert.match(await inventory.locator('h3').innerText(), /Задачи релиза 2\.1 · 2/);
+  await create.click();
+  await page.waitForFunction(() => [...document.querySelectorAll('.history-item h3')].some(item => item.textContent === 'SHOP-102'));
+  await assertEditorUnchanged();
+  assert.equal(await create.count(), 0);
+  await page.evaluate(async ({ baseUrl, assertEditor }) => {
+    const records = await getAllReports();
+    const parent = records.find(record => record.issueKey === 'SHOP-101');
+    const release = records.find(record => record.issueKey === 'SHOP-102');
+    if (parent?.document.taskInfo?.parent?.issueUrl !== `${baseUrl}/browse/SHOP-100`
+      || release?.document.releaseVersion !== '2.1' || release?.document.taskInfo?.summary !== 'Задача SHOP-102'
+      || release.document.sections[0].rows.some(row => row.status !== 'НЕ ПРОВЕРЕНО')) throw new Error('Incorrect draft');
+    if (draft.reportId !== assertEditor) throw new Error('Different report opened');
+    await deleteReportRecord(parent.id);
+    await deleteReportRecord(release.id);
+  }, { baseUrl, assertEditor: editor.id });
+  await page.click('#historyResetFilters');
   await page.click('#closeHistoryButton');
 
   // The chosen project remains usable while history is loading.

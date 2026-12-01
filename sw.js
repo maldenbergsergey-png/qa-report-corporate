@@ -1,18 +1,18 @@
 // Corporate navigation ALWAYS reaches the server's existing session gate.
 // No editor HTML, user data, login responses or API results are cached.
-const CACHE_NAME = 'qa-report-corporate-assets-v223';
+const CACHE_NAME = 'qa-report-corporate-assets-v224';
 const SHELL = [
   "/share-exclusions.js?v=1", "/share-exclusions.css?v=1",
   "/checklist-tags.js?v=14", "/checklist-tags.css?v=19",
   "/history-controls.js?v=3", "/history-controls.css?v=3",
-  "/task-context.js?v=1", "/task-context-ui.js?v=4", "/task-context.css?v=4",
+  "/task-context.js?v=1", "/task-context-ui.js?v=5", "/task-context.css?v=4",
   "/personal-mcp-settings.js?v=3",
   "/project-mcp-settings.js?v=4",
   "/corporate-profile.js?v=1",
-  "/dialog-controls.css?v=1", "/mcp-settings.css?v=6", "/mcp-settings.js?v=6", "/shared-mcp-setup.js?v=8",
+  "/dialog-controls.css?v=1", "/ui-radius.css?v=1", "/mcp-settings.css?v=6", "/mcp-settings.js?v=6", "/shared-mcp-setup.js?v=8",
   "/personal-cloud-client.js?v=3",
-  "/shared-table-layout.js?v=4", "/retest.js?v=2",
-  "/status-palette.css?v=1",
+  "/shared-table-layout.js?v=4", "/retest.js?v=3",
+  "/status-palette.css?v=2",
   "/jira-upload-client.js?v=1",
   "/usage.js?v=2",
   "/bug-report.js?v=7", "/bug-rich-editor.js?v=9", "/bug-report-ui.js?v=40", "/tracker-links.js?v=6", "/bug-attachment-analysis.js?v=2",
@@ -21,9 +21,9 @@ const SHELL = [
   "/jira-publication.js?v=7",
   "/dictation-input.js?v=2",
   "/bug-voice-input.js?v=5",
-  "/draft-storage-worker.js?v=4",
-  "/history-content.js?v=2",
-  "/report-file.js?v=12",
+  "/draft-storage-worker.js?v=5",
+  "/history-content.js?v=3",
+  "/report-file.js?v=13",
   "/file-preview.js?v=4",
   "/import-options.js?v=8", "/import-wizard.js?v=8",
   "/attachment-limits.js?v=1",
@@ -32,9 +32,9 @@ const SHELL = [
   "/checklist-table.js?v=4",
   "/icons/icon-192.png?v=2", "/icons/icon-512.png?v=2",
   "/icons/brand-light.png?v=2", "/icons/brand-dark.png",
-  '/report-view.css?v=9', '/report-view.js?v=18', '/styles.css?v=174', '/app.js?v=205', '/pwa.js?v=6',
+  '/report-view.css?v=10', '/report-view.js?v=18', '/styles.css?v=175', '/app.js?v=206', '/pwa.js?v=6',
   '/jira-markup-import.js?v=15', '/checklist-selection.js?v=7',
-  '/checklist-numbering.js?v=4', '/release-notes.js?v=169',
+  '/checklist-numbering.js?v=4', '/release-notes.js?v=170',
   '/favicon.svg?v=2', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',
 ];
 self.addEventListener('install', event => {

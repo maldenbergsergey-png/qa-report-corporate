@@ -5,8 +5,10 @@
     const pinnedWidth = pinnedWidths.reduce((sum, width) => sum + width, 0);
     const availableDataWidth = Math.max(0, viewportWidth - pointWidth - pinnedWidth);
     const layouts = sections.map(section => {
-      const columnWidth = section.columnCount ? Math.max(dataMinWidth, availableDataWidth / section.columnCount) : 0;
-      const dataWidth = pointWidth + section.columnCount * columnWidth;
+      const retestResultWidth = section.retestResultWidth || 0;
+      const columnWidth = section.columnCount
+        ? Math.max(dataMinWidth, (availableDataWidth - retestResultWidth) / section.columnCount) : 0;
+      const dataWidth = pointWidth + section.columnCount * columnWidth + retestResultWidth;
       return { ...section, columnWidth, dataWidth, minimumWidth: dataWidth + pinnedWidth };
     });
     const canvasWidth = Math.ceil(Math.max(viewportWidth, ...layouts.filter(section => !section.hidden).map(section => section.minimumWidth)));
@@ -33,11 +35,13 @@
 
   // Keep the spacer next to the fixed block, including a mobile QA column
   // after the scrollable answer fields. Widths still account for every column.
-  function columns({ pointWidth, columnCount, columnWidth, spacerWidth, qaWidth, answerWidths, qaPinned, pinAnswers }) {
+  function columns({ pointWidth, columnCount, columnWidth, retestResultWidth, spacerWidth, qaWidth, answerWidths, qaPinned, pinAnswers }) {
     const order = ["point", "data", ...(qaPinned
       ? answerWidths.length && !pinAnswers ? ["answers", "spacer", "qa"] : ["spacer", "qa", "answers"]
       : ["qa", "spacer", "answers"])];
-    const widths = { point: [pointWidth], data: Array(columnCount).fill(columnWidth),
+    const data = Array(columnCount).fill(columnWidth);
+    if (retestResultWidth) data.splice(1, 0, retestResultWidth);
+    const widths = { point: [pointWidth], data,
       spacer: [spacerWidth], qa: [qaWidth], answers: answerWidths };
     return { order, widths: order.flatMap(part => widths[part]) };
   }

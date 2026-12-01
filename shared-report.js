@@ -371,9 +371,12 @@
       const pointWidth = Math.max(64, longest ? Math.ceil(range.getBoundingClientRect().width) + 20 : 0);
       view.style.setProperty("--point-index-width", `${pointWidth}px`);
       view.style.setProperty("--pinned-answers-width", `${pinAnswers ? pinnedWidths[1] + pinnedWidths[2] : 0}px`);
+      const fixedQaWidth = pins.state.qa && (answerView === "side" || pinAnswers) ? pinnedWidths[0] : 0;
+      const retestResultWidth = Math.min(width("--previous-retest-width"), Math.max(160, viewportWidth - fixedQaWidth));
       const plan = window.QaReportSharedTableLayout.plan({ viewportWidth, pointWidth,
         dataMinWidth: width("--report-data-min-width"), pinnedWidths, pinColumns,
-        sections: sections.map(section => ({ columnCount: section.columnCount, hidden: section.element.hidden })),
+        sections: sections.map(section => ({ columnCount: section.columnCount, hidden: section.element.hidden,
+          retestResultWidth: section.showPreviousRetest ? retestResultWidth : 0 })),
       });
       const root = document.getElementById("report-sections");
       root.style.width = `${plan.canvasWidth}px`;
@@ -383,7 +386,8 @@
         const layout = sectionLayouts[index];
         section.table.style.width = `${layout.width}px`;
         arrangeTableColumns(section.table, { pointWidth, columnCount: section.columnCount,
-          columnWidth: layout.columnWidth, spacerWidth: layout.spacerWidth, qaWidth: pinnedWidths[0],
+          columnWidth: layout.columnWidth, retestResultWidth: layout.retestResultWidth,
+          spacerWidth: layout.spacerWidth, qaWidth: pinnedWidths[0],
           answerWidths: pinnedWidths.slice(1), qaPinned: pins.state.qa, pinAnswers });
       });
       reportLayoutKey = key;
@@ -1939,7 +1943,30 @@
     registerAnswer(tr, key, number, canRetest(), statusCell, commentCell);
   }
 
-  function renderPoint(section, row, number, canReply, uploadsPaused, sectionNumber) {
+  function previousRetestCell(previous) {
+    const cell = element("td", "report-cell previous-retest");
+    if (!previous) {
+      cell.textContent = "—";
+      return cell;
+    }
+    const answer = previous.answer;
+    const answerMeta = answerStatuses.get(answer?.status);
+    const answerTag = statusTag(answerMeta?.label || answer?.status || "Нет ответа");
+    answerTag.dataset.tone = answerMeta?.tone || "neutral";
+    for (const [label, status, result] of [
+      ["Ответ разработчика", answerTag, answer],
+      ["Ретест тестировщика", statusTag(previous.status), previous],
+    ]) {
+      const entry = element("div", "previous-retest-entry");
+      entry.append(element("strong", "previous-retest-label", label), status);
+      if (result?.comment?.trim()) entry.append(element("p", "prose previous-retest-comment", result.comment));
+      if (result?.updatedAt) entry.append(element("small", "workflow-date", formatDate(result.updatedAt)));
+      cell.append(entry);
+    }
+    return cell;
+  }
+
+  function renderPoint(section, row, number, canReply, uploadsPaused, sectionNumber, showPreviousRetest) {
     const tr = element("tr");
     tr.dataset.sectionNumber = sectionNumber;
     const index = element("th", "point-index", number);
@@ -1960,19 +1987,15 @@
     tr.dataset.pointCaption = tr.querySelector(".report-cell")?.innerText.trim() || "";
     const key = answerKey(section.id, row.id);
     const previous = returnedPoints.get(key) || previousPoints.get(key);
-    if (workflow?.round > 1 && workflow.phase === "corrections" && !workflow.archived) {
-      const cell = tr.querySelector(".report-cell");
-      if (cell && previous) {
-        cell.append(element("small", "workflow-point-note", workflow.handoff?.corrections
+    if (showPreviousRetest) {
+      const firstCell = tr.querySelector(".report-cell");
+      if (firstCell && previous) {
+        firstCell.append(element("small", "workflow-point-note", workflow.handoff?.corrections
           ? "Осталось замечание" : previous.status === "OK" && row.status !== "OK" ? "Замечание появилось повторно" : "Проверяли ранее"));
-        const details = element("details", "point-history");
-        details.addEventListener("click", event => event.stopPropagation());
-        details.append(element("summary", "", "Предыдущий ответ и ретест"));
-        if (previous.answer) details.append(element("p", "", [window.QaReportRetest.replies[previous.answer.status],
-          previous.answer.comment, formatDate(previous.answer.updatedAt)].filter(Boolean).join(" · ")));
-        details.append(element("p", "", [previous.status, previous.comment, formatDate(previous.updatedAt)].filter(Boolean).join(" · ")));
-        cell.append(details);
-      } else if (cell && workflow.previousRows && !priorRowKeys.has(key)) cell.append(element("small", "workflow-point-note", "Новый пункт"));
+      } else if (firstCell && workflow.previousRows && !priorRowKeys.has(key)) {
+        firstCell.append(element("small", "workflow-point-note", "Новый пункт"));
+      }
+      (firstCell || index).after(previousRetestCell(previous));
     }
     if (isRetest()) {
       const answer = answers.get(key);
@@ -2110,6 +2133,7 @@
     overviewControl.reset(!overview.hidden);
 
     const root = document.getElementById("report-sections");
+    const showPreviousRetest = workflow?.phase === "corrections" && workflow.round > 1 && !workflow.archived;
     for (const [sectionIndex, section] of report.sections.entries()) {
       const title = section.title || `Раздел ${sectionIndex + 1}`;
       const labels = section.columns.map(column => column.label);
@@ -2127,6 +2151,11 @@
         spacer.setAttribute("aria-hidden", "true");
         head.querySelector(".qa-status").before(spacer);
       }
+      if (showPreviousRetest) {
+        const header = element("th", "report-cell previous-retest", "Результат ретеста");
+        header.scope = "col";
+        head.cells[section.columns.length ? 1 : 0].after(header);
+      }
       pins.attach(table);
       root.append(node);
       layoutObserver.observe(table);
@@ -2135,12 +2164,13 @@
       const rows = section.rows.flatMap((row, rowIndex) => {
         if (allowed && !allowed.has(answerKey(section.id, row.id))) return [];
         const sectionNumber = /^\s*(\d+(?:\.\d+)*)\.\s/.exec(title)?.[1] || String(sectionIndex + 1);
-        const point = renderPoint(section, row, row.number || `${sectionIndex + 1}.${rowIndex + 1}`, report.canReply, report.uploadsPaused, sectionNumber);
+        const point = renderPoint(section, row, row.number || `${sectionIndex + 1}.${rowIndex + 1}`,
+          report.canReply, report.uploadsPaused, sectionNumber, showPreviousRetest);
         points.append(point);
         const key = answerKey(section.id, row.id), status = row.status;
         return { element: point, status: statusKey(status), rank: statusMeta(status).rank, key };
       });
-      sections.push({ element: node, points, rows, table, columnCount: labels.length });
+      sections.push({ element: node, points, rows, table, columnCount: labels.length, showPreviousRetest });
     }
     configureStatusFilter(isRetest() || workflow?.handoff?.corrections ? [] : report.defaultStatuses);
     order.addEventListener("change", updateVisibility);

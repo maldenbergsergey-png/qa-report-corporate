@@ -111,3 +111,17 @@ test('preview without a fixed QA column clamps each section and removes only fix
     assert.equal(scrollState(section, scroll).hiddenRight, false);
   }
 });
+
+test('previous retest keeps a dedicated width after the first checklist column', () => {
+  const { columns } = require('../shared-table-layout');
+  for (const [viewportWidth, retestResultWidth] of [[366, 240], [1200, 300]]) {
+    const sections = [2, 0].map(columnCount => ({ columnCount, retestResultWidth }));
+    const result = layout({ viewportWidth, pointWidth: 64, pinnedWidths: [125], sections });
+    for (const section of result.sections) {
+      const cols = columns({ pointWidth: 64, ...section, qaWidth: 125, answerWidths: [], qaPinned: true });
+      assert.equal(cols.widths[Math.min(1, section.columnCount) + 1], retestResultWidth);
+      assert.equal(cols.widths.length, section.columnCount + 4);
+      assert.ok(Math.abs(cols.widths.reduce((sum, width) => sum + width, 0) - section.width) < .001);
+    }
+  }
+});

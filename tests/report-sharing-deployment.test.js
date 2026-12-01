@@ -9,7 +9,7 @@ test('Docker contains the report-sharing runtime and every asset loaded by the s
     .filter(line => /^COPY\s/.test(line)).flatMap(line => line.trim().split(/\s+/)
       .slice(1).filter(word => !word.startsWith('--')).slice(0, -1));
   const page = fs.readFileSync(path.join(root, 'shared-report.html'), 'utf8');
-  const required = new Set(['shared-report.html', 'report-sharing.js', 'report-storage.js', 'shared-comment-editor.js']);
+  const required = new Set(['shared-report.html', 'report-sharing.js', 'shared-point-history.js', 'report-storage.js', 'shared-comment-editor.js']);
   for (const [, asset] of page.matchAll(/(?:src|href)="\/([^"?#]+)(?:\?[^"#]*)?"/g)) required.add(asset);
   for (const file of required) {
     assert.ok(fs.existsSync(path.join(root, file)), `Missing report-sharing file: ${file}`);

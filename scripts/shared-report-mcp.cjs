@@ -28,6 +28,7 @@ const tools = [
       status: { type: "string", enum: answerStatuses },
       comment: { type: "string", maxLength: commentLimit },
       revision: { type: "integer", minimum: 0 },
+      pointSnapshotId: { type: "integer", minimum: 1, description: "pointSnapshotId пункта из последнего чтения. Не позволяет ответить на уже изменённую формулировку." },
     }, required: ["sectionId", "rowId", "revision"], minProperties: 4 },
   },
   {
@@ -135,15 +136,16 @@ async function readReport(share) {
 }
 
 function answerFrom(args) {
-  const { sectionId, rowId, status, comment, revision } = args;
+  const { sectionId, rowId, status, comment, revision, pointSnapshotId } = args;
   if (![sectionId, rowId].every(value => typeof value === "string" && itemIdPattern.test(value))
       || (status !== undefined && !answerStatuses.includes(status))
       || (comment !== undefined && (typeof comment !== "string" || comment.length > commentLimit))
       || (status === undefined && comment === undefined)
-      || !Number.isSafeInteger(revision) || revision < 0) {
+      || !Number.isSafeInteger(revision) || revision < 0
+      || (pointSnapshotId !== undefined && (!Number.isSafeInteger(pointSnapshotId) || pointSnapshotId < 1))) {
     throw new ToolError("Передайте ID раздела и пункта, ревизию из отчёта и хотя бы одно поле: статус ответа или комментарий.");
   }
-  return { sectionId, rowId, status, comment, revision };
+  return { sectionId, rowId, status, comment, revision, ...(pointSnapshotId !== undefined && { pointSnapshotId }) };
 }
 
 async function readTextAttachment(share, fileId) {
@@ -200,8 +202,12 @@ async function reportAction(name, args, active) {
     if (secrets.some(secret => update.comment?.includes(secret))) throw new ToolError("Уберите ключ доступа из комментария перед сохранением.");
     const report = await readReport(active);
     if (!report.canReply) throw new ToolError("Эта ссылка даёт доступ только на просмотр. Для ответа нужна ссылка с правом отвечать.");
-    if (!report.sections.some(section => section.id === update.sectionId && section.rows?.some(row => row.id === update.rowId))) {
+    const point = report.sections.find(section => section.id === update.sectionId)?.rows?.find(row => row.id === update.rowId);
+    if (!point) {
       throw new ToolError("Пункт больше не существует в опубликованном отчёте. Перечитайте отчёт.");
+    }
+    if (update.pointSnapshotId !== undefined && point.pointSnapshotId !== undefined && update.pointSnapshotId !== point.pointSnapshotId) {
+      throw new ToolError("Формулировка пункта изменилась. Перечитайте пункт перед сохранением ответа.");
     }
     const previous = report.answers.find(answer => answer.sectionId === update.sectionId && answer.rowId === update.rowId)
       || { status: "unreviewed", comment: "", revision: 0 };
@@ -210,7 +216,9 @@ async function reportAction(name, args, active) {
     update.comment ??= previous.comment;
     // Keeping the same plain text also preserves rich formatting in the existing API.
     answerFrom(update);
-    const { answer } = await readJson(await request({ ...active, round: report.round }, "/answers", update));
+    const { answer } = await readJson(await request({ ...active, round: report.round }, "/answers", { ...update, ...(point.pointId && {
+      pointId: point.pointId, pointSnapshotId: point.pointSnapshotId, contextConfirmed: args.pointSnapshotId !== undefined,
+    }) }));
     if (!answer || answer.sectionId !== update.sectionId || answer.rowId !== update.rowId
         || answer.revision !== update.revision + 1 || answer.status !== update.status || answer.comment !== update.comment) {
       throw new ToolError("QA Report не подтвердил сохранённый ответ. Перечитайте отчёт перед повтором.");

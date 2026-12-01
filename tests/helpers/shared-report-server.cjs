@@ -35,11 +35,14 @@ async function fixture(t, { legacy = false, intercept } = {}) {
       const file = /^\/shared-report\/[a-f0-9]{32}$/.test(pathname) ? "shared-report.html" : pathname.slice(1);
       if (req.method === "GET" && (file === "shared-report.html" || assets.has(file))) {
         const type = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
-        res.writeHead(200, { "Content-Type": type }); res.end(await fs.readFile(path.join(root, file))); return;
+        const policy = file === "shared-report.html" ? {
+          "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+        } : {};
+        res.writeHead(200, { "Content-Type": type, ...policy }); res.end(await fs.readFile(path.join(root, file))); return;
       }
       if (req.method === "POST" && req.url.endsWith("/answers") && concurrentWrite) { const write = concurrentWrite; concurrentWrite = null; write(); }
       if (!await service(req, res, new URL(req.url, origin).pathname)) { res.writeHead(404); res.end(); }
-    } catch (error) { res.writeHead(error.status || 500); res.end(JSON.stringify({ error: error.message })); }
+    } catch (error) { res.writeHead(error.status || 500); res.end(JSON.stringify({ error: error.message, ...(error.code && { errorCode: error.code }) })); }
   });
   await new Promise(resolve => server.listen(0, "127.0.0.1", resolve));
   origin = `http://127.0.0.1:${server.address().port}`;

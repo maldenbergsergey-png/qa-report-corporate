@@ -90,6 +90,8 @@
   const dateFormat = new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" });
   const answers = new Map();
   const answerFiles = new Map();
+  const pointBindings = new Map();
+  const pointStates = new Map();
   let draggedAnswerAttachment;
   const maxAnswerFileSize = 10 * 1024 * 1024;
   const maxAnswerFilesPerPoint = 10;
@@ -658,14 +660,14 @@
       credentials: corporateSession ? "same-origin" : "omit",
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(/^\/(?:files|answer-files)(?:\/|$)/.test(path) ? 60000 : 30000),
+      signal: AbortSignal.timeout(/^\/(?:files|answer-files|point-files)(?:\/|$)/.test(path) ? 60000 : 30000),
     });
     if (!response.ok) {
       const payload = await response.json().catch(() => null);
       const message = response.status === 404 || (response.status === 401 && payload?.errorCode !== "REPORT_SIGN_IN_REQUIRED")
         ? "Отчёт или файл недоступен по этой ссылке."
         : payload?.error || `Ошибка сервера (${response.status}).`;
-      throw Object.assign(new Error(message), { status: response.status });
+      throw Object.assign(new Error(message), { status: response.status, errorCode: payload?.errorCode || payload?.code });
     }
     return response;
   }
@@ -1293,7 +1295,8 @@
             const response = await request("/answer-files", {
               method: "POST",
               accountToken,
-              body: { id: entry.id, sectionId, rowId, name: entry.file.name, type: entry.file.type, data },
+              body: { id: entry.id, sectionId, rowId, name: entry.file.name, type: entry.file.type, data,
+                ...pointBindings.get(answerKey(sectionId, rowId)) },
             });
             const { file } = await response.json();
             if (!file || file.id !== entry.id || file.sectionId !== sectionId || file.rowId !== rowId ||
@@ -1451,10 +1454,11 @@
   }
 
   function answerDraft(key, next) {
-    const storageKey = `qa-report:shared-answer:${reportId}${workflow?.round > 1 ? ":" + workflow.round : ""}:${key}`;
+    const legacyKey = `qa-report:shared-answer:${reportId}${workflow?.round > 1 ? ":" + workflow.round : ""}:${key}`;
+    const storageKey = `qa-report:shared-answer:${reportId}${workflow?.round > 1 ? ":" + workflow.round : ""}:${pointBindings.get(key)?.pointId || key}`;
     try {
-      if (next === undefined) return JSON.parse(sessionStorage.getItem(storageKey));
-      if (next === null) sessionStorage.removeItem(storageKey);
+      if (next === undefined) return JSON.parse(sessionStorage.getItem(storageKey) || sessionStorage.getItem(legacyKey));
+      if (next === null) { sessionStorage.removeItem(storageKey); sessionStorage.removeItem(legacyKey); }
       else sessionStorage.setItem(storageKey, JSON.stringify(next));
     } catch {
       // Editing and saving remain available if the browser restricts tab storage.
@@ -1462,8 +1466,106 @@
     return null;
   }
 
+  const pointSnapshotDialog = document.getElementById("point-snapshot-dialog");
+  const pointSnapshotBody = pointSnapshotDialog.querySelector(".point-snapshot-body");
+  const pointSnapshotWarning = "Ответ может относиться к прежней версии пункта или к другому пункту.";
+  let pointSnapshotGeneration = 0;
+  let pointSnapshotTrigger;
+  let snapshotPointerOnBackdrop = false;
+  pointSnapshotDialog.addEventListener("pointerdown", event => {
+    snapshotPointerOnBackdrop = event.target === pointSnapshotDialog;
+  });
+  pointSnapshotDialog.addEventListener("click", event => {
+    if (snapshotPointerOnBackdrop && event.target === pointSnapshotDialog) pointSnapshotDialog.close();
+    snapshotPointerOnBackdrop = false;
+  });
+  pointSnapshotDialog.addEventListener("close", () => {
+    if (pointSnapshotDialog.open) return;
+    pointSnapshotBody.replaceChildren();
+    if (pointSnapshotTrigger?.isConnected) pointSnapshotTrigger.focus({ preventScroll: true });
+    pointSnapshotTrigger = undefined;
+  });
+
+  function pointSnapshotButton(getSnapshot) {
+    const trigger = button("Открыть снимок пункта", "point-snapshot-button");
+    trigger.setAttribute("aria-haspopup", "dialog");
+    trigger.setAttribute("aria-controls", pointSnapshotDialog.id);
+    trigger.addEventListener("click", async () => {
+      if (pointSnapshotDialog.open) return;
+      const generation = ++pointSnapshotGeneration;
+      const notice = element("p", "point-snapshot-note");
+      notice.setAttribute("role", "status");
+      notice.textContent = "Загружаем снимок…";
+      pointSnapshotTrigger = trigger;
+      snapshotPointerOnBackdrop = false;
+      pointSnapshotBody.replaceChildren(notice);
+      pointSnapshotDialog.showModal();
+      pointSnapshotBody.scrollTop = 0;
+      try {
+        const snapshot = await getSnapshot();
+        if (pointSnapshotDialog.open && generation === pointSnapshotGeneration) renderPointSnapshot(pointSnapshotBody, snapshot);
+      } catch {
+        notice.textContent = "Не удалось загрузить снимок. Закройте окно и попробуйте снова.";
+      }
+    });
+    return trigger;
+  }
+
+  function renderPointSnapshot(content, snapshot) {
+    if (!snapshot?.available) {
+      content.replaceChildren(element("p", "point-snapshot-note", "Прежнее содержание пункта неизвестно: ответ сохранён до появления снимков."));
+      return;
+    }
+    const meta = [snapshot.sectionTitle, snapshot.reportTitle, snapshot.environment, snapshot.capturedAt && formatDate(snapshot.capturedAt)].filter(Boolean);
+    const note = snapshot.inferred
+      ? "Показан доступный снимок пункта. Разработчик мог видеть другую версию."
+      : "Ответ разработчика относится к этой версии пункта.";
+    const scroll = element("div", "point-snapshot-table-scroll");
+    scroll.tabIndex = 0;
+    scroll.setAttribute("role", "region");
+    scroll.setAttribute("aria-label", "Строка чек-листа");
+    const table = element("table", "point-snapshot-table");
+    table.style.setProperty("--snapshot-columns", snapshot.columns.length);
+    const columns = table.createTHead().insertRow();
+    for (const label of ["№", ...snapshot.columns.map(column => column.label), "Статус"]) {
+      const header = element("th", "", label);
+      header.scope = "col";
+      columns.append(header);
+    }
+    const row = table.createTBody().insertRow();
+    const number = element("th", "", snapshot.row.number || "—");
+    number.scope = "row";
+    row.append(number);
+    const archivedFiles = new Map(snapshot.files.map(file => [file.id, file]));
+    for (const column of snapshot.columns) {
+      const cell = snapshot.row.cells[column.id];
+      const part = row.insertCell();
+      const placed = new Set();
+      const addFile = id => {
+        const file = archivedFiles.get(id);
+        if (!file) return;
+        const list = element("ul", "files");
+        list.append(fileItem(file, `/point-files/${snapshot.publicationVersionId}/${encodeURIComponent(id)}`));
+        part.append(list);
+        placed.add(id);
+      };
+      if (cell?.fragments?.length) appendFormattedContent(part, cell.fragments, addFile);
+      else part.append(element("p", "prose", cell?.text || "—"));
+      for (const id of cell?.attachments || []) if (!placed.has(id)) addFile(id);
+    }
+    row.insertCell().append(statusTag(snapshot.row.status));
+    scroll.append(table);
+    content.replaceChildren(element("p", "point-snapshot-note", meta.join(" · ")), element("p", "point-snapshot-context", note), scroll);
+    if (snapshot.row.bugs?.length) {
+      const bugs = element("div", "bug-links");
+      for (const bug of snapshot.row.bugs) bugs.append(externalLink(bug.issueUrl, bug.key) || element("span", "", bug.key));
+      content.append(bugs);
+    }
+  }
+
   function appendAnswer(row, sectionId, rowId, number, canReply, uploadsPaused) {
     const key = answerKey(sectionId, rowId);
+    const pointBinding = pointBindings.get(key) || {};
     let saved = answers.get(key);
     const statusCell = element("td", "correction-status");
     const commentCell = element("td", "correction-comment");
@@ -1495,6 +1597,21 @@
     const keepLatest = button("Загрузить сохранённый ответ");
     const keepMine = button("Сохранить мой ответ");
     const refreshLatest = button("Обновить ответ");
+    const reloadPoint = button("Обновить отчёт и сохранить черновик");
+    reloadPoint.hidden = true;
+    const contextNotice = element("div", "point-context-notice");
+    contextNotice.hidden = true;
+    const history = element("details", "answer-history");
+    const historySummary = element("summary", "", "История ответа");
+    const historyNotice = element("p", "answer-history-notice");
+    historyNotice.setAttribute("role", "status");
+    const historyList = element("div", "answer-history-list");
+    const historyRefresh = button("Обновить историю");
+    const historyMore = button("Показать ещё");
+    historyMore.hidden = true;
+    history.append(historySummary, historyNotice, historyList, historyRefresh, historyMore);
+    let historyGeneration = 0;
+    let historyBefore;
     let latest;
     let busy = false;
     let timer;
@@ -1515,11 +1632,11 @@
     }
     commentField.append(comment);
     retry.hidden = true;
-    conflictActions.append(refreshLatest, keepLatest, keepMine);
+    conflictActions.append(refreshLatest, keepLatest, keepMine, reloadPoint);
     conflict.append(element("p", "", "Ответ изменился. Ваши правки остались в полях."), latestText, conflictActions);
     conflict.hidden = true;
     statusCell.append(select);
-    commentEditor.append(commentField, commentLimit, retry, conflict);
+    commentEditor.append(commentField, commentLimit, retry, conflict, history);
     const chooseFiles = uploadsPaused ? undefined : addAnswerFilePicker(comment, commentEditor, sectionId, rowId);
     if (uploadsPaused) {
       comment.addEventListener("paste", event => {
@@ -1530,7 +1647,7 @@
         if (event.dataTransfer?.types.includes("Files")) event.preventDefault();
       });
     }
-    commentCell.append(commentEditor);
+    commentCell.append(contextNotice, commentEditor);
 
     const current = () => ({ status: select.value, ...commentTools.read(comment) });
     const sameComment = (a, b) => (a?.comment || "") === (b?.comment || "") &&
@@ -1554,9 +1671,131 @@
       syncStatusTone();
     };
     const persist = (values = current()) => {
-      if (busy || !sameAnswer(values, saved)) answerDraft(key, { ...values, revision: revision() });
+      if (busy || !sameAnswer(values, saved)) answerDraft(key, { ...values, revision: revision(), pointSnapshotId: pointBinding.pointSnapshotId });
       else answerDraft(key, null);
     };
+
+    let pointNoticeState;
+    contextNotice.append(element("p", "", pointSnapshotWarning),
+      pointSnapshotButton(async () => {
+        const state = pointNoticeState;
+        if (state?.context) return state.context;
+        const { versions } = await readAnswerHistory();
+        const version = versions.find(entry => entry.revision === state?.revision);
+        if (!version) throw new Error("Версия ответа отсутствует в истории.");
+        return version.context;
+      }));
+
+    function updatePointNotice(state) {
+      pointNoticeState = state;
+      contextNotice.hidden = !state?.pointChanged;
+    }
+    updatePointNotice(pointStates.get(key));
+
+    async function readAnswerHistory(beforeRevision) {
+      const query = new URLSearchParams({ sectionId, rowId });
+      if (pointBinding.pointId) query.set("pointId", pointBinding.pointId);
+      if (beforeRevision) query.set("beforeRevision", beforeRevision);
+      return (await request("/answer-history?" + query)).json();
+    }
+
+    async function loadHistory(append = false) {
+      const generation = ++historyGeneration;
+      historyRefresh.disabled = historyMore.disabled = true;
+      historyNotice.textContent = "Загружаем историю…";
+      try {
+        const data = await readAnswerHistory(append ? historyBefore : undefined);
+        if (generation !== historyGeneration) return;
+        if (!append) historyList.replaceChildren();
+        const versionFiles = new Map(data.files.map(file => [file.id, file]));
+        if (!append) updatePointNotice(data.versions.find(version => version.revision === revision()));
+        for (const version of data.versions) {
+          const card = element("div", "answer-version");
+          card.append(element("p", "answer-version-heading", `Версия ${version.revision} · ${formatDate(version.updatedAt)}`),
+            element("p", "", answerStatuses.get(version.status)?.label || version.status));
+          if (version.pointChanged) card.append(element("p", "point-snapshot-note", pointSnapshotWarning));
+          card.append(pointSnapshotButton(() => version.context));
+          const preview = element("div", "answer-comment-view");
+          if (version.commentDocument) {
+            commentTools.render(preview, version.comment, version.commentDocument, attachment => {
+              const file = versionFiles.get(attachment.id);
+              return file?.available ? answerAttachment(file, attachment) : element("p", "file-error", "Вложение недоступно");
+            });
+          } else preview.textContent = version.comment?.trim() ? version.comment : "Комментарий пустой.";
+          const restore = button("Восстановить эту версию");
+          restore.setAttribute("aria-label", `Восстановить версию ${version.revision} ответа пункта ${number}`);
+          restore.disabled = version.revision === revision();
+          restore.addEventListener("click", () => restoreVersion(version));
+          card.append(preview, restore);
+          historyList.append(card);
+        }
+        historyBefore = data.nextBeforeRevision;
+        historyMore.hidden = !historyBefore;
+        historyNotice.textContent = historyList.children.length ? "Восстановление сохранит ответ новой версией." : "Сохранённых версий пока нет.";
+      } catch (error) {
+        if (generation === historyGeneration) historyNotice.textContent = error.message || "Не удалось загрузить историю.";
+      } finally {
+        if (generation === historyGeneration) historyRefresh.disabled = historyMore.disabled = false;
+      }
+    }
+
+    async function restoreVersion(version) {
+      if (busy || composing || comment.querySelector("[data-answer-upload]") || !conflict.hidden || !sameAnswer(current(), saved)) {
+        historyNotice.textContent = "Сначала дождитесь сохранения и загрузки файлов или разрешите конфликт ответа.";
+        return;
+      }
+      clearTimeout(timer);
+      busy = true;
+      if (activeComment === comment) {
+        activateCommentTools(null);
+        activeComment = undefined;
+      }
+      select.disabled = true;
+      comment.contentEditable = "false";
+      setAnswerSaveState(key, "saving");
+      historyNotice.textContent = "Восстанавливаем ответ…";
+      try {
+        const restored = await (await request("/restore-answer", { method: "POST",
+          body: { sectionId, rowId, revision: revision(), sourceRevision: version.revision, ...pointBinding } })).json();
+        saved = restored.answer;
+        answers.set(key, saved);
+        answerFiles.set(key, restored.files);
+        writeFields(saved, true);
+        persist();
+        setAnswerSaveState(key, "saved");
+        updateVisibility();
+        await loadHistory();
+      } catch (error) {
+        if (error.errorCode === "POINT_CONTEXT_CHANGED") {
+          showPointConflict(error.message);
+        } else if (error.status === 409) {
+          const fresh = await fetchLatest().catch(() => undefined);
+          if (fresh && sameAnswer(current(), fresh)) {
+            saved = fresh;
+            answers.set(key, saved);
+            setAnswerSaveState(key, "saved");
+          } else showConflict(fresh);
+        } else setAnswerSaveState(key, "error");
+        historyNotice.textContent = error.message || "Не удалось восстановить ответ. Обновите историю и повторите.";
+      } finally {
+        busy = false;
+        select.disabled = false;
+        comment.contentEditable = "true";
+      }
+    }
+
+    history.addEventListener("toggle", () => { if (history.open) loadHistory(); });
+    historyRefresh.addEventListener("click", () => loadHistory());
+    historyMore.addEventListener("click", () => loadHistory(true));
+
+    function showPointConflict(message) {
+      showConflict(saved || emptyAnswer);
+      latestText.textContent = message;
+      keepLatest.disabled = keepMine.disabled = true;
+      refreshLatest.hidden = true;
+      reloadPoint.hidden = false;
+    }
+    reloadPoint.addEventListener("click", () => { persist(); location.reload(); });
 
     function showConflict(answer) {
       conflict.hidden = false;
@@ -1615,11 +1854,13 @@
       try {
         const response = await request("/answers", {
           method: "POST",
-          body: { sectionId, rowId, ...submitted, revision: baseRevision },
+          body: { sectionId, rowId, ...submitted, revision: baseRevision, ...pointBinding },
         });
         ({ answer: accepted } = await response.json());
       } catch (error) {
-        if (error.status === 409) {
+        if (error.errorCode === "POINT_CONTEXT_CHANGED") {
+          showPointConflict(error.message);
+        } else if (error.status === 409) {
           const fresh = await fetchLatest().catch(() => undefined);
           if (fresh && sameAnswer(submitted, fresh)) accepted = fresh;
           else showConflict(fresh);
@@ -1643,6 +1884,8 @@
           if (sameAnswer(current(), saved)) setAnswerSaveState(key, "saved");
           else queue(0);
           updateVisibility();
+          contextNotice.hidden = true;
+          if (history.open) loadHistory();
         }
       }
     }
@@ -1700,7 +1943,8 @@
       if (sameAnswer(recovered, saved)) answerDraft(key, null);
       else {
         writeFields(recovered);
-        if (recovered.revision === revision()) queue();
+        if (recovered.pointSnapshotId && recovered.pointSnapshotId !== pointBinding.pointSnapshotId) showConflict(saved || emptyAnswer);
+        else if (recovered.revision === revision()) queue();
         else showConflict(saved || emptyAnswer);
       }
     }
@@ -1989,6 +2233,7 @@
 
   function renderPoint(section, row, number, canReply, uploadsPaused, sectionNumber, showPreviousRetest) {
     const tr = element("tr");
+    if (row.pointId) tr.dataset.pointId = row.pointId;
     tr.dataset.sectionNumber = sectionNumber;
     const index = element("th", "point-index", number);
     index.scope = "row";
@@ -2125,6 +2370,10 @@
 
   function renderReport(report) {
     configureWorkflow(report);
+    for (const section of report.sections) for (const row of section.rows) {
+      pointBindings.set(answerKey(section.id, row.id), { pointId: row.pointId, pointSnapshotId: row.pointSnapshotId });
+    }
+    for (const state of report.pointStates || []) pointStates.set(answerKey(state.sectionId, state.rowId), state);
     window.QaReportMcpSetup.init({ shareUrl: `${location.origin}/shared-report/${reportId}#${token}`, canReply: report.canReply });
     const title = report.title?.trim() || window.QaReportTrackerLinks.parse(report.issueUrl)?.key || "Отчёт о тестировании";
     const titleNode = document.getElementById("report-title");
@@ -2195,12 +2444,20 @@
       sections.push({ element: node, points, rows, table, columnCount: labels.length });
     }
     configureStatusFilter(isRetest() || workflow?.handoff?.corrections ? [] : report.defaultStatuses);
+    const focusPoint = new URL(location.href).searchParams.get("focusPoint");
+    if (focusPoint) selectedStatuses.clear();
     order.addEventListener("change", updateVisibility);
     updateVisibility();
     setAnswerView(answerView);
     view.hidden = false;
     pageState.hidden = true;
     watchPendingAttachments();
+    if (focusPoint) requestAnimationFrame(() => {
+      const point = [...view.querySelectorAll("[data-point-id]")].find(row => row.dataset.pointId === focusPoint);
+      point?.scrollIntoView({ block: "center" });
+      point?.click();
+      const url = new URL(location.href); url.searchParams.delete("focusPoint"); window.history.replaceState(null, "", url.href);
+    });
   }
 
   function showPageError(title, help) {

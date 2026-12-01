@@ -279,14 +279,6 @@ function tokenMatches(token, expectedHash) {
   return timingSafeEqual(Buffer.from(digest(token), "hex"), Buffer.from(expectedHash, "hex"));
 }
 
-function answerFromRow(row) {
-  return {
-    sectionId: row.section_id, rowId: row.row_id, status: normalizeAnswerStatus(row.status), comment: row.comment,
-    revision: row.revision, updatedAt: row.updated_at,
-    ...(row.comment_document == null ? {} : { commentDocument: JSON.parse(row.comment_document) }),
-  };
-}
-
 function answerFileFromRow(row) {
   return { id: row.id, sectionId: row.section_id, rowId: row.row_id, name: row.name, type: row.type, size: row.size };
 }
@@ -362,6 +354,7 @@ function initializeSharing(db) {
   `);
   for (const [table, column, type = "TEXT"] of [
     ["shared_report_answers", "comment_document"], ["shared_report_answer_files", "deleted_at"],
+    ["shared_report_answer_files", "history_retained", "INTEGER NOT NULL DEFAULT 0"],
     ["shared_publications", "published_at"], ["shared_publications", "reuse_until", "INTEGER"],
     ["shared_publications", "author_id"], ["shared_publications", "published_update_at"],
     ["shared_publications", "update_of"], ["shared_publications", "update_base"],
@@ -380,6 +373,43 @@ function initializeSharing(db) {
       }
     }
   }
+  // Versions and the live answer commit together, including writes from older clients.
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS shared_report_answer_versions (
+      publication_id TEXT NOT NULL REFERENCES shared_publications(id),
+      section_id TEXT NOT NULL, row_id TEXT NOT NULL, revision INTEGER NOT NULL CHECK (revision > 0),
+      status TEXT NOT NULL, comment TEXT NOT NULL, comment_document TEXT, updated_at TEXT NOT NULL,
+      PRIMARY KEY (publication_id, section_id, row_id, revision)
+    );
+    INSERT OR IGNORE INTO shared_report_answer_versions
+      SELECT publication_id,section_id,row_id,revision,status,comment,comment_document,updated_at
+      FROM shared_report_answers;
+    CREATE TRIGGER IF NOT EXISTS shared_answer_version_insert AFTER INSERT ON shared_report_answers BEGIN
+      INSERT INTO shared_report_answer_versions VALUES
+        (NEW.publication_id,NEW.section_id,NEW.row_id,NEW.revision,NEW.status,NEW.comment,NEW.comment_document,NEW.updated_at);
+    END;
+    CREATE TRIGGER IF NOT EXISTS shared_answer_revision_guard BEFORE UPDATE ON shared_report_answers
+      WHEN NEW.publication_id != OLD.publication_id OR NEW.section_id != OLD.section_id OR NEW.row_id != OLD.row_id
+        OR NEW.revision != OLD.revision + 1
+      BEGIN SELECT RAISE(ABORT, 'Answer updates require a new revision'); END;
+    CREATE TRIGGER IF NOT EXISTS shared_answer_version_update AFTER UPDATE ON shared_report_answers BEGIN
+      INSERT INTO shared_report_answer_versions VALUES
+        (NEW.publication_id,NEW.section_id,NEW.row_id,NEW.revision,NEW.status,NEW.comment,NEW.comment_document,NEW.updated_at);
+    END;
+    CREATE TRIGGER IF NOT EXISTS shared_answer_delete_guard BEFORE DELETE ON shared_report_answers
+      BEGIN SELECT RAISE(ABORT, 'Answers cannot be deleted; save a cleared revision instead'); END;
+    CREATE TRIGGER IF NOT EXISTS shared_answer_version_no_update BEFORE UPDATE ON shared_report_answer_versions
+      BEGIN SELECT RAISE(ABORT, 'Answer history is immutable'); END;
+    CREATE TRIGGER IF NOT EXISTS shared_answer_version_no_delete BEFORE DELETE ON shared_report_answer_versions
+      BEGIN SELECT RAISE(ABORT, 'Answer history is immutable'); END;
+    CREATE TRIGGER IF NOT EXISTS shared_answer_version_no_replace BEFORE INSERT ON shared_report_answer_versions
+      WHEN EXISTS (SELECT 1 FROM shared_report_answer_versions v
+        WHERE v.publication_id=NEW.publication_id AND v.section_id=NEW.section_id AND v.row_id=NEW.row_id
+          AND v.revision=NEW.revision AND (v.status IS NOT NEW.status OR v.comment IS NOT NEW.comment
+            OR v.comment_document IS NOT NEW.comment_document OR v.updated_at IS NOT NEW.updated_at))
+      BEGIN SELECT RAISE(ABORT, 'Answer history is immutable'); END;
+  `);
+  require("./shared-point-history").initialize(db);
 }
 
 function initializeAuthors(db) {
@@ -472,10 +502,15 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
   let drainingCleanup = false;
   let activeAnswerUploads = 0;
   let initializedDb;
+  let pointHistory;
   const referencedPublicationObjects = `
-    SELECT * FROM (SELECT json_extract(file.value, '$.bucketId'), json_extract(file.value, '$.key')
+    SELECT bucket_id,object_key FROM (
+    SELECT json_extract(file.value, '$.bucketId') AS bucket_id, json_extract(file.value, '$.key') AS object_key
     FROM shared_publications AS report, json_each(report.manifest_json) AS file
     WHERE report.revoked_at IS NULL AND (report.update_of IS NULL OR report.ready_at IS NULL)
+    UNION SELECT json_extract(file.value,'$.bucketId'),json_extract(file.value,'$.key')
+    FROM shared_publication_versions v JOIN shared_publications p ON p.id=v.publication_id,json_each(v.manifest_json) file
+    WHERE p.revoked_at IS NULL
     UNION SELECT f.bucket_id, f.object_key FROM shared_retest_round_files f JOIN shared_publications p
       ON p.id=f.publication_id WHERE p.revoked_at IS NULL)`;
 
@@ -484,6 +519,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     if (initializedDb !== connection) {
       initializeSharing(connection);
       initializeAuthors(connection);
+      pointHistory = require("./shared-point-history").create(connection);
       initializedDb = connection;
     }
     return connection;
@@ -535,6 +571,15 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     const identity = JSON.stringify([bucketId, key]);
     if (activeCleanup.has(identity)) return activeCleanup.get(identity);
     const job = (async () => {
+      const retained = db().prepare(`SELECT 1 FROM shared_report_answer_files f
+        JOIN shared_publications p ON p.id=f.publication_id
+        WHERE f.bucket_id=? AND f.object_key=? AND (f.history_retained=1 OR f.deleted_at IS NULL) AND p.revoked_at IS NULL`)
+        .get(bucketId, key);
+      const published = db().prepare(`SELECT 1 FROM (${referencedPublicationObjects}) WHERE bucket_id=? AND object_key=? LIMIT 1`).get(bucketId, key);
+      if (retained || published) {
+        db().prepare("DELETE FROM shared_report_storage_cleanup WHERE bucket_id=? AND object_key=?").run(bucketId, key);
+        return true;
+      }
       try {
         await bucket.remove(reference);
       } catch (error) {
@@ -595,12 +640,14 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
           WHERE report.id = ? OR (report.update_of = ? AND report.ready_at IS NULL)
         UNION SELECT bucket_id, object_key, 0 FROM shared_report_answer_files WHERE publication_id = ?
         UNION SELECT bucket_id, object_key, 0 FROM shared_retest_round_files WHERE publication_id = ?
+        UNION SELECT json_extract(f.value,'$.bucketId'),json_extract(f.value,'$.key'),?
+          FROM shared_publication_versions v,json_each(v.manifest_json) f WHERE v.publication_id=?
       ), unreferenced AS (
         SELECT bucket_id, object_key FROM candidates EXCEPT ${referencedPublicationObjects}
       )
       INSERT OR IGNORE INTO shared_report_storage_cleanup (bucket_id, object_key, retry_after)
         SELECT bucket_id, object_key, max(retry_after) FROM candidates
-        JOIN unreferenced USING (bucket_id, object_key) GROUP BY bucket_id, object_key`).run(until, now + 120_000, id, id, id, id);
+        JOIN unreferenced USING (bucket_id, object_key) GROUP BY bucket_id, object_key`).run(until, now + 120_000, id, id, id, id, until, id);
     });
   }
 
@@ -617,7 +664,9 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
   }
 
   function publication(id) {
-    return db().prepare("SELECT * FROM shared_publications WHERE id = ?").get(id);
+    const row = db().prepare("SELECT * FROM shared_publications WHERE id = ?").get(id);
+    if (row && !row.update_of && (row.published_at || row.ready_at)) pointHistory.sync(id);
+    return row;
   }
 
   function authorize(request, id) {
@@ -1082,9 +1131,14 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
   }
 
   function publicationAnswers(id) {
-    const answers = db().prepare("SELECT * FROM shared_report_answers WHERE publication_id = ?").all(id).map(answerFromRow);
-    const answerFiles = db().prepare("SELECT * FROM shared_report_answer_files WHERE publication_id = ? AND deleted_at IS NULL ORDER BY rowid").all(id).map(answerFileFromRow);
-    return { answers, answerFiles };
+    const rawAnswers = db().prepare(`SELECT a.* FROM shared_report_answers a JOIN shared_report_points p
+      ON p.publication_id=a.publication_id AND p.answer_section_id=a.section_id AND p.answer_row_id=a.row_id
+      WHERE a.publication_id=? AND p.active=1`).all(id);
+    const answers = rawAnswers.map(answer => pointHistory.describeAnswer(answer, false));
+    const answerFiles = db().prepare(`SELECT f.* FROM shared_report_answer_files f JOIN shared_report_points p
+      ON p.publication_id=f.publication_id AND p.answer_section_id=f.section_id AND p.answer_row_id=f.row_id
+      WHERE f.publication_id=? AND f.deleted_at IS NULL AND p.active=1 ORDER BY f.rowid`).all(id).map(presentAnswerFile);
+    return { answers, answerFiles, rawAnswers };
   }
 
   function checkRound(request, row) {
@@ -1133,7 +1187,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     // Clearing by revision keeps old editors from overwriting a fresh round and preserves the point history.
     connection.prepare(`UPDATE shared_report_answers SET revision=revision+1,status='unreviewed',comment='',comment_document=NULL,
       updated_at=? WHERE publication_id=?`).run(now, row.id);
-    connection.prepare("UPDATE shared_report_answer_files SET deleted_at=? WHERE publication_id=? AND deleted_at IS NULL").run(now, row.id);
+    connection.prepare("UPDATE shared_report_answer_files SET deleted_at=?,history_retained=1 WHERE publication_id=? AND deleted_at IS NULL").run(now, row.id);
     connection.prepare("DELETE FROM shared_retest_results WHERE publication_id=?").run(row.id);
     connection.prepare(`UPDATE shared_publications SET round_no=round_no+1,corrections_closed_at=NULL,retest_finished_at=NULL,
       retest_required=NULL,retest_started_at=NULL,retest_outcome=NULL,retest_handoff=? WHERE id=?`).run(handoff, row.id);
@@ -1278,44 +1332,150 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
   async function answer(request, id) {
     authorizeAnswer(request, id);
     const body = await readJson(request, 128 * 1024);
-    const row = authorizeAnswer(request, id);
-    const sectionId = identifier(body?.sectionId);
-    const rowId = identifier(body?.rowId);
-    const { revision } = body;
-    const status = normalizeAnswerStatus(body.status);
-    const comment = str(body.comment, maxCommentLength);
-    if (!answerStatuses.has(status) || !Number.isSafeInteger(revision) || revision < 0) fail(400, "Некорректный статус или версия ответа");
-    requirePoint(row, sectionId, rowId);
-    const commentDocument = commentDocumentJson(body.commentDocument, fileId => {
-      const file = answerFile(id, fileId);
-      return file?.section_id === sectionId && file.row_id === rowId ? file : null;
+    return withWriteTransaction(() => {
+      const row = authorizeAnswer(request, id);
+      const sectionId = identifier(body?.sectionId);
+      const rowId = identifier(body?.rowId);
+      const { revision } = body;
+      const status = normalizeAnswerStatus(body.status);
+      const comment = str(body.comment, maxCommentLength);
+      if (!answerStatuses.has(status) || !Number.isSafeInteger(revision) || revision < 0) fail(400, "Некорректный статус или версия ответа");
+      const point = pointHistory.point(id, { pointId: body.pointId, sectionId, rowId });
+      pointHistory.checkContext(point, body);
+      if (point.section_id !== sectionId || point.row_id !== rowId) fail(409, "Пункт перемещён. Обновите отчёт.", "POINT_CONTEXT_CHANGED");
+      requirePoint(row, sectionId, rowId);
+      const commentDocument = commentDocumentJson(body.commentDocument, fileId => {
+        const file = answerFile(id, fileId);
+        return file?.section_id === point.answer_section_id && file.row_id === point.answer_row_id && !file.deleted_at ? file : null;
+      });
+      const preserveDocument = body.commentDocument === undefined ? 1 : 0;
+      return writeAnswer(row, { sectionId: point.answer_section_id, rowId: point.answer_row_id, revision, status, comment, commentDocument,
+        context: { ...pointHistory.currentContext(point), inferred: body.pointSnapshotId === undefined || body.contextConfirmed === false ? 1 : 0 } }, preserveDocument);
     });
-    const preserveDocument = body.commentDocument === undefined ? 1 : 0;
+  }
+
+  function writeAnswer(row, { sectionId, rowId, revision, status, comment, commentDocument, context }, preserveDocument = 0) {
+    const { id, round_no: round } = row;
     const now = new Date().toISOString();
     const changed = revision === 0
       ? db().prepare(`INSERT INTO shared_report_answers
-          (publication_id,section_id,row_id,status,comment,comment_document,revision,updated_at)
-          SELECT ?,?,?,?,?,?,1,? WHERE EXISTS (SELECT 1 FROM shared_publications WHERE id=? AND revoked_at IS NULL AND corrections_closed_at IS NULL AND round_no=?)
-          ON CONFLICT DO NOTHING RETURNING *`).get(id, sectionId, rowId, status, comment, commentDocument, now, id, row.round_no)
+          (publication_id,section_id,row_id,status,comment,comment_document,revision,updated_at,
+            context_version_id,context_section_id,context_row_id,context_point_id,context_inferred)
+          SELECT ?,?,?,?,?,?,1,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM shared_publications WHERE id=? AND revoked_at IS NULL AND corrections_closed_at IS NULL AND round_no=?)
+          ON CONFLICT DO NOTHING RETURNING *`).get(id, sectionId, rowId, status, comment, commentDocument, now,
+            context?.versionId ?? null, context?.sectionId ?? null, context?.rowId ?? null, context?.pointId ?? null, context?.inferred ?? 1, id, round)
       : db().prepare(`UPDATE shared_report_answers SET status=?,comment=?,
           comment_document=CASE WHEN ? AND comment=? THEN comment_document ELSE ? END,
-          revision=revision+1,updated_at=?
+          revision=revision+1,updated_at=?,context_version_id=?,context_section_id=?,context_row_id=?,context_point_id=?,context_inferred=?
           WHERE publication_id=? AND section_id=? AND row_id=? AND revision=?
           AND EXISTS (SELECT 1 FROM shared_publications WHERE id=? AND revoked_at IS NULL AND corrections_closed_at IS NULL AND round_no=?) RETURNING *`)
-        .get(status, comment, preserveDocument, comment, commentDocument, now, id, sectionId, rowId, revision, id, row.round_no);
+        .get(status, comment, preserveDocument, comment, commentDocument, now, context?.versionId ?? null, context?.sectionId ?? null,
+          context?.rowId ?? null, context?.pointId ?? null, context?.inferred ?? 1, id, sectionId, rowId, revision, id, round);
     if (!changed) fail(409, "Ответ уже изменился. Загрузите актуальную версию пункта.");
-    return answerFromRow(changed);
+    return pointHistory.describeAnswer(changed, false);
+  }
+
+  function versionFileIds(version) {
+    const ids = new Set();
+    function walk(value) {
+      if (Array.isArray(value)) value.forEach(walk);
+      else if (value && typeof value === "object") {
+        if (value.tag === "attachment") ids.add(value.id);
+        if (value.children) walk(value.children);
+      }
+    }
+    walk(JSON.parse(version.comment_document || "null"));
+    return ids;
+  }
+
+  function versionFiles(id, sectionId, rowId, versions) {
+    const ids = new Set(versions.flatMap(version => [...versionFileIds(version)]));
+    return db().prepare("SELECT * FROM shared_report_answer_files WHERE publication_id=? AND section_id=? AND row_id=?")
+      .all(id, sectionId, rowId).filter(file => ids.has(file.id));
+  }
+
+  function answerHistory(request, id) {
+    const query = new URL(request.url, requestOrigin(request)).searchParams;
+    const point = pointHistory.point(id, { pointId: query.get("pointId"), sectionId: query.get("sectionId"), rowId: query.get("rowId") }, false);
+    const sectionId = point.answer_section_id, rowId = point.answer_row_id;
+    const before = query.has("beforeRevision") ? Number(query.get("beforeRevision")) : Number.MAX_SAFE_INTEGER;
+    if (!Number.isSafeInteger(before) || before < 1) fail(400, "Некорректная версия ответа");
+    // Old points remain recoverable through history even if a publication update hid them.
+    const versions = db().prepare(`SELECT * FROM shared_report_answer_versions
+      WHERE publication_id=? AND section_id=? AND row_id=? AND revision<? ORDER BY revision DESC LIMIT 51`)
+      .all(id, sectionId, rowId, before);
+    const page = require("./shared-point-history").boundedPage(versions, version => pointHistory.describeAnswer(version));
+    return { versions: page.items,
+      files: versionFiles(id, sectionId, rowId, versions.slice(0, page.items.length)).map(file => ({ ...answerFileFromRow(file), available: !file.deleted_at || Boolean(file.history_retained) })),
+      nextBeforeRevision: page.more ? page.items.at(-1).revision : null };
+  }
+
+  async function restoreAnswer(request, id) {
+    authorizeAnswer(request, id);
+    const body = await readJson(request, 4096);
+    const sectionId = identifier(body?.sectionId), rowId = identifier(body?.rowId);
+    if (!Number.isSafeInteger(body.revision) || body.revision < 0 || !Number.isSafeInteger(body.sourceRevision) || body.sourceRevision < 1) {
+      fail(400, "Некорректная версия ответа");
+    }
+    return withWriteTransaction(connection => {
+      const currentRow = authorizeAnswer(request, id);
+      const point = pointHistory.point(id, { pointId: body.pointId, sectionId, rowId });
+      pointHistory.checkContext(point, body);
+      if (point.section_id !== sectionId || point.row_id !== rowId) fail(409, "Пункт перемещён. Обновите отчёт.", "POINT_CONTEXT_CHANGED");
+      requirePoint(currentRow, sectionId, rowId);
+      const storageSection = point.answer_section_id, storageRow = point.answer_row_id;
+      const source = connection.prepare(`SELECT * FROM shared_report_answer_versions
+        WHERE publication_id=? AND section_id=? AND row_id=? AND revision=?`).get(id, storageSection, storageRow, body.sourceRevision);
+      if (!source) fail(404, "Версия ответа не найдена");
+      const attachments = versionFiles(id, storageSection, storageRow, [source]);
+      if (attachments.length !== versionFileIds(source).size || attachments.some(file => file.deleted_at && !file.history_retained)) {
+        fail(409, "Вложение этой версии удалено до включения истории. Текст можно скопировать из истории ответа.");
+      }
+      const selectedFiles = versionFileIds(source);
+      for (const file of connection.prepare(`SELECT * FROM shared_report_answer_files
+        WHERE publication_id=? AND section_id=? AND row_id=? AND deleted_at IS NULL`).all(id, storageSection, storageRow)) {
+        if (selectedFiles.has(file.id)) continue;
+        const retained = fileHasHistory(id, file);
+        connection.prepare(`UPDATE shared_report_answer_files SET deleted_at=?,history_retained=? WHERE publication_id=? AND id=?`)
+          .run(new Date().toISOString(), Number(Boolean(retained)), id, file.id);
+        if (!retained) connection.prepare("INSERT OR IGNORE INTO shared_report_storage_cleanup (bucket_id,object_key) VALUES (?,?)")
+          .run(file.bucket_id, file.object_key);
+      }
+      for (const file of attachments.filter(file => file.deleted_at)) {
+        checkAnswerFileQuota(id, storageSection, storageRow, file.size);
+        connection.prepare("UPDATE shared_report_answer_files SET deleted_at=NULL WHERE publication_id=? AND id=?").run(id, file.id);
+        connection.prepare("DELETE FROM shared_report_storage_cleanup WHERE bucket_id=? AND object_key=?").run(file.bucket_id, file.object_key);
+      }
+      const answer = writeAnswer(currentRow, { sectionId: storageSection, rowId: storageRow, revision: body.revision, status: normalizeAnswerStatus(source.status),
+        comment: source.comment, commentDocument: source.comment_document, context: pointHistory.restoreContext(source) });
+      return { answer, files: connection.prepare(`SELECT * FROM shared_report_answer_files
+        WHERE publication_id=? AND section_id=? AND row_id=? AND deleted_at IS NULL`).all(id, storageSection, storageRow).map(presentAnswerFile) };
+    });
   }
 
   function answerFile(id, fileId) {
     return db().prepare("SELECT * FROM shared_report_answer_files WHERE publication_id = ? AND id = ?").get(id, fileId);
   }
 
+  function presentAnswerFile(file) {
+    const point = db().prepare("SELECT section_id,row_id FROM shared_report_points WHERE publication_id=? AND answer_section_id=? AND answer_row_id=?")
+      .get(file.publication_id, file.section_id, file.row_id);
+    return answerFileFromRow(point ? { ...file, section_id: point.section_id, row_id: point.row_id } : file);
+  }
+
+  function fileHasHistory(id, file) {
+    if (db().prepare("SELECT 1 FROM shared_retest_round_files WHERE bucket_id=? AND object_key=? LIMIT 1")
+      .get(file.bucket_id, file.object_key)) return true;
+    return db().prepare(`SELECT 1 FROM shared_report_answer_versions v, json_tree(v.comment_document) node
+      WHERE v.publication_id=? AND v.section_id=? AND v.row_id=? AND node.key='id' AND node.value=? LIMIT 1`)
+      .get(id, file.section_id, file.row_id, file.id);
+  }
+
   function repeatAnswerFile(existing, file, sectionId, rowId) {
     if (existing.deleted_at) fail(410, "Вложение уже удалено");
     if (existing.section_id !== sectionId || existing.row_id !== rowId || existing.sha256 !== file.sha256 ||
         existing.name !== file.name || existing.type !== file.type) fail(409, "Это вложение уже загружено с другими данными");
-    return answerFileFromRow(existing);
+    return presentAnswerFile(existing);
   }
 
   function checkAnswerFileQuota(id, sectionId, rowId, size) {
@@ -1334,9 +1494,12 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     activeAnswerUploads++;
     try {
       const body = await readJson(request, Math.ceil(maxAnswerFileBytes / 3) * 4 + 16 * 1024);
-      const sectionId = identifier(body?.sectionId);
-      const rowId = identifier(body?.rowId);
-      requirePoint(row, sectionId, rowId);
+      const requestedSection = identifier(body?.sectionId), requestedRow = identifier(body?.rowId);
+      const point = pointHistory.point(id, { pointId: body.pointId, sectionId: requestedSection, rowId: requestedRow });
+      pointHistory.checkContext(point, body);
+      if (point.section_id !== requestedSection || point.row_id !== requestedRow) fail(409, "Пункт перемещён. Обновите отчёт.", "POINT_CONTEXT_CHANGED");
+      requirePoint(row, requestedSection, requestedRow);
+      const sectionId = point.answer_section_id, rowId = point.answer_row_id;
       const file = attachmentPayload(body, maxAnswerFileBytes, "Размер вложения к ответу превышает 10 МиБ");
       if (!file.size) fail(400, "Нельзя прикрепить пустой файл");
       if (publication(id)?.revoked_at) fail(404, "Публикация недоступна");
@@ -1356,7 +1519,11 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
         } catch {
           fail(502, "Не удалось сохранить вложение. Повторите загрузку.");
         }
-        saved = db().prepare(`INSERT INTO shared_report_answer_files
+        saved = withWriteTransaction(connection => {
+          const currentPoint = pointHistory.point(id, { pointId: point.point_id });
+          pointHistory.checkContext(currentPoint, body);
+          if (currentPoint.section_id !== requestedSection || currentPoint.row_id !== requestedRow) fail(409, "Пункт перемещён. Обновите отчёт.", "POINT_CONTEXT_CHANGED");
+          return connection.prepare(`INSERT INTO shared_report_answer_files
           (publication_id,id,section_id,row_id,name,type,size,sha256,bucket_id,object_key)
           SELECT ?,?,?,?,?,?,?,?,?,?
           WHERE EXISTS (SELECT 1 FROM shared_publications WHERE id = ? AND COALESCE(published_at, ready_at) IS NOT NULL AND revoked_at IS NULL AND corrections_closed_at IS NULL AND round_no = ?)
@@ -1366,7 +1533,8 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
           ON CONFLICT DO NOTHING RETURNING *`).get(id, file.id, sectionId, rowId, file.name, file.type, file.size,
           file.sha256, reference.bucketId, reference.key, id, row.round_no, id, sectionId, rowId, maxAnswerFilesPerPoint,
           maxAnswerFiles, file.size, maxAnswerFileTotal, id);
-        if (saved) return answerFileFromRow(saved);
+        });
+        if (saved) return presentAnswerFile(saved);
 
         const current = publication(id);
         if (!(current?.published_at || current?.ready_at) || current.revoked_at) fail(404, "Публикация недоступна");
@@ -1387,22 +1555,111 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
   async function deleteAnswerFile(request, id, fileId) {
     const file = answerFile(id, fileId);
     if (!file) fail(404, "Вложение не найдено");
-    const bucket = storage();
     const retained = withWriteTransaction(connection => {
       const current = publication(id);
       requireOpenCorrections(current);
       checkRound(request, current);
-      if (connection.prepare("SELECT 1 FROM shared_retest_round_files WHERE bucket_id=? AND object_key=? LIMIT 1")
-        .get(file.bucket_id, file.object_key)) return true;
-      connection.prepare(`UPDATE shared_report_answer_files SET deleted_at = COALESCE(deleted_at, ?)
-        WHERE publication_id = ? AND id = ?`).run(new Date().toISOString(), id, fileId);
-      connection.prepare(`INSERT OR IGNORE INTO shared_report_storage_cleanup (bucket_id, object_key)
+      const keep = file.history_retained || fileHasHistory(id, file);
+      connection.prepare(`UPDATE shared_report_answer_files SET deleted_at = COALESCE(deleted_at, ?),
+        history_retained=CASE WHEN deleted_at IS NULL THEN ? ELSE history_retained END
+        WHERE publication_id = ? AND id = ?`).run(new Date().toISOString(), Number(Boolean(keep)), id, fileId);
+      if (!keep) connection.prepare(`INSERT OR IGNORE INTO shared_report_storage_cleanup (bucket_id, object_key)
         VALUES (?, ?)`).run(file.bucket_id, file.object_key);
+      return keep;
     });
     if (retained) return;
-    if (!await removeQueuedObject(bucket, { bucketId: file.bucket_id, key: file.object_key })) {
+    if (!await removeQueuedObject(storage(), { bucketId: file.bucket_id, key: file.object_key })) {
       fail(502, "Не удалось удалить файл из хранилища. Повторите удаление.");
     }
+  }
+
+  async function restorePoint(request, id) {
+    requireJson(request);
+    let access = authorize(request, id);
+    if (!access.owner || access.row.revoked_at) fail(403, "Вернуть пункт в публикацию может только владелец ссылки");
+    if (!access.row.ready_at) fail(409, "Дождитесь завершения публикации перед восстановлением пунктов");
+    const authorId = await requirePublisher(request);
+    checkPublicationAuthor(access.row, authorId, reportToken(request));
+    const body = await readJson(request, 4096);
+    const pointId = identifier(body?.pointId);
+    if (!Number.isSafeInteger(body.publicationVersionId) || body.publicationVersionId < 1 ||
+      body.contextVersionId !== undefined && (!Number.isSafeInteger(body.contextVersionId) || body.contextVersionId < 1)) {
+      fail(400, "Некорректная версия публикации");
+    }
+    const prepared = pointHistory.restoration(id, pointId, body.contextVersionId);
+    for (const file of prepared.references) {
+      try {
+        const remote = await storage().get({ bucketId: file.bucketId, key: file.key });
+        await remote.body?.cancel();
+      } catch { fail(409, "Вложение снимка недоступно. Пункт и ответы остались в архиве."); }
+    }
+    return withWriteTransaction(connection => {
+      access = authorize(request, id);
+      checkRound(request, access.row);
+      requireOpenCorrections(access.row);
+      if (!access.owner || access.row.revoked_at) fail(404, "Публикация недоступна");
+      checkPublicationAuthor(access.row, authorId, reportToken(request));
+      requirePublishingAllowed(authorId);
+      if (pointHistory.latest(id) !== body.publicationVersionId) fail(409, "Отчёт уже изменился. Обновите архив перед восстановлением.");
+      const updatedAt = new Date(Math.max(Date.now(), (Date.parse(access.row.published_update_at) || 0) + 1)).toISOString();
+      connection.prepare("UPDATE shared_publications SET snapshot_json=?,manifest_json=?,published_update_at=? WHERE id=?")
+        .run(JSON.stringify(prepared.snapshot), JSON.stringify(prepared.manifest), updatedAt, id);
+      pointHistory.sync(id);
+      return { publicationVersionId: pointHistory.latest(id), updatedAt };
+    });
+  }
+
+  async function copyArchivedAnswer(request, id) {
+    authorizeAnswer(request, id);
+    const body = await readJson(request, 4096);
+    authorizeAnswer(request, id);
+    const sourceId = identifier(body?.pointId), targetId = identifier(body?.targetPointId);
+    if (sourceId === targetId || !Number.isSafeInteger(body.revision) || body.revision < 0 ||
+      !Number.isSafeInteger(body.sourceRevision) || body.sourceRevision < 1) fail(400, "Некорректные пункты или версии ответа");
+    return withWriteTransaction(connection => {
+      const row = authorizeAnswer(request, id);
+      const source = pointHistory.point(id, { pointId: sourceId }, false);
+      const target = pointHistory.point(id, { pointId: targetId });
+      pointHistory.checkContext(target, body);
+      requirePoint(row, target.section_id, target.row_id);
+      const old = connection.prepare(`SELECT * FROM shared_report_answer_versions
+        WHERE publication_id=? AND section_id=? AND row_id=? AND revision=?`)
+        .get(id, source.answer_section_id, source.answer_row_id, body.sourceRevision);
+      if (!old) fail(404, "Версия ответа не найдена");
+      const attachments = versionFiles(id, source.answer_section_id, source.answer_row_id, [old]);
+      if (attachments.length !== versionFileIds(old).size || attachments.some(file => file.deleted_at && !file.history_retained)) {
+        fail(409, "Вложение исходного ответа недоступно. Ответ остался в архиве.");
+      }
+      for (const file of connection.prepare(`SELECT * FROM shared_report_answer_files
+        WHERE publication_id=? AND section_id=? AND row_id=? AND deleted_at IS NULL`).all(id, target.answer_section_id, target.answer_row_id)) {
+        const retained = fileHasHistory(id, file);
+        connection.prepare("UPDATE shared_report_answer_files SET deleted_at=?,history_retained=? WHERE publication_id=? AND id=?")
+          .run(new Date().toISOString(), Number(Boolean(retained)), id, file.id);
+        if (!retained) connection.prepare("INSERT OR IGNORE INTO shared_report_storage_cleanup(bucket_id,object_key) VALUES(?,?)")
+          .run(file.bucket_id, file.object_key);
+      }
+      const replacements = new Map();
+      for (const file of attachments) {
+        checkAnswerFileQuota(id, target.answer_section_id, target.answer_row_id, file.size);
+        const nextId = randomUUID(); replacements.set(file.id, nextId);
+        connection.prepare(`INSERT INTO shared_report_answer_files
+          (publication_id,id,section_id,row_id,name,type,size,sha256,bucket_id,object_key)
+          VALUES(?,?,?,?,?,?,?,?,?,?)`).run(id, nextId, target.answer_section_id, target.answer_row_id,
+          file.name, file.type, file.size, file.sha256, file.bucket_id, file.object_key);
+      }
+      const document = JSON.parse(old.comment_document || "null");
+      function remap(nodes) {
+        for (const node of nodes || []) if (node && typeof node === "object") {
+          if (node.tag === "attachment") node.id = replacements.get(node.id);
+          if (node.children) remap(node.children);
+        }
+      }
+      remap(document);
+      const copied = writeAnswer(row, { sectionId: target.answer_section_id, rowId: target.answer_row_id,
+        revision: body.revision, status: normalizeAnswerStatus(old.status), comment: old.comment,
+        commentDocument: document ? JSON.stringify(document) : null, context: pointHistory.restoreContext(old) });
+      return { answer: copied };
+    });
   }
 
   async function fileResponse(response, file) {
@@ -1490,7 +1747,18 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       return true;
     }
 
-    const match = /^\/api\/shared-reports\/([a-f0-9]{32})(?:\/(close-corrections|start-retest|return-to-corrections|retest-result|finish-retest|answers|answer-files|attachment-status|author)|\/(files|answer-files)\/([a-zA-Z0-9_-]{1,80}))?$/.exec(pathname);
+    const pointFile = /^\/api\/shared-reports\/([a-f0-9]{32})\/point-files\/(\d+)\/([a-zA-Z0-9_-]{1,80})$/.exec(pathname);
+    if (pointFile && method === "GET") {
+      const [, id, versionId, fileId] = pointFile;
+      const { row, canReply } = authorize(request, id);
+      if (!canReply || row.revoked_at) fail(404, "Вложение недоступно");
+      const record = pointHistory.file(id, Number(versionId), fileId);
+      const file = record ? JSON.parse(record.value) : null;
+      if (file && !row.ready_at && !verifiedFiles(id, [file]).has(fileId)) fail(404, "Вложение ещё не опубликовано");
+      await fileResponse(response, file);
+      return true;
+    }
+    const match = /^\/api\/shared-reports\/([a-f0-9]{32})(?:\/(close-corrections|start-retest|return-to-corrections|retest-result|finish-retest|answers|restore-answer|answer-history|point-archive|point-history|restore-point|copy-answer|answer-files|attachment-status|author)|\/(files|answer-files)\/([a-zA-Z0-9_-]{1,80}))?$/.exec(pathname);
     if (!match) fail(404, "Публикация недоступна");
     const [, id, action, fileKind, fileId] = match;
     if (method === "POST" && ["close-corrections", "start-retest", "return-to-corrections", "retest-result", "finish-retest"].includes(action)) {
@@ -1499,6 +1767,18 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     }
     if (action === "answers" && method === "POST") {
       sendJson(response, 200, { ok: true, answer: await answer(request, id) });
+      return true;
+    }
+    if (action === "restore-answer" && method === "POST") {
+      sendJson(response, 200, { ok: true, ...await restoreAnswer(request, id) });
+      return true;
+    }
+    if (action === "restore-point" && method === "POST") {
+      sendJson(response, 200, { ok: true, ...await restorePoint(request, id) });
+      return true;
+    }
+    if (action === "copy-answer" && method === "POST") {
+      sendJson(response, 200, { ok: true, ...await copyArchivedAnswer(request, id) });
       return true;
     }
     if (action === "answer-files" && method === "POST") {
@@ -1515,6 +1795,18 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       return true;
     }
     if (row.revoked_at) fail(404, "Публикация недоступна");
+    if (method === "GET" && ["point-archive", "point-history"].includes(action)) {
+      if (!canReply) fail(403, "Архив доступен по ссылке с правом ответа");
+      const query = new URL(request.url, requestOrigin(request)).searchParams;
+      sendJson(response, 200, { ok: true, canRestorePoints: owner && !row.corrections_closed_at,
+        ...(action === "point-archive" ? pointHistory.archive(id, query) : pointHistory.pointHistory(id, query)) });
+      return true;
+    }
+    if (method === "GET" && action === "answer-history") {
+      if (!canReply) fail(403, "История ответа доступна по ссылке с правом ответа");
+      sendJson(response, 200, { ok: true, ...answerHistory(request, id) });
+      return true;
+    }
     const pinnedRound = new URL(request.url, requestOrigin(request)).searchParams.get("round");
     if (method === "GET" && !action && pinnedRound !== null && Number(pinnedRound) !== row.round_no) {
       await readArchivedRound(id, Number(pinnedRound), fileKind, fileId, response, row.round_no);
@@ -1552,8 +1844,11 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     }
     if (method === "GET" && fileId) {
       const attachment = fileKind === "answer-files" ? answerFile(id, fileId) : undefined;
+      const attachmentPoint = attachment && db().prepare(`SELECT active FROM shared_report_points
+        WHERE publication_id=? AND answer_section_id=? AND answer_row_id=?`).get(id, attachment.section_id, attachment.row_id);
       const file = fileKind === "answer-files"
-        ? attachment && !attachment.deleted_at && { name: attachment.name, size: attachment.size, bucketId: attachment.bucket_id, key: attachment.object_key }
+        ? attachment && (attachmentPoint?.active || canReply) && (!attachment.deleted_at || canReply && attachment.history_retained)
+          && { name: attachment.name, size: attachment.size, bucketId: attachment.bucket_id, key: attachment.object_key }
         : JSON.parse(row.manifest_json).find((item) => item.id === fileId);
       if (fileKind === "files" && file && !row.ready_at && !verifiedFiles(id, [file]).has(fileId)) fail(404, "Вложение ещё не опубликовано");
       await fileResponse(response, file);
@@ -1569,11 +1864,13 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       const manifest = JSON.parse(row.manifest_json);
       const verified = row.ready_at ? null : verifiedFiles(id, manifest);
       const files = manifest.map(({ id, name, type, size }) => ({ id, name, type, size, ...(verified && !verified.has(id) && { pending: true }) }));
-      const { answers, answerFiles } = publicationAnswers(id);
+      const { answers, answerFiles, rawAnswers } = publicationAnswers(id);
       const workflow = workflowState(row, account, canReply, true);
       const { configured, enabled } = publicationSettings.get();
-      sendJson(response, 200, { ok: true, report: { ...JSON.parse(row.snapshot_json), id, createdAt: row.published_at || row.ready_at,
-        files, canReply: canReply && !row.corrections_closed_at, answers, answerFiles, ...(workflow && { workflow }), ...(configured && !enabled && { uploadsPaused: true }) } });
+      sendJson(response, 200, { ok: true, report: { ...pointHistory.decorate(id, JSON.parse(row.snapshot_json)), id, createdAt: row.published_at || row.ready_at,
+        files, canReply: canReply && !row.corrections_closed_at, answers, answerFiles, ...(workflow && { workflow }), ...(canReply && { pointStates: rawAnswers.map(answer => pointHistory.describeAnswer(answer, true, false)),
+          archivedPointCount: pointHistory.archivedCount(id), canRestorePoints: owner && !row.corrections_closed_at, publicationVersionId: pointHistory.latest(id) }),
+        ...(configured && !enabled && { uploadsPaused: true }) } });
       return true;
     }
     fail(403, "Ссылка не разрешает это действие");

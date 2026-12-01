@@ -1,0 +1,85 @@
+const { chromium } = require(process.env.QA_REPORT_PLAYWRIGHT || "playwright");
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const os = require("node:os");
+const { fixture } = require("./helpers/shared-report-server.cjs");
+
+const cleanup = [];
+let browser;
+async function main() {
+  const f = await fixture({ after: fn => cleanup.push(fn) });
+  const directory = process.env.QA_REPORT_SCREENSHOT_DIR || await fs.mkdtemp(path.join(os.tmpdir(), "qa-answer-history-"));
+  await fs.mkdir(directory, { recursive: true });
+  const suffix = "/" + f.publication.id;
+  const point = { sectionId: "section", rowId: "row" };
+  const original = "Сетка слотов исключает перерыв";
+  const save = (revision, comment) => f.json(suffix + "/answers", { method: "POST", token: f.publication.replyToken,
+    body: { ...point, revision, status: "clarified", comment } });
+  assert.equal((await save(0, original)).status, 200);
+  assert.equal((await save(1, "")).status, 200);
+  browser = await chromium.launch({ headless: true });
+  const context = await browser.newContext({ serviceWorkers: "block", viewport: { width: 1280, height: 900 } });
+  const errors = [];
+  await context.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "synthetic-fixture-csrf" } }));
+  const page = await context.newPage();
+  page.setDefaultTimeout(10000);
+  page.on("pageerror", error => errors.push(error.message));
+  const url = f.url(f.publication.replyToken);
+  await page.goto(url);
+  const comment = page.getByRole("textbox", { name: "Комментарий к пункту 1.1", exact: true });
+  await comment.waitFor();
+  await page.locator(".answer-history summary").click();
+  await page.locator(".answer-version").filter({ hasText: original }).waitFor();
+  assert.equal(await page.locator(".answer-version").count(), 2);
+  const restore = page.getByRole("button", { name: "Восстановить версию 1 ответа пункта 1.1", exact: true });
+  await restore.click();
+  await page.waitForFunction(text => document.querySelector(".answer-comment-input").textContent === text &&
+    document.querySelector("#saveState").dataset.state === "saved", original);
+  assert.equal((await f.read()).data.report.answers[0].revision, 3);
+  assert.equal((await f.read()).data.report.answers[0].comment, original);
+  await page.waitForFunction(() => document.querySelectorAll(".answer-version").length === 3);
+  assert.equal(await page.locator(".answer-version").count(), 3);
+  await page.reload();
+  await comment.waitFor();
+  assert.equal(await comment.textContent(), original);
+  const cleared = page.waitForResponse(response => response.url().endsWith("/answers") && response.request().postDataJSON().comment === "" && response.ok());
+  await comment.fill("");
+  await cleared;
+  await page.locator('button[data-answer-view="table"]').click();
+  await page.locator(".answer-history summary").click();
+  await restore.waitFor();
+  let race = true;
+  await context.route("**/restore-answer", async route => {
+    if (race) {
+      race = false;
+      const latest = (await f.read()).data.report.answers[0];
+      assert.equal((await save(latest.revision, "Ответ другого участника")).status, 200);
+    }
+    await route.continue();
+  });
+  await restore.click();
+  await page.getByRole("button", { name: "Загрузить сохранённый ответ", exact: true }).waitFor();
+  assert.equal((await f.read()).data.report.answers[0].comment, "Ответ другого участника");
+  await page.getByRole("button", { name: "Загрузить сохранённый ответ", exact: true }).click();
+  assert.equal(await comment.textContent(), "Ответ другого участника");
+  await page.getByRole("button", { name: "Обновить историю", exact: true }).click();
+  await page.locator(".answer-version").filter({ hasText: "Ответ другого участника" }).waitFor();
+  await page.setViewportSize({ width: 390, height: 850 });
+  await page.locator('button[data-answer-view="side"]').click();
+  await restore.click();
+  await page.waitForFunction(text => document.querySelector(".answer-comment-input").textContent === text &&
+    document.querySelector("#saveState").dataset.state === "saved", original);
+  await page.screenshot({ path: path.join(directory, "history-mobile.png") });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.screenshot({ path: path.join(directory, "history-desktop.png") });
+  await page.goto(f.url(f.publication.readToken));
+  await page.locator("#report").waitFor();
+  assert.equal(await page.locator(".answer-history").count(), 0);
+  assert.deepEqual(errors, []);
+  console.log("Answer history: clearing, restore, reload, conflict, both layouts, mobile and read-only passed. Screenshots: " + directory);
+}
+main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
+  await browser?.close();
+  for (const fn of cleanup.reverse()) await fn();
+});

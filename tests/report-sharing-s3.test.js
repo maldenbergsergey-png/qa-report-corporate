@@ -71,7 +71,10 @@ test('corporate login publishes, reads, updates and revokes S3 reports and devel
   assert.equal(read.report.answers[0].status, 'fixed'); assert.deepEqual(read.report.answers[0].commentDocument, document);
   assert.equal(read.report.answerFiles.length, 1);
   const beforeUpdate = readFileSync(logFile, 'utf8').trim().split('\n').map(JSON.parse).filter(x => x.method === 'PUT').length;
-  const update = { ...input, publishKey: randomBytes(32).toString('base64url'), snapshot: { ...input.snapshot, title: 'Updated' },
+  const updateSnapshot = structuredClone(input.snapshot);
+  updateSnapshot.title = 'Updated';
+  updateSnapshot.sections[0].rows[0].cells.check.attachments = [file.id];
+  const update = { ...input, publishKey: randomBytes(32).toString('base64url'), snapshot: updateSnapshot,
     update: { id: publication.id, ownerToken: publication.ownerToken }, reuseFrom: [{ id: publication.id, ownerToken: publication.ownerToken }] };
   assert.equal((await call('/api/shared-reports/prepare', { body: update })).status, 200);
   const updated = await (await call(route, { token: publication.replyToken })).json();
@@ -80,6 +83,60 @@ test('corporate login publishes, reads, updates and revokes S3 reports and devel
   const expired = 'query-port-session=' + createSessionToken('author@example.test', { env: { AUTH_SECRET: secret }, now: Date.now() - 7 * 86400000 });
   assert.equal((await call(route, { token: publication.replyToken, session: expired })).status, 401);
   assert.equal((await call(route + '/answers', { token: publication.replyToken, body: reply, csrfToken: 'wrong' })).status, 403);
+  // A previous reply and its deleted attachment remain private and restorable.
+  const answerRoute = route + '/answers', answerFileRoute = route + '/answer-files/' + developerFile.id;
+  const replyOptions = { token: publication.replyToken };
+  const readOptions = { token: publication.readToken };
+  const ownerOptions = { token: publication.ownerToken };
+  const point = updated.report.sections[0].rows[0];
+  const binding = { sectionId: 'section', rowId: 'row', pointId: point.pointId, pointSnapshotId: point.pointSnapshotId };
+  const historyRoute = route + '/answer-history?pointId=' + point.pointId;
+  assert.equal((await call(answerRoute, { ...replyOptions, body: { ...binding, revision: 1, status: 'unreviewed', comment: '', commentDocument: [] } })).status, 200);
+  assert.equal((await call(answerFileRoute, { ...replyOptions, method: 'DELETE' })).status, 200);
+  assert.equal((await call(answerFileRoute, readOptions)).status, 404);
+  assert.deepEqual(Buffer.from(await (await call(answerFileRoute, replyOptions)).arrayBuffer()), bytes);
+  assert.equal((await call(historyRoute, { ...replyOptions, session: '' })).status, 401);
+  assert.equal((await call(historyRoute, readOptions)).status, 403);
+  const history = await (await call(historyRoute, replyOptions)).json();
+  assert.deepEqual(history.versions.map(version => [version.revision, version.comment]), [[2, ''], [1, 'Done']]);
+  assert.equal(history.files.find(item => item.id === developerFile.id)?.available, true);
+  const restoreBody = { ...binding, revision: 2, sourceRevision: 1 };
+  assert.equal((await call(route + '/restore-answer', { ...replyOptions, body: restoreBody, csrfToken: '' })).status, 403);
+  const restored = await call(route + '/restore-answer', { ...replyOptions, body: restoreBody });
+  assert.equal(restored.status, 200, await restored.clone().text());
+  assert.equal((await restored.json()).answer.revision, 3);
+  assert.deepEqual(Buffer.from(await (await call(answerFileRoute, readOptions)).arrayBuffer()), bytes);
+
+  // Replace the point and remove its file from the published snapshot. The
+  // original bytes are fetched from the same corporate bucket via the archive.
+  const removedSnapshot = { ...input.snapshot, intro: { text: 'Updated context' },
+    sections: [{ ...input.snapshot.sections[0], rows: [{ id: 'replacement', number: '1.1', status: 'НЕ ОК', cells: { check: { text: 'Replacement' } } }] }] };
+  const removed = { ...update, files: [], snapshot: removedSnapshot, publishKey: randomBytes(32).toString('base64url') };
+  assert.equal((await call('/api/shared-reports/prepare', { body: removed })).status, 200);
+  const stale = await call(answerRoute, { ...replyOptions, body: { ...binding, revision: 3, status: 'fixed', comment: 'Stale' } });
+  assert.equal(stale.status, 409);
+  assert.equal((await stale.json()).errorCode, 'POINT_CONTEXT_CHANGED');
+  const archiveRoute = route + '/point-archive';
+  assert.equal((await call(archiveRoute, { ...replyOptions, session: expired })).status, 401);
+  assert.equal((await call(archiveRoute, readOptions)).status, 403);
+  const archive = await (await call(archiveRoute, replyOptions)).json();
+  assert.equal(archive.points[0].pointId, point.pointId);
+  assert.equal(archive.points[0].snapshot.row.cells.check.text, 'Example');
+  const pointFile = route + '/point-files/' + archive.points[0].snapshot.publicationVersionId + '/' + file.id;
+  assert.equal((await call(pointFile, { ...replyOptions, session: '' })).status, 401);
+  assert.equal((await call(pointFile, readOptions)).status, 404);
+  assert.deepEqual(Buffer.from(await (await call(pointFile, replyOptions)).arrayBuffer()), bytes);
+  const restorePoint = { pointId: point.pointId, publicationVersionId: archive.publicationVersionId };
+  assert.equal((await call(route + '/restore-point', { ...replyOptions, body: restorePoint })).status, 403);
+  const coworker = cookie.replace(/query-port-session=[^;]+/, 'query-port-session=' +
+    createSessionToken('reader@example.test', { env: { AUTH_SECRET: secret } }));
+  assert.equal((await call(route + '/restore-point', { ...ownerOptions, session: coworker, body: restorePoint })).status, 403);
+  const restoredPoint = await call(route + '/restore-point', { ...ownerOptions, body: restorePoint });
+  assert.equal(restoredPoint.status, 200, await restoredPoint.clone().text());
+  const current = await (await call(route, replyOptions)).json();
+  assert.ok(current.report.sections[0].rows.some(row => row.pointId === point.pointId));
+  assert.deepEqual(Buffer.from(await (await call(route + '/files/' + file.id, readOptions)).arrayBuffer()), bytes);
+
   // Transient S3 failures retain the publication attempt and allow the same upload to resume.
   const retryFile = { ...file, id: 'retry-file' }, retryInput = { ...input, publishKey: randomBytes(32).toString('base64url'),
     files: [retryFile], snapshot: { ...input.snapshot, intro: { text: 'Retry', attachments: [retryFile.id] } } };
@@ -92,6 +149,8 @@ test('corporate login publishes, reads, updates and revokes S3 reports and devel
   assert.equal((await call('/api/shared-reports/complete', { body: { publishKey: retryInput.publishKey } })).status, 200);
   assert.equal((await call(route, { token: publication.ownerToken, method: 'DELETE' })).status, 200);
   assert.equal((await call(route, { token: publication.replyToken })).status, 404);
+  assert.equal((await call(archiveRoute, replyOptions)).status, 404);
+  assert.equal((await call(pointFile, replyOptions)).status, 404);
   assert.equal((await call(route + '/answer-files/' + developerFile.id, { token: publication.replyToken })).status, 404);
   // The advertised raw batch budget must leave room for Base64 and JSON.
   // Three valid 20 MiB files must be split before they reach the 72 MiB request limit.

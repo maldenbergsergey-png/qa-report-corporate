@@ -138,3 +138,30 @@ test('previous retest stays after the QA status with either or both columns pinn
     }
   }
 });
+
+test('current work stays fixed and is adjacent to each enabled pin', () => {
+  const { retestColumns } = require('../shared-table-layout');
+  const choices = { viewportWidth: 1400, pointPinned: false, showHistory: true, showCurrent: true };
+  for (const qaPinned of [false, true]) for (const historyPinned of [false, true]) {
+    const { trailing } = retestColumns({ ...choices, qaPinned, historyPinned });
+    assert.equal(trailing.at(-1).key, 'current');
+    assert.equal(trailing.at(-1).offset, 0);
+    assert.ok(trailing.at(-1).width >= 320);
+    let right = 0;
+    let sawUnpinned = false;
+    for (const column of trailing.slice().reverse()) {
+      if (!column.pinned) sawUnpinned = true;
+      else {
+        assert.equal(sawUnpinned, false);
+        assert.equal(column.offset, right);
+        right += column.width;
+      }
+    }
+    assert.ok(right <= 1400 - 170);
+  }
+  const narrow = retestColumns({ ...choices, viewportWidth: 360, qaPinned: true, historyPinned: true });
+  assert.deepEqual(narrow.trailing.filter(column => column.pinned).map(column => column.key), ['current']);
+  assert.ok(narrow.trailing.at(-1).width <= 360 - 108);
+  const side = retestColumns({ ...choices, showCurrent: false, showHistory: false, qaPinned: true, historyPinned: true });
+  assert.deepEqual(side.trailing.filter(column => column.width).map(column => [column.key, column.offset]), [['qa', 0]]);
+});

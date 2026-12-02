@@ -51,7 +51,36 @@
     return { order, widths: order.flatMap(part => widths[part]) };
   }
 
-  const api = { plan, scrollOffset, scrollState, columns };
+  function retestColumns({ viewportWidth, pointPinned, qaPinned, historyPinned, showHistory, showCurrent }) {
+    const compact = viewportWidth < 620;
+    const pointWidth = compact ? 48 : 64;
+    const qaWidth = compact ? 106 : 126;
+    // Leave room to read the scrolling columns even in the narrow table view.
+    const dataSpace = Math.min(170, Math.round(viewportWidth * 0.30));
+    const pinSpace = Math.max(0, viewportWidth - dataSpace - (pointPinned ? pointWidth : 0));
+    const currentWidth = showCurrent ? Math.min(400, Math.max(320, Math.round(viewportWidth * 0.27)), pinSpace) : 0;
+    const qa = { key: "qa", width: qaWidth, canPin: pinSpace - currentWidth >= qaWidth };
+    qa.pinned = qaPinned && qa.canPin;
+    const historySpace = pinSpace - currentWidth - (qa.pinned ? qaWidth : 0);
+    const history = { key: "previousRetest", canPin: showHistory && historySpace >= 230 };
+    history.pinned = historyPinned && history.canPin;
+    const historyWidth = Math.min(460, Math.max(280, Math.round(viewportWidth * 0.28)));
+    history.width = !showHistory ? 0 : history.pinned ? Math.min(historyWidth, historySpace) : historyWidth;
+
+    // Sticky columns form a continuous suffix. An unpinned column stays reachable through scrolling.
+    const optional = [qa, history];
+    const trailing = optional.filter(column => !column.pinned).concat(optional.filter(column => column.pinned),
+      { key: "current", width: currentWidth, pinned: currentWidth > 0 });
+    let offset = 0;
+    for (const column of trailing.slice().reverse()) {
+      if (!column.pinned) continue;
+      column.offset = offset;
+      offset += column.width;
+    }
+    return { pointWidth, dataMinWidth: compact ? 138 : 165, trailing };
+  }
+
+  const api = { plan, scrollOffset, scrollState, columns, retestColumns };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.QaReportSharedTableLayout = api;
 })(typeof window === "object" ? window : globalThis);

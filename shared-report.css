@@ -987,6 +987,8 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .retest-current-column .retest-fields:not(.is-editable) .answer-comment-view { padding: 0; border: 0; min-height: auto; }
 #report .retest-current-column :is(.correction-status, .correction-comment) { background: transparent; }
 #report .retest-current-column .correction-comment.is-editable { height: auto; }
+#report .retest-current-column .answer-comment-input { min-height: 7.5rem; }
+#report[data-retest-table] .column-pin:disabled { opacity: .45; }
 #report .retest-current-column .retest-comment { display: block; resize: vertical; }
 #report .retest-current-column .correction-comment:focus-within { outline: 0; }
 #report .retest-current-column :is(.retest-comment, .answer-comment-input):focus { outline: 2px solid var(--accent); outline-offset: -1px; }
@@ -1045,8 +1047,6 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
   #report #workflow-action { max-width: 148px; }
 }
 
-#report .retest-history-column .column-pin:not(:hover) { color: inherit; }
-#report .retest-history-column .column-pin svg { width: 16px; height: 16px; }
 #report[data-retest-table] .report-section { border-color: var(--line); }
 #report .retest-current-column .correction-status.is-editable select {
   background: var(--surface);

@@ -317,29 +317,27 @@
   });
   let reportLayoutKey;
   let sectionLayouts = [];
-  const previousRetestLabel = Retest.historyLabel;
   const pins = createColumnPins(view, syncReportLayout, {
     replyStatus: [".response-status", "Статус ответа"],
     replyComment: [".response-comment", "Комментарий к ответу"],
-    previousRetest: [".previous-retest", previousRetestLabel],
+    previousRetest: [".retest-history-column", Retest.historyLabel],
   });
   function layoutRetestTables(viewportWidth) {
     const key = JSON.stringify([viewportWidth, answerView, pins.state, sections.map(section => section.element.hidden)]);
     if (key === reportLayoutKey) return;
     reportLayoutKey = key;
-    const pointWidth = viewportWidth < 620 ? 48 : 64;
-    const statusWidth = viewportWidth < 620 ? 106 : 126;
-    const historyWidth = answerView === "table" ? Math.min(520, Math.max(300, Math.round(viewportWidth * .30))) : 0;
-    const currentWidth = historyWidth && !isFinalWorkflow() ? (viewportWidth < 620 ? 235 : 270) : 0;
-    const fieldWidth = viewportWidth < 620 ? 138 : 165;
-    const fixed = pointWidth + statusWidth + historyWidth + currentWidth;
+    const { pointWidth, dataMinWidth, trailing } = window.QaReportSharedTableLayout.retestColumns({
+      viewportWidth, pointPinned: pins.state.point, qaPinned: pins.state.qa, historyPinned: pins.state.previousRetest,
+      showHistory: answerView === "table", showCurrent: answerView === "table" && !isFinalWorkflow(),
+    });
+    const fixed = pointWidth + trailing.reduce((sum, column) => sum + column.width, 0);
     const canvasWidth = Math.max(viewportWidth, ...sections.filter(section => !section.element.hidden)
-      .map(section => fixed + section.columnCount * fieldWidth));
+      .map(section => fixed + section.columnCount * dataMinWidth));
     const root = document.getElementById("report-sections");
     root.style.width = canvasWidth + "px";
     root.style.setProperty("--report-viewport-width", viewportWidth + "px");
     for (const section of sections) {
-      const width = Math.max(fixed + section.columnCount * fieldWidth, canvasWidth);
+      const width = Math.max(fixed + section.columnCount * dataMinWidth, canvasWidth);
       const regularWidth = section.columnCount ? (width - fixed) / section.columnCount : 0;
       const dataWidths = section.columnCount === 3 ? [regularWidth * .9, regularWidth * 1.14, regularWidth * .96]
         : Array(section.columnCount).fill(regularWidth);
@@ -347,24 +345,41 @@
       table.style.width = width + "px";
       let group = table.querySelector("colgroup");
       if (!group) { group = element("colgroup"); table.prepend(group); }
-      const widths = [pointWidth, ...dataWidths, statusWidth];
-      if (historyWidth) widths.push(historyWidth);
-      if (currentWidth) widths.push(currentWidth);
+      const widths = [pointWidth + (section.columnCount ? 0 : width - fixed), ...dataWidths,
+        ...trailing.filter(column => column.width).map(column => column.width)];
       group.replaceChildren(...widths.map(width => {
         const col = element("col");
         col.style.width = width + "px";
         return col;
       }));
-      // Avoid pins covering the entire scrollport on narrow screens.
-      const historyPinned = historyWidth && pins.state.previousRetest && viewportWidth >= historyWidth + currentWidth + statusWidth + 170;
-      const statusPinned = pins.state.qa && viewportWidth >= pointWidth + statusWidth + historyWidth + currentWidth + 100;
+
       for (const row of table.rows) {
-        const number = row.cells[0], status = row.querySelector(".qa-status"), history = row.querySelector(".previous-retest");
-        number.toggleAttribute("data-retest-pin-start", Boolean(pins.state.point));
-        status.toggleAttribute("data-retest-pin-end", statusPinned);
-        status.style.setProperty("--retest-pin-end", (currentWidth + (historyPinned ? historyWidth : 0)) + "px");
-        history.style.setProperty("--retest-pin-end", currentWidth + "px");
-        history.toggleAttribute("data-retest-pin-end", Boolean(historyPinned));
+        row.cells[0].toggleAttribute("data-retest-pin-start", Boolean(pins.state.point));
+        const cells = {
+          qa: row.querySelector(".qa-status"),
+          previousRetest: row.querySelector(".retest-history-column"),
+          current: row.lastElementChild,
+        };
+        // Keep the active editor in the last cell so toggling another pin never moves its DOM.
+        for (const column of trailing) {
+          const cell = cells[column.key];
+          cell.toggleAttribute("data-retest-pin-end", Boolean(column.pinned));
+          if (column.pinned) cell.style.setProperty("--retest-pin-end", column.offset + "px");
+          else cell.style.removeProperty("--retest-pin-end");
+        }
+        const [first, second] = trailing;
+        if (cells[first.key].nextElementSibling !== cells[second.key]) row.insertBefore(cells[first.key], cells[second.key]);
+      }
+
+      for (const column of trailing) {
+        const button = table.tHead.querySelector(`[data-pin-column="${column.key}"]`);
+        if (!button) continue;
+        button.disabled = !column.canPin;
+        const name = column.key === "qa" ? "Статус" : Retest.historyLabel;
+        button.setAttribute("aria-pressed", String(column.pinned));
+        button.title = column.canPin ? `${column.pinned ? "Открепить" : "Закрепить"} столбец «${name}»` :
+          `На этой ширине нет места для закрепления столбца «${name}»`;
+        button.setAttribute("aria-label", button.title);
       }
     }
   }
@@ -2286,7 +2301,7 @@
     statusCell.append(statusTag(row.status));
     if (!section.columns.length && bugs.children.length) statusCell.append(bugs);
     tr.append(statusCell);
-    const historyCell = workflow && element("td", "report-cell previous-retest retest-history-column");
+    const historyCell = workflow && element("td", "report-cell retest-history-column");
     if (historyCell) {
       historyCell.append(element("div", "retest-timeline"));
       tr.append(historyCell);
@@ -2446,7 +2461,7 @@
       const table = node.querySelector("table");
       const head = table.tHead.rows[0];
       if (workflow) {
-        const header = element("th", "report-cell previous-retest retest-history-column", Retest.historyLabel);
+        const header = element("th", "report-cell retest-history-column", Retest.historyLabel);
         header.scope = "col";
         const current = element("th", "report-cell retest-current-column", isRetest() ? "Текущий ретест" : "Текущая доработка");
         current.scope = "col";
@@ -2458,14 +2473,6 @@
         head.querySelector(".qa-status").before(spacer);
       }
       pins.attach(table);
-      if (workflow) {
-        const icon = head.querySelector(".retest-history-column .column-pin svg");
-        if (icon) {
-          const glyph = document.createElementNS("http://www.w3.org/2000/svg", "use");
-          glyph.setAttribute("href", "#shared-icon-history");
-          icon.replaceChildren(glyph);
-        }
-      }
       root.append(node);
       layoutObserver.observe(table);
       const active = workflow?.handoff?.corrections;

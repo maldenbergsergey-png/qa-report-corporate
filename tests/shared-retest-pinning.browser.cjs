@@ -1,0 +1,129 @@
+const { chromium } = require(process.env.QA_REPORT_PLAYWRIGHT || "playwright");
+const assert = require("node:assert/strict");
+const fs = require("node:fs/promises");
+const path = require("node:path");
+const { fixture } = require("./helpers/shared-report-server.cjs");
+
+async function main() {
+  const cleanup = [];
+  const f = await fixture({ after: fn => cleanup.push(fn) });
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
+    const page = await context.newPage();
+    page.setDefaultTimeout(10000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await context.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "synthetic-fixture-csrf" } }));
+    await context.route("**/api/shared-reports/" + f.publication.id, async route => {
+      const response = await route.fetch();
+      const data = await response.json();
+      const { report } = data;
+      const section = report.sections[0];
+      for (const [index, label] of ["Шаги", "Ожидаемый результат", "Фактический результат", "Комментарий", "Данные", "Устройство"].entries()) {
+        const id = "field-" + index;
+        section.columns.push({ id, label });
+        section.rows[0].cells[id] = { text: "Подробности проверки доступны при прокрутке." };
+      }
+      report.workflow = { round: 1, rounds: [1], phase: "corrections", canClose: true, required: [], results: [] };
+      await route.fulfill({ response, json: data });
+    });
+    await page.goto(f.url(f.publication.replyToken));
+    const viewport = page.locator(".report-content");
+    const table = page.locator(".report-table");
+    await table.locator("th.retest-current-column[data-retest-pin-end]").waitFor();
+    const pin = name => table.locator(`thead button[data-pin-column="${name}"]`);
+    const editor = page.getByRole("textbox", { name: "Комментарий к пункту 1.1", exact: true });
+
+    function geometry(position) {
+      return viewport.evaluate((element, position) => {
+        element.scrollLeft = (element.scrollWidth - element.clientWidth) * position;
+        const bounds = node => {
+          const { left, right, width } = node.getBoundingClientRect();
+          return { left, right, width };
+        };
+        const header = element.querySelector("thead tr");
+        const row = element.querySelector("tbody tr");
+        const range = node => [...node.children].filter(cell => cell.hasAttribute("data-retest-pin-end")).map(bounds);
+        return {
+          max: element.scrollWidth - element.clientWidth,
+          scroll: element.scrollLeft,
+          edge: element.getBoundingClientRect().left + element.clientLeft + element.clientWidth,
+          firstData: bounds(header.cells[1]),
+          header: range(header),
+          row: range(row),
+          history: bounds(header.querySelector(".retest-history-column")),
+        };
+      }, position);
+    }
+
+    function near(a, b) { assert.ok(Math.abs(a - b) < 1.5, `${a} is not close to ${b}`); }
+    async function checkPinned(expected) {
+      await page.waitForFunction(count => document.querySelectorAll("thead [data-retest-pin-end]").length === count, expected);
+      const start = await geometry(0);
+      assert.ok(start.max > 100, "The fixture must overflow horizontally");
+      for (const position of [0, 0.45, 1]) {
+        const result = await geometry(position);
+        assert.equal(result.header.length, expected);
+        assert.equal(result.row.length, expected);
+        near(start.firstData.left - result.firstData.left, result.scroll);
+        near(result.header.at(-1).right, result.edge);
+        result.header.forEach((cell, index) => {
+          near(cell.left, start.header[index].left);
+          near(cell.left, result.row[index].left);
+          if (index) near(result.header[index - 1].right, cell.left);
+        });
+      }
+    }
+
+    assert.equal(await pin("qa").getAttribute("aria-pressed"), "true");
+    assert.equal(await pin("previousRetest").getAttribute("aria-pressed"), "true");
+    assert.ok((await editor.boundingBox()).height >= 120);
+    assert.ok((await editor.boundingBox()).width >= 330);
+    await checkPinned(3);
+
+    await pin("previousRetest").click();
+    assert.equal(await pin("previousRetest").getAttribute("aria-pressed"), "false");
+    await checkPinned(2);
+    assert.ok((await geometry(0)).history.left > (await geometry(1)).history.left + 100);
+    await pin("previousRetest").click();
+    await pin("qa").click();
+    await checkPinned(2);
+    await pin("previousRetest").click();
+    await checkPinned(1);
+    await pin("previousRetest").click();
+    await pin("qa").click();
+    await checkPinned(3);
+
+    const note = "Увеличенное поле сохраняет обычные ответы.\n" + "Дополнительная строка проверки.\n".repeat(12);
+    const saved = page.waitForResponse(response => response.url().endsWith("/answers") && response.ok());
+    await editor.fill(note);
+    await saved;
+    assert.match((await f.read()).data.report.answers[0].comment, /Дополнительная строка проверки/);
+    assert.ok((await editor.boundingBox()).height > 120);
+    if (process.env.QA_REPORT_SCREENSHOT_DIR) {
+      await fs.mkdir(process.env.QA_REPORT_SCREENSHOT_DIR, { recursive: true });
+      await geometry(0.45);
+      await page.screenshot({ path: path.join(process.env.QA_REPORT_SCREENSHOT_DIR, "pinned-columns.png") });
+    }
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await checkPinned(1);
+    assert.equal(await pin("previousRetest").isDisabled(), true);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await checkPinned(3);
+
+    await page.locator('button[data-answer-view="side"]').click();
+    assert.equal(await table.locator("th.retest-current-column").isVisible(), false);
+    assert.match(await editor.innerText(), /Дополнительная строка проверки/);
+    await page.locator('button[data-answer-view="table"]').click();
+    await checkPinned(3);
+    assert.deepEqual(errors, []);
+    console.log("Retest table: pinned geometry, independent controls, narrow viewport and comment saving passed.");
+  } finally {
+    await browser.close();
+    for (const close of cleanup.reverse()) await close();
+  }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });

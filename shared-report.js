@@ -328,7 +328,8 @@
     reportLayoutKey = key;
     const { pointWidth, dataMinWidth, trailing } = window.QaReportSharedTableLayout.retestColumns({
       viewportWidth, pointPinned: pins.state.point, qaPinned: pins.state.qa, historyPinned: pins.state.previousRetest,
-      showHistory: answerView === "table", showCurrent: answerView === "table" && !isFinalWorkflow(),
+      showHistory: answerView === "table" && hasWorkflowHistory(),
+      showCurrent: answerView === "table" && !isFinalWorkflow(),
     });
     const firstPinned = trailing.find(column => column.pinned);
     const fixed = pointWidth + trailing.reduce((sum, column) => sum + column.width, 0);
@@ -365,13 +366,14 @@
         // Keep the active editor in the last cell so toggling another pin never moves its DOM.
         for (const column of trailing) {
           const cell = cells[column.key];
+          if (!cell) continue;
           cell.toggleAttribute("data-retest-pin-end", Boolean(column.pinned));
           cell.toggleAttribute("data-retest-pin-edge", column === firstPinned);
           if (column.pinned) cell.style.setProperty("--retest-pin-end", column.offset + "px");
           else cell.style.removeProperty("--retest-pin-end");
         }
-        const [first, second] = trailing;
-        if (cells[first.key].nextElementSibling !== cells[second.key]) row.insertBefore(cells[first.key], cells[second.key]);
+        const [first, second] = trailing.map(column => cells[column.key]);
+        if (first && second && first.nextElementSibling !== second) row.insertBefore(first, second);
       }
 
       for (const column of trailing) {
@@ -1587,8 +1589,8 @@
     const key = answerKey(sectionId, rowId);
     const pointBinding = pointBindings.get(key) || {};
     let saved = answers.get(key);
-    const statusCell = element(historyCell ? "div" : "td", "correction-status");
-    const commentCell = element(historyCell ? "div" : "td", "correction-comment");
+    const statusCell = element(currentCell ? "div" : "td", "correction-status");
+    const commentCell = element(currentCell ? "div" : "td", "correction-comment");
     const savedStatus = answerStatuses.get(saved?.status) || answerStatuses.get("unreviewed");
     statusCell.dataset.tone = savedStatus.tone;
     commentCell.dataset.tone = savedStatus.tone;
@@ -1981,6 +1983,7 @@
   } catch {}
   const retests = new Map();
   const archivedTimeline = new Map();
+  const hasWorkflowHistory = () => isRetest() || archivedTimeline.size > 0;
   const timelineDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const workflowBar = document.getElementById("workflow");
   const workflowInfo = document.getElementById("workflow-info");
@@ -2308,7 +2311,7 @@
     statusCell.append(statusTag(row.status));
     if (!section.columns.length && bugs.children.length) statusCell.append(bugs);
     tr.append(statusCell);
-    const historyCell = workflow && element("td", "report-cell retest-history-column");
+    const historyCell = hasWorkflowHistory() ? element("td", "report-cell retest-history-column") : null;
     if (historyCell) {
       historyCell.append(element("div", "retest-timeline"));
       tr.append(historyCell);
@@ -2468,12 +2471,15 @@
       const table = node.querySelector("table");
       const head = table.tHead.rows[0];
       if (workflow) {
-        const header = element("th", "report-cell retest-history-column", Retest.historyLabel);
-        header.scope = "col";
+        if (hasWorkflowHistory()) {
+          const header = element("th", "report-cell retest-history-column", Retest.historyLabel);
+          header.scope = "col";
+          head.append(header);
+        }
         const current = element("th", "report-cell retest-current-column", isRetest() ? "Текущий ретест" : "Текущая доработка");
         current.scope = "col";
         current.hidden = Boolean(isFinalWorkflow());
-        head.append(header, current);
+        head.append(current);
       } else {
         const spacer = element("th", "report-scroll-spacer");
         spacer.setAttribute("aria-hidden", "true");

@@ -7,7 +7,7 @@ const { fixture } = require("./helpers/shared-report-server.cjs");
 async function main() {
   const cleanup = [];
   const f = await fixture({ after: fn => cleanup.push(fn) });
-  const browser = await chromium.launch({ headless: true });
+  const browser = await chromium.launch({ headless: true, ignoreDefaultArgs: ["--hide-scrollbars"] });
   try {
     const context = await browser.newContext({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
     const page = await context.newPage();
@@ -15,6 +15,7 @@ async function main() {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     await context.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "synthetic-fixture-csrf" } }));
+    let round = 1;
     await context.route("**/api/shared-reports/" + f.publication.id, async route => {
       const response = await route.fetch();
       const data = await response.json();
@@ -25,7 +26,18 @@ async function main() {
         section.columns.push({ id, label });
         section.rows[0].cells[id] = { text: "Подробности проверки доступны при прокрутке." };
       }
-      report.workflow = { round: 1, rounds: [1], phase: "corrections", canClose: true, required: [], results: [] };
+      // Exercise horizontal pinning with a real vertical scrollbar in both rounds.
+      for (let i = 2; i <= 8; i++) {
+        section.rows.push({ ...section.rows[0], id: "row-" + i, number: "1." + i });
+      }
+      report.workflow = { round, rounds: round === 1 ? [1] : [1, 2], phase: "corrections", canClose: true,
+        required: [], results: [], history: round === 1 ? [] : [{
+          sectionId: section.id, rowId: section.rows[0].id,
+          rounds: [{ round: 1, entries: [
+            { role: "developer", status: "fixed", comment: "Исправили форму" },
+            { role: "tester", status: "НЕ ОК", comment: "Ошибка осталась" },
+          ] }],
+        }] };
       await route.fulfill({ response, json: data });
     });
     await page.goto(f.url(f.publication.replyToken));
@@ -61,7 +73,8 @@ async function main() {
           rowShadows: shadowEdges(row),
           leftShadow: { visible: leftShadow.opacity === "1", offset: parseFloat(leftShadow.left) },
           pinnedPointWidth: header.cells[0].hasAttribute("data-retest-pin-start") ? bounds(header.cells[0]).width : 0,
-          history: bounds(header.querySelector(".retest-history-column")),
+          history: header.querySelector(".retest-history-column")
+            ? bounds(header.querySelector(".retest-history-column")) : null,
         };
       }, position);
     }
@@ -93,6 +106,20 @@ async function main() {
       }
     }
 
+    assert.equal(await table.locator(".retest-history-column").count(), 0);
+    assert.equal(await editor.isVisible(), true);
+    await checkPinned(2);
+    await page.locator('button[data-answer-view="side"]').click();
+    assert.equal(await page.locator("#answer-panel-timeline").isVisible(), false);
+    assert.equal(await editor.isVisible(), true);
+    await page.locator('button[data-answer-view="table"]').click();
+    await checkPinned(2);
+
+    round = 2;
+    f.db.prepare("UPDATE shared_publications SET round_no = ? WHERE id = ?").run(round, f.publication.id);
+    await page.reload();
+    await table.locator("th.retest-history-column").waitFor();
+    assert.match(await table.locator("td.retest-history-column").first().innerText(), /Исправили форму[\s\S]*Ошибка осталась/);
     assert.equal(await pin("qa").getAttribute("aria-pressed"), "true");
     assert.equal(await pin("previousRetest").getAttribute("aria-pressed"), "true");
     assert.ok((await editor.boundingBox()).height >= 120);
@@ -155,7 +182,7 @@ async function main() {
     await page.locator('button[data-answer-view="table"]').click();
     await checkPinned(3);
     assert.deepEqual(errors, []);
-    console.log("Retest table: pinned geometry, scroll shadows, independent controls, narrow viewport and comment saving passed.");
+    console.log("Retest table: first-round visibility, history, pinning, scroll shadows and comment saving passed.");
   } finally {
     await browser.close();
     for (const close of cleanup.reverse()) await close();

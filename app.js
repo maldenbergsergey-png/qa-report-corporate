@@ -2647,9 +2647,6 @@ function renderTable(fragment, section, rowNumbers) {
     totalWidth += column.width;
   });
 
-  bodyColgroup.append(createColumnElement("status-col"));
-  headerColgroup.append(createColumnElement("status-col"));
-  header.append(createStatusHeader(section));
   if (history) {
     const width = Number(history.width) || 420;
     bodyColgroup.append(createColumnElement("retest-history-col", width));
@@ -2661,6 +2658,9 @@ function renderTable(fragment, section, rowNumbers) {
     header.append(th);
     totalWidth += width;
   }
+  bodyColgroup.append(createColumnElement("status-col"));
+  headerColgroup.append(createColumnElement("status-col"));
+  header.append(createStatusHeader(section));
   bodyColgroup.append(createColumnElement("actions-col"));
   headerColgroup.append(createColumnElement("actions-col"));
   const actionsHeader = createHeader("");
@@ -3173,6 +3173,18 @@ function createRowElement(section, row, number) {
     tr.append(td);
   });
 
+  const history = section.columns.find(window.QaReportRetest.isHistoryColumn);
+  if (history) {
+    const cell = document.createElement("td");
+    cell.className = "retest-history-cell";
+    cell.dataset.columnId = history.id;
+    const timeline = document.createElement("div");
+    timeline.className = "retest-timeline";
+    timeline.innerHTML = row.cells[history.id] || "";
+    cell.append(timeline);
+    tr.append(cell);
+  }
+
   const statusCell = document.createElement("td");
   statusCell.className = "status-cell";
   const statusSelect = createStatusSelect(row.status);
@@ -3194,17 +3206,6 @@ function createRowElement(section, row, number) {
   });
   statusCell.append(statusControl);
   tr.append(statusCell);
-  const history = section.columns.find(window.QaReportRetest.isHistoryColumn);
-  if (history) {
-    const cell = document.createElement("td");
-    cell.className = "retest-history-cell";
-    cell.dataset.columnId = history.id;
-    const timeline = document.createElement("div");
-    timeline.className = "retest-timeline";
-    timeline.innerHTML = row.cells[history.id] || "";
-    cell.append(timeline);
-    tr.append(cell);
-  }
 
   const actions = document.createElement("td");
   actions.className = "row-actions";
@@ -3847,10 +3848,22 @@ function removeExportAttachments(container, options = {}) {
   imageLinks.forEach((link) => link.replaceWith(...link.childNodes));
 }
 
+function prepareRetestHistoryForJira(container) {
+  for (const date of container.querySelectorAll(".retest-event-meta > .retest-event-date")) {
+    date.before(" · ");
+  }
+  for (const status of container.querySelectorAll(".retest-event > .retest-status-chip")) {
+    const line = document.createElement("div");
+    status.before(line);
+    line.append(status);
+  }
+}
+
 function htmlToWiki(html, options = {}) {
   const { protect = value => value, forPublication = false } = options;
   const container = document.createElement("div");
   container.innerHTML = html || "";
+  if (forPublication && options.retestHistory) prepareRetestHistoryForJira(container);
   removeExportAttachments(container, options);
   function childrenToWiki(parent) {
     const parts = [];
@@ -4080,7 +4093,14 @@ function generateMarkup(options = {}) {
       `||${["Номер", ...section.columns.map((column) => escapeWikiNotEquals(publicationText(column.title || "Без названия"))), "Статус"].join("||")}||`,
     );
     rows.forEach((row) => {
-      const values = section.columns.map((column) => column.type === "tags" ? window.QaReportTags.read(row.cells[column.id]).map(value => `{color:#505f79}${window.QaReportTags.wiki(value)}{color}`).join("\\\\ ") : jiraCell(row.cells[column.id] || "", options));
+      const values = section.columns.map(column => {
+        const value = row.cells[column.id] || "";
+        if (column.type === "tags") {
+          return window.QaReportTags.read(value).map(text => `{color:#505f79}${window.QaReportTags.wiki(text)}{color}`).join("\\\\ ");
+        }
+        const retestHistory = forPublication && window.QaReportRetest.isHistoryColumn(column);
+        return jiraCell(value, retestHistory ? { ...options, retestHistory } : options);
+      });
       const status = `{color:${STATUS_META[row.status].jiraColor}}*${row.status}*{color}`;
       lines.push(`|${[jiraCell(escapeHtml(rowNumbers.get(row.id)), {forPublication}), ...values, status].join("|")}|`);
     });
@@ -4364,11 +4384,7 @@ function applyPinnedColumns() {
 function updatePinnedColumnOffsets() {
   elements.sections.querySelectorAll(".check-section").forEach((section) => {
     const actionsWidth = section.querySelector(".section-header-table .actions-header")?.getBoundingClientRect().width || 40;
-    const history = section.querySelector(".section-header-table .retest-history-header");
-    const historyWidth = history?.getBoundingClientRect().width || 0;
-    const roomToPin = section.clientWidth >= actionsWidth + historyWidth + 300;
-    section.classList.toggle("retest-status-unpinned", Boolean(history) && !roomToPin);
-    const actionsOffset = `${actionsWidth + historyWidth}px`;
+    const actionsOffset = `${actionsWidth}px`;
     if (section.style.getPropertyValue("--pinned-status-right") !== actionsOffset) {
       section.style.setProperty("--pinned-status-right", actionsOffset);
     }

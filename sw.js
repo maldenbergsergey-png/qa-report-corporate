@@ -1,6 +1,6 @@
 // Corporate navigation ALWAYS reaches the server's existing session gate.
 // No editor HTML, user data, login responses or API results are cached.
-const CACHE_NAME = 'qa-report-corporate-assets-v229';
+const CACHE_NAME = 'qa-report-corporate-assets-v230';
 const SHELL = [
   "/share-exclusions.js?v=1", "/share-exclusions.css?v=1",
   "/checklist-tags.js?v=14", "/checklist-tags.css?v=19",
@@ -32,9 +32,9 @@ const SHELL = [
   "/checklist-table.js?v=4",
   "/icons/icon-192.png?v=2", "/icons/icon-512.png?v=2",
   "/icons/brand-light.png?v=2", "/icons/brand-dark.png",
-  '/report-view.css?v=10', '/report-view.js?v=18', '/styles.css?v=176', '/app.js?v=208', '/pwa.js?v=6',
+  '/report-view.css?v=10', '/report-view.js?v=18', '/styles.css?v=177', '/app.js?v=209', '/pwa.js?v=6',
   '/jira-markup-import.js?v=15', '/checklist-selection.js?v=7',
-  '/checklist-numbering.js?v=4', '/release-notes.js?v=174',
+  '/checklist-numbering.js?v=4', '/release-notes.js?v=175',
   '/favicon.svg?v=2', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',
 ];
 self.addEventListener('install', event => {

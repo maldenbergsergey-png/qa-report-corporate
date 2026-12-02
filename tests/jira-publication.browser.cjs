@@ -113,6 +113,7 @@ let child, browser;
     assert.equal(conversion.adf.find(node => node.type === 'codeBlock').content[0].text, '{"id": {"value": 1}}');
     assert.ok(!text.includes(String.raw`\[id\]`), 'ADF contains no wiki escapes');
   }
+  await page.click('#reportContextEdit');
   await page.fill('#issueUrl', '');
   assert.equal(await page.locator('#publishButton').innerText(), 'Указать задачу');
   await page.click('#publicationMenuButton'); await page.click('#publishButton');
@@ -120,16 +121,81 @@ let child, browser;
   await page.fill('#issueUrl', 'https://example.test/not-a-task');
   assert.equal(await page.locator('#trackerPublication [data-publication-status]').innerText(), 'Проверьте ссылку на задачу');
   await page.fill('#issueUrl', 'https://jira.example/browse/QA-1');
-  await page.fill('#environment', 'STAGE {zone}'); await page.selectOption('#overallStatus', 'НЕ ОК');
+  await page.click('#reportEnvironmentButton'); await page.fill('#environment', 'STAGE {zone}');
+  await page.click('#reportStatusButton'); await page.locator('#overallStatusOptions [data-value="НЕ ОК"]').click();
   await page.locator('.cell-editor').first().fill('GET /api/items/{id}');
   await page.evaluate(() => {
     document.querySelector('.section-title').value = 'Endpoints {group}';
     document.querySelector('th[data-column-id] input').value = 'Check {column}';
     elements.introEditor.innerHTML = '<p>Description {context}</p><pre class="cell-code-block"><code>{"id": 1}</code></pre>';
     collectDocumentFields();
+    const retest = window.QaReportRetest;
+    const section = draft.sections[0];
+    const row = section.rows[0];
+    const rounds = [
+      { round: 1, entries: [
+        { role: 'developer', status: 'fixed', comment: 'Исправили форму', updatedAt: '2026-12-02T09:00:00Z' },
+        { role: 'tester', status: 'НЕ ОК', comment: 'Ошибка осталась', updatedAt: '2026-12-02T10:00:00Z' },
+      ] },
+      { round: 2, entries: [
+        { role: 'tester', status: 'OK', comment: 'Проверка пройдена', updatedAt: '2026-12-02T11:00:00Z' },
+      ] },
+    ];
+    retest.applyMerge({ changes: [{ section, row, rounds }] }, { id: 'a'.repeat(32) },
+      escapeHtml, value => value.slice(11, 16));
+    for (const column of section.columns) if (!retest.isHistoryColumn(column)) column.width = 950;
+    draft.pinnedColumns = { number: true, status: true };
+    renderSections();
   });
+  const editorScroll = page.locator('.table-scroll').first();
+  for (const width of [1440, 600]) {
+    await page.setViewportSize({ width, height: 1000 });
+    for (const position of [0, 0.5, 1]) {
+      const geometry = await editorScroll.evaluate(async (scroll, position) => {
+        const max = scroll.scrollWidth - scroll.clientWidth;
+        scroll.scrollLeft = max * position;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const section = scroll.closest('.check-section');
+        const rect = selector => section.querySelector(selector).getBoundingClientRect();
+        return { max, statusLeft: rect('.status-cell').left, status: rect('.status-cell').right, header: rect('.status-header').right,
+          actions: rect('.row-actions').left, actionsHeader: rect('.actions-header').left,
+          history: rect('.retest-history-cell').right };
+      }, position);
+      assert.ok(geometry.max > 150);
+      assert.ok(Math.abs(geometry.status - geometry.actions) < 1.5, 'Pinned body columns are adjacent');
+      assert.ok(Math.abs(geometry.header - geometry.actionsHeader) < 1.5, 'Pinned header columns are adjacent');
+      assert.ok(Math.abs(geometry.status - geometry.header) < 1.5, 'Status header aligns with its body');
+      if (position === 1) assert.ok(geometry.history - geometry.statusLeft < 1.5, 'Scroll reveals the history before status');
+    }
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await editorScroll.evaluate(scroll => { scroll.scrollLeft = 0; });
   const publicationSource = await page.evaluate(() => JSON.stringify(draftContentSnapshot()));
-  const preparedWiki = await page.evaluate(() => generateMarkup({forPublication: true}));
+  const { preparedWiki, optInWiki, importedHistory, defaultAdf, optInAdf } = await page.evaluate(() => {
+    const preparedWiki = trackerPublicationBody('wiki', {});
+    const optInWiki = trackerPublicationBody('wiki', { includeRetestColumns: true });
+    const section = parseJiraMarkup(optInWiki).sections[0];
+    const history = section.columns.find(column => column.title === 'Доработка и ретест');
+    const adf = typeof generateAdfDocument === 'function';
+    return { preparedWiki, optInWiki, importedHistory: history && section.rows[0].cells[history.id],
+      defaultAdf: adf && trackerPublicationBody('adf', {}),
+      optInAdf: adf && trackerPublicationBody('adf', { includeRetestColumns: true }) };
+  });
+  assert.doesNotMatch(preparedWiki, /Доработка и ретест|Исправили форму|Ошибка осталась/);
+  assert.match(optInWiki, /\|\|Доработка и ретест\|\|Статус\|\|/);
+  assert.ok(optInWiki.includes('*Разработчик* · 09:00'));
+  assert.match(importedHistory, /Доработка 1[\s\S]*Исправили форму[\s\S]*Ошибка осталась[\s\S]*Доработка 2[\s\S]*Проверка пройдена/);
+  if (optInAdf) {
+    assert.doesNotMatch(JSON.stringify(defaultAdf), /Доработка и ретест|Исправили форму/);
+    const rows = optInAdf.content.find(node => node.type === 'table').content;
+    const index = rows[0].content.findIndex(cell => cell.content[0].content[0].text === 'Доработка и ретест');
+    assert.ok(index >= 0);
+    assert.deepEqual(rows[1].content[index].content.map(paragraph => paragraph.content[0].text), [
+      'Доработка 1', 'Разработчик · 09:00', 'Исправлено', 'Исправили форму',
+      'Тестировщик · 10:00', 'НЕ ОК', 'Ошибка осталась', 'Доработка 2',
+      'Тестировщик · 11:00', 'OK', 'Проверка пройдена',
+    ]);
+  }
   for (const literal of [String.raw`STAGE \[zone\]`, String.raw`Endpoints \[group\]`,
     String.raw`Check \[column\]`, String.raw`Description \[context\]`, String.raw`/api/items/\[id\]`,
     '{code}\n{"id": 1}\n{code}']) assert.ok(preparedWiki.includes(literal), literal);
@@ -139,7 +205,10 @@ let child, browser;
     for (const literal of ['STAGE [zone]', 'Endpoints [group]', 'Check [column]', 'Description [context]', '/api/items/[id]']) assert.ok(adf.includes(literal), literal);
     assert.equal(await page.evaluate(() => JSON.stringify(draftContentSnapshot())), publicationSource);
   }
-  await page.click('#publicationMenuButton'); await page.click('#publishButton'); await page.click('#acceptPublishScopeButton');
+  await page.click('#publicationMenuButton'); await page.click('#publishButton');
+  assert.equal(await page.locator('#publishIncludeRetest').isVisible(), true);
+  assert.equal(await page.locator('#publishIncludeRetest').isChecked(), false);
+  await page.click('#acceptPublishScopeButton');
   await page.waitForFunction(() => !publishInProgress);
   assert.equal(creates, 1); assert.equal(await page.locator('#publishButton').innerText(), 'Открыть в Jira');
   assert.equal(comments.get('10001'), preparedWiki, 'Jira receives the converted comment');
@@ -170,9 +239,13 @@ let child, browser;
   await page.locator('.cell-editor').first().fill('GET /api/items/{id}');
   await page.waitForFunction(() => document.querySelector('#publishButton').textContent === 'Открыть в Jira');
   await page.locator('.cell-editor').first().fill('PATCH /api/items/{itemId}');
-  await page.click('#copyMenuButton'); await page.click('#publishExportButton'); await page.click('#acceptPublishScopeButton');
+  await page.click('#copyMenuButton'); await page.click('#publishExportButton');
+  assert.equal(await page.locator('#publishIncludeRetest').isChecked(), false);
+  await page.locator('#publishIncludeRetest').check();
+  await page.click('#acceptPublishScopeButton');
   await page.waitForFunction(() => !publishInProgress);
   assert.equal(creates, 1); assert.equal(updates, 1); assert.equal(preflights, 1);
+  assert.match(comments.get('10001'), /Доработка и ретест[\s\S]*Проверка пройдена/);
   assert.ok(comments.get('10001').includes(String.raw`/api/items/\[itemId\]`), 'Updates also convert the text');
   assert.equal(await page.locator('.cell-editor').first().innerText(), 'PATCH /api/items/{itemId}');
   assert.equal(await page.evaluate(() => draft.jiraPublication.firstPublishedAt), first.firstPublishedAt);
@@ -186,10 +259,14 @@ let child, browser;
   await page.evaluate(() => closeHistory());
   await page.click('#publicationMenuButton'); await page.click('#publishAgainButton');
   assert.equal(await page.locator('#confirmModal').isVisible(), true);
-  await page.click('#acceptConfirmButton'); await page.click('#acceptPublishScopeButton');
+  await page.click('#acceptConfirmButton');
+  assert.equal(await page.locator('#publishIncludeRetest').isChecked(), false, 'A new comment starts with history excluded');
+  await page.click('#acceptPublishScopeButton');
   await page.waitForFunction(() => !publishInProgress);
+  assert.doesNotMatch(comments.get('10002'), /Доработка и ретест|Исправили форму/);
   assert.equal(creates, 2); assert.equal(comments.size, 2); assert.equal(await page.evaluate(() => draft.jiraPublication.parts[0].commentId), '10002');
   await page.click('#publishCancelButton');
+  await page.click('#reportContextEdit');
   await page.fill('#issueUrl', 'https://jira.example/browse/QA-2');
   assert.equal(await page.locator('#publishButton').innerText(), 'Опубликовать в Jira');
   await page.fill('#issueUrl', 'https://jira.example/browse/QA-1');
@@ -270,10 +347,10 @@ let child, browser;
     const button = document.querySelector('#publicationMenuButton').getBoundingClientRect();
     const topbar = document.querySelector('.topbar').getBoundingClientRect();
     const hit = document.elementFromPoint(button.left + button.width / 2, button.top + button.height / 2);
-    return { overlaps: button.top < topbar.bottom && button.bottom > topbar.top, topbarReceivesPointer: !!hit?.closest('.topbar') };
+    return { separated: button.top >= topbar.bottom - 1, actionReceivesPointer: !!hit?.closest('#publicationMenuButton') };
   });
-  assert.equal(scrolled.overlaps, true, 'Scroll fixture must overlap publication action and sticky header');
-  assert.equal(scrolled.topbarReceivesPointer, true, 'Publication action must stay behind the sticky header');
+  assert.equal(scrolled.separated, true, 'Sticky publication action must remain below the header');
+  assert.equal(scrolled.actionReceivesPointer, true, 'Sticky publication action must remain clickable');
   if (screenshots) await page.screenshot({ animations: 'disabled', path: path.join(screenshots, `${corporate ? 'corporate' : 'public'}-scrolled-header.png`) });
   await page.evaluate(() => { document.querySelector('#publicationScrollFixture').remove(); window.scrollTo(0, 0); });
   // The current binding survives access and temporary failures.

@@ -190,9 +190,10 @@
 .report-preview .toolbar-select select { background: var(--surface); }
 .report-preview :is(.report-cell, .intro-content) > :first-child { margin-top: 0; }
 .report-preview :is(.report-cell, .intro-content) > :last-child { margin-bottom: 0; }
-.report-preview :is(.report-cell, .intro-content) p { margin-block: 0 .45em; }
-.report-preview :is(.report-cell, .intro-content) ul,
-.report-preview :is(.report-cell, .intro-content) ol { padding-inline-start: 1.5em; }
+:is(.report-preview :is(.report-cell, .intro-content), .report-rich-text) p { margin-block: 0 .45em; }
+:is(.report-preview :is(.report-cell, .intro-content), .report-rich-text) :is(ul, ol):not(.files) { padding-inline-start: 1.5em; }
+.report-rich-text > :first-child { margin-top: 0; }
+.report-rich-text > :last-child { margin-bottom: 0; }
 .qa-report-view :is(.report-code-block, .report-inline-code) {
   background: var(--code-surface, var(--canvas));
   font-family: ui-monospace, "SFMono-Regular", Consolas, monospace;

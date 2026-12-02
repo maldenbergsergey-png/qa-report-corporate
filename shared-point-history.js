@@ -1,4 +1,5 @@
 const { createHash, randomUUID } = require("node:crypto");
+const { mapAttachments } = require("./report-text-format");
 
 const hash = value => createHash("sha256").update(JSON.stringify(value)).digest("hex");
 const parse = value => value == null ? null : JSON.parse(value);
@@ -392,7 +393,11 @@ function create(db) {
     }
     for (const cell of Object.values(restored.cells)) {
       cell.attachments = (cell.attachments || []).map(id => renamed.get(id) || id);
-      for (const fragment of cell.fragments || []) if (fragment.type === "attachment") fragment.id = renamed.get(fragment.id) || fragment.id;
+      if (renamed.size && cell.fragments) {
+        cell.fragments = mapAttachments(cell.fragments, fragment => ({
+          ...fragment, id: renamed.get(fragment.id) || fragment.id,
+        }));
+      }
     }
     const usedNumbers = new Set(snapshot.sections.flatMap(section => section.rows.map(row => row.number)));
     if (usedNumbers.has(restored.number)) {

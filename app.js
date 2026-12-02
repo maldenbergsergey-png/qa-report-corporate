@@ -843,10 +843,7 @@ function sanitizeDraftHtmlField(owner, key, previousOwner) {
 function sanitizeRichHtml(value) {
   const template = document.createElement("template");
   template.innerHTML = String(value || "");
-  const allowedTags = new Set([
-    "A", "BR", "CODE", "DIV", "EM", "FIGURE", "H1", "H2", "H3", "IMG", "LI",
-    "OL", "P", "PRE", "S", "SPAN", "STRONG", "SUB", "SUP", "U", "UL",
-  ]);
+  const format = window.QaReportTextFormat;
   const allowedAttributes = new Set([
     "alt", "class", "contenteditable", "data-align", "data-attachment-id", "data-file-extension",
     "data-file-name", "data-file-size", "data-jira-id", "data-jira-name", "data-jira-thumbnail",
@@ -864,11 +861,13 @@ function sanitizeRichHtml(value) {
       return "";
     }
   };
-  template.content.querySelectorAll("*").forEach((node) => {
-    if (!allowedTags.has(node.tagName)) {
+  template.content.querySelectorAll("*").forEach((original) => {
+    const node = format.normalizeLegacyFont(original);
+    if (!format.isTextElement(node) && !["FIGURE", "IMG", "PRE"].includes(node.tagName)) {
       node.replaceWith(...node.childNodes);
       return;
     }
+    const styles = format.readStyles(node);
     [...node.attributes].forEach((attribute) => {
       const name = attribute.name.toLowerCase();
       if (name.startsWith("on") || !allowedAttributes.has(name)) node.removeAttribute(attribute.name);
@@ -892,12 +891,11 @@ function sanitizeRichHtml(value) {
       if (!dataUrl) node.removeAttribute("data-data-url");
     }
     if (node.hasAttribute("style")) {
-      const color = node.style.color;
       const width = node.style.width;
       node.removeAttribute("style");
-      if (color && /^(?:#[0-9a-f]{3,8}|rgb\([\d\s,.%]+\)|rgba\([\d\s,.%]+\))$/i.test(color)) node.style.color = color;
       if (width && /^(?:100|[1-9]?\d(?:\.\d+)?)%$/.test(width)) node.style.width = width;
     }
+    format.applyStyles(node, styles);
   });
   template.content.querySelectorAll(".jira-image-placeholder[data-jira-name]").forEach((placeholder) => {
     placeholder.textContent = placeholder.dataset.jiraName;
@@ -3848,14 +3846,53 @@ function removeExportAttachments(container, options = {}) {
   imageLinks.forEach((link) => link.replaceWith(...link.childNodes));
 }
 
-function prepareRetestHistoryForJira(container) {
-  for (const date of container.querySelectorAll(".retest-event-meta > .retest-event-date")) {
-    date.before(" · ");
-  }
-  for (const status of container.querySelectorAll(".retest-event > .retest-status-chip")) {
-    const line = document.createElement("div");
-    status.before(line);
-    line.append(status);
+function formatRetestHistory(container) {
+  const dateLabel = date => date.replace(/\s+г\.,\s*(?=\d{1,2}:\d{2})/u, " · ");
+  for (const round of container.querySelectorAll(".retest-round")) {
+    let heading = round.querySelector(":scope > .retest-round-label");
+    if (!heading) {
+      const number = /\bretest-round-[a-f0-9]{32}-(\d+)\b/.exec(round.className)?.[1];
+      if (number) {
+        heading = document.createElement("div");
+        heading.className = "retest-round-label";
+        heading.textContent = "Доработка " + number;
+        round.prepend(heading);
+      }
+    }
+    const events = [...round.querySelectorAll(":scope > .retest-event")];
+    const dates = events.map(event => event.querySelector(".retest-event-meta > .retest-event-date")?.textContent.trim());
+    const sharedDate = heading && dates[0] && dates.every(date => date === dates[0]) ? dates[0] : "";
+    if (heading) {
+      const title = document.createElement("strong");
+      title.textContent = heading.textContent;
+      heading.replaceChildren(title);
+      if (sharedDate) heading.append(" · " + dateLabel(sharedDate));
+    }
+    for (const [index, event] of events.entries()) {
+      const heading = event.querySelector(":scope > .retest-event-meta");
+      if (!heading) continue;
+      const role = heading.querySelector("strong");
+      const status = event.querySelector(":scope > .retest-status-chip");
+      heading.replaceChildren(event.classList.contains("retest-event-tester") ? "Ретест" : role?.textContent || "Разработчик");
+      if (status) {
+        const strong = document.createElement("strong");
+        strong.textContent = status.textContent;
+        status.replaceChildren(strong);
+        const color = status.classList.contains("retest-tone-positive") ? STATUS_META.OK.jiraColor
+          : status.classList.contains("retest-tone-negative") ? STATUS_META["НЕ ОК"].jiraColor
+          : status.classList.contains("retest-tone-warning") ? STATUS_META["ТРЕБУЕТ УТОЧНЕНИЯ"].jiraColor : "";
+        if (color) status.style.color = color;
+        heading.append(" — ", status);
+      }
+      if (!sharedDate && dates[index]) heading.append(" · " + dateLabel(dates[index]));
+      const comment = event.querySelector(":scope > p.retest-event-comment");
+      if (comment) {
+        const line = document.createElement("div");
+        line.className = comment.className;
+        line.append(...comment.childNodes);
+        comment.replaceWith(line);
+      }
+    }
   }
 }
 
@@ -3863,7 +3900,7 @@ function htmlToWiki(html, options = {}) {
   const { protect = value => value, forPublication = false } = options;
   const container = document.createElement("div");
   container.innerHTML = html || "";
-  if (forPublication && options.retestHistory) prepareRetestHistoryForJira(container);
+  if (forPublication && options.retestHistory) formatRetestHistory(container);
   removeExportAttachments(container, options);
   function childrenToWiki(parent) {
     const parts = [];

@@ -29,7 +29,7 @@ const end = index.indexOf('<div class="modal-backdrop publish-progress-backdrop"
 assert.ok(start >= 0 && end > start);
 const previewHtml = '<!doctype html><html lang="ru" data-theme="graphite"><head><meta charset="utf-8">'
   + ['styles.css', 'report-view.css', 'status-palette.css'].map(file => `<link rel="stylesheet" href="/${file}">`).join('')
-  + ['tracker-links.js', 'file-preview.js', 'shared-table-layout.js', 'report-view.js'].map(file => `<script defer src="/${file}"></script>`).join('')
+  + ['tracker-links.js', 'file-preview.js', 'shared-table-layout.js', 'report-text-format.js', 'report-view.js'].map(file => `<script defer src="/${file}"></script>`).join('')
   + '</head><body>' + index.slice(start, end) + '</body></html>';
 
 async function verifyFilter(page, { filterId, countId, headingId, expectedTotal = 9 }) {

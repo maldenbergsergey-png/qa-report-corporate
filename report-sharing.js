@@ -3,6 +3,7 @@ const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
 const { loadReportStorage } = require("./report-storage");
 const trackerLinks = require("./tracker-links");
+const textFormat = require("./report-text-format");
 
 const api = "/api/shared-reports";
 const tokenPattern = /^[a-zA-Z0-9_-]{43}$/;
@@ -130,9 +131,26 @@ function commentDocumentJson(value, resolveAttachment) {
 
 function contentFragments(value, attachments) {
   let remaining = maxContentLength;
-  return array(value, 2048).map((item) => {
+  let remainingNodes = 16_384;
+
+  function normalize(item, depth = 0) {
+    if (--remainingNodes < 0 || depth > 64) fail(400, "Форматирование отчёта слишком сложное");
     const type = item?.type;
-    if (!contentFragmentTypes.has(type)) fail(400, "Некорректный фрагмент отчёта");
+    if (type === "rich-text" && depth === 0) {
+      return { type, children: array(item.children, remainingNodes).map(child => normalize(child, depth + 1)) };
+    }
+    if (type === "element" && depth > 0 && textFormat.tags.has(item.tag)) {
+      const tag = item.tag;
+      const styles = textFormat.normalizeStyles(item.styles);
+      const href = tag === "a" && link(item.href);
+      if (tag === "a" && !href) fail(400, "Некорректная ссылка в отчёте");
+      const children = array(item.children, remainingNodes);
+      if (["br", "hr"].includes(tag) && children.length) fail(400, "Некорректное форматирование отчёта");
+      return { type, tag, children: children.map(child => normalize(child, depth + 1)), ...(styles && { styles }), ...(href && { href }) };
+    }
+    if (!contentFragmentTypes.has(type) || (depth > 0 && ["link", "inline-code"].includes(type))) {
+      fail(400, "Некорректный фрагмент отчёта");
+    }
     if (type === "attachment") {
       const id = identifier(item.id);
       if (!attachments.includes(id)) fail(400, "Вложение отсутствует в содержимом отчёта");
@@ -147,7 +165,9 @@ function contentFragments(value, attachments) {
       if (!fragment.href) fail(400, "Некорректная ссылка в отчёте");
     }
     return fragment;
-  });
+  }
+
+  return array(value, 2048).map(item => normalize(item));
 }
 
 const Retest = require("./retest");

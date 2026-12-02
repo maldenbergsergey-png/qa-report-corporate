@@ -146,11 +146,14 @@
   }
   function sanitize(html) {
     const template = document.createElement("template"); template.innerHTML = html;
-    const tags = new Set("A B BR CODE DIV EM FIGURE H1 H2 H3 I IMG LI OL P PRE S SPAN STRONG SUB SUP U UL".split(" "));
+    const format = root.QaReportTextFormat;
     const attributes = new Set("alt class contenteditable data-align data-attachment-id data-file-extension data-file-name data-file-size data-jira-id data-jira-name data-jira-thumbnail data-jira-options data-jira-url data-jira-source-issue data-jira-source-hash data-jira-kind data-jira-exact-url data-language data-mime-type data-qa-code-snippet data-data-url href rel src style target title".split(" "));
-    for (const node of template.content.querySelectorAll("*")) {
-      if (["SCRIPT", "STYLE", "IFRAME", "OBJECT", "EMBED", "SVG", "MATH", "TEMPLATE"].includes(node.tagName)) { node.remove(); continue; }
-      if (!tags.has(node.tagName)) { node.replaceWith(...node.childNodes); continue; }
+    for (const original of template.content.querySelectorAll("*")) {
+      if (!template.content.contains(original)) continue;
+      if (["script", "style", "iframe", "object", "embed", "svg", "math", "template"].includes(original.localName)) { original.remove(); continue; }
+      const node = format.normalizeLegacyFont(original);
+      if (!format.isTextElement(node) && !["FIGURE", "IMG", "PRE"].includes(node.tagName)) { node.replaceWith(...node.childNodes); continue; }
+      const styles = format.readStyles(node);
       for (const attr of [...node.attributes]) if (!attributes.has(attr.name)) node.removeAttribute(attr.name);
       for (const attr of ["href", "data-jira-url", "data-jira-source-issue"]) if (node.hasAttribute(attr)) {
         try { const url = new URL(node.getAttribute(attr)); if (!["http:", "https:", ...(attr === "href" ? ["mailto:"] : [])].includes(url.protocol) || url.username || url.password) throw Error(); }
@@ -159,13 +162,14 @@
       if (node.tagName === "A") { node.setAttribute("rel", "noopener noreferrer"); node.setAttribute("target", "_blank"); }
       if (node.hasAttribute("style")) {
         const style = node.style, values = {};
-        for (const prop of ["color", "background-color", "width", "text-align", "font-weight", "font-style", "text-decoration", "white-space"]) {
+        for (const prop of ["width", "white-space"]) {
           const value = style.getPropertyValue(prop);
           if (value && !/url|expression|var\(|[<>\\]/i.test(value)) values[prop] = value;
         }
         node.removeAttribute("style");
         for (const [prop, value] of Object.entries(values)) node.style.setProperty(prop, value);
       }
+      format.applyStyles(node, styles);
       // A portable file must not initiate external image/file requests on open.
       if (node.hasAttribute("src") && (node.tagName !== "IMG" || !/^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i.test(node.getAttribute("src")))) fail("Изображение не включено в полную копию или имеет неподдерживаемый формат.");
       if (node.hasAttribute("data-data-url") && !/^data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,[a-z0-9+/=]*$/i.test(node.dataset.dataUrl)) fail("Файл не включён в полную копию.");
@@ -331,6 +335,35 @@
     return url.href;
   }
 
+  function sharedRichContent(content, structuredNodes, toCode) {
+    const format = root.QaReportTextFormat;
+    if (!content.querySelector(`[style], [align], font, ${[...format.formattingTags].join(",")}`)) return;
+    let formatted = false;
+
+    function read(node) {
+      if (node.nodeType === Node.TEXT_NODE) return node.data ? [{ type: "text", text: node.data }] : [];
+      if (node.nodeType !== Node.ELEMENT_NODE || node.tagName === "FIGCAPTION") return [];
+      const structured = structuredNodes.get(node);
+      if (structured?.type === "attachment") return [structured];
+      if (node.tagName === "PRE") {
+        const language = node.dataset.language?.slice(0, 80);
+        return [{ type: "code", text: toCode(node), ...(language && { language }) }];
+      }
+      const styles = format.readStyles(node);
+      const href = structured?.href;
+      const children = href && !node.textContent.trim()
+        ? [{ type: "text", text: structured.text }]
+        : Array.from(node.childNodes).flatMap(read);
+      const tag = node.localName === "font" || (node.localName === "a" && !href) ? "span" : node.localName;
+      if (!format.tags.has(tag) || (tag === "span" && !styles)) return children;
+      formatted ||= Boolean(styles) || format.formattingTags.has(tag);
+      return [{ type: "element", tag, children, ...(styles && { styles }), ...(href && { href }) }];
+    }
+
+    const children = Array.from(content.childNodes).flatMap(read);
+    return formatted ? [{ type: "rich-text", children }] : undefined;
+  }
+
   function sharedContentFragments(template, structuredNodes, toText, toCode) {
     const selector = "pre, code, a[href]";
     const nodes = [...template.content.querySelectorAll("*")].filter(node =>
@@ -388,11 +421,15 @@
       }
     }
     restoreWikiLinks(content);
-    for (const anchor of content.querySelectorAll("a[href]")) {
+    const links = Array.from(content.querySelectorAll("a[href]"), anchor => {
       const original = anchor.getAttribute("href");
       const text = anchor.textContent;
       const url = shareUrl(original);
       if (url) structuredNodes.set(anchor, { type: "link", text: text.trim() ? text : url.href, href: url.href });
+      return { anchor, original, text, url };
+    });
+    const richContent = sharedRichContent(content, structuredNodes, toCode);
+    for (const { anchor, original, text, url } of links) {
       const clean = shareLink(url);
       if (text.trim() === original.trim()) anchor.textContent = clean;
       if (clean) anchor.setAttribute("href", clean);
@@ -402,7 +439,7 @@
       for (const name of ["src", "srcset", "poster", "background"]) node.removeAttribute(name);
     });
     const text = toText(template.innerHTML);
-    const fragments = sharedContentFragments(template, structuredNodes, toText, toCode);
+    const fragments = richContent || sharedContentFragments(template, structuredNodes, toText, toCode);
     return { attachments, text, ...(fragments ? { fragments } : {}) };
   }
 
@@ -487,8 +524,8 @@
         completed++;
         onProgress?.(completed);
       }
-      const fragments = part.fragments?.map(fragment => fragment.type === "attachment"
-        ? { type: "attachment", id: attachmentIds[fragment.index] } : fragment);
+      const fragments = part.fragments && root.QaReportTextFormat.mapAttachments(part.fragments,
+        ({ index }) => ({ type: "attachment", id: attachmentIds[index] }));
       return { ...part, ...(fragments && { fragments }), attachments: [...attachments] };
     }
 

@@ -135,9 +135,10 @@ let child, browser;
     const rounds = [
       { round: 1, entries: [
         { role: 'developer', status: 'fixed', comment: 'Исправили форму', updatedAt: '2026-12-02T09:00:00Z' },
-        { role: 'tester', status: 'НЕ ОК', comment: 'Ошибка осталась', updatedAt: '2026-12-02T10:00:00Z' },
+        { role: 'tester', status: 'НЕ ОК', comment: 'Ошибка осталась', updatedAt: '2026-12-02T09:00:00Z' },
       ] },
       { round: 2, entries: [
+        { role: 'developer', status: 'fixed', comment: 'Повторное исправление', updatedAt: '2026-12-02T10:00:00Z' },
         { role: 'tester', status: 'OK', comment: 'Проверка пройдена', updatedAt: '2026-12-02T11:00:00Z' },
       ] },
     ];
@@ -171,29 +172,44 @@ let child, browser;
   await page.setViewportSize({ width: 1440, height: 1000 });
   await editorScroll.evaluate(scroll => { scroll.scrollLeft = 0; });
   const publicationSource = await page.evaluate(() => JSON.stringify(draftContentSnapshot()));
-  const { preparedWiki, optInWiki, importedHistory, defaultAdf, optInAdf } = await page.evaluate(() => {
+  const { preparedWiki, optInWiki, importedHistory, defaultAdf, optInAdf, singleRoundWiki } = await page.evaluate(() => {
     const preparedWiki = trackerPublicationBody('wiki', {});
     const optInWiki = trackerPublicationBody('wiki', { includeRetestColumns: true });
     const section = parseJiraMarkup(optInWiki).sections[0];
     const history = section.columns.find(column => column.title === 'Доработка и ретест');
     const adf = typeof generateAdfDocument === 'function';
-    return { preparedWiki, optInWiki, importedHistory: history && section.rows[0].cells[history.id],
+    const retest = window.QaReportRetest;
+    const historyHtml = retest.timelineHtml([{ round: 1, entries: [{ role: 'tester', status: 'OK' }] }],
+      'a'.repeat(32), escapeHtml, () => '');
+    const singleRoundWiki = jiraCell(historyHtml, { forPublication: true, retestHistory: true });
+    return { preparedWiki, optInWiki, singleRoundWiki, importedHistory: history && section.rows[0].cells[history.id],
       defaultAdf: adf && trackerPublicationBody('adf', {}),
       optInAdf: adf && trackerPublicationBody('adf', { includeRetestColumns: true }) };
   });
   assert.doesNotMatch(preparedWiki, /Доработка и ретест|Исправили форму|Ошибка осталась/);
   assert.match(optInWiki, /\|\|Доработка и ретест\|\|Статус\|\|/);
-  assert.ok(optInWiki.includes('*Разработчик* · 09:00'));
+  assert.ok(optInWiki.includes('*Доработка 1* · 09:00'));
+  assert.ok(singleRoundWiki.startsWith('*Доработка 1*'));
+  assert.equal(optInWiki.match(/09:00/g).length, 1);
+  assert.ok(optInWiki.includes('Разработчик — {color:#14892c}*Исправлено*{color}'));
+  assert.ok(optInWiki.includes('Ретест — {color:#de350b}*НЕ ОК*{color}'));
+  assert.ok(optInWiki.includes('Разработчик — {color:#14892c}*Исправлено*{color} · 10:00'));
+  assert.ok(optInWiki.includes('Ретест — {color:#14892c}*OK*{color} · 11:00'));
   assert.match(importedHistory, /Доработка 1[\s\S]*Исправили форму[\s\S]*Ошибка осталась[\s\S]*Доработка 2[\s\S]*Проверка пройдена/);
   if (optInAdf) {
     assert.doesNotMatch(JSON.stringify(defaultAdf), /Доработка и ретест|Исправили форму/);
     const rows = optInAdf.content.find(node => node.type === 'table').content;
     const index = rows[0].content.findIndex(cell => cell.content[0].content[0].text === 'Доработка и ретест');
     assert.ok(index >= 0);
-    assert.deepEqual(rows[1].content[index].content.map(paragraph => paragraph.content[0].text), [
-      'Доработка 1', 'Разработчик · 09:00', 'Исправлено', 'Исправили форму',
-      'Тестировщик · 10:00', 'НЕ ОК', 'Ошибка осталась', 'Доработка 2',
-      'Тестировщик · 11:00', 'OK', 'Проверка пройдена',
+    const paragraphs = rows[1].content[index].content;
+    assert.deepEqual(paragraphs.map(paragraph => paragraph.content.map(node => node.text).join('')), [
+      'Доработка 1 · 09:00', 'Разработчик — Исправлено', 'Исправили форму',
+      'Ретест — НЕ ОК', 'Ошибка осталась', 'Доработка 2', 'Разработчик — Исправлено · 10:00',
+      'Повторное исправление', 'Ретест — OK · 11:00', 'Проверка пройдена',
+    ]);
+    assert.deepEqual(paragraphs[0].content[0].marks, [{ type: 'strong' }]);
+    assert.deepEqual(paragraphs[3].content.find(node => node.text === 'НЕ ОК').marks, [
+      { type: 'strong' }, { type: 'textColor', attrs: { color: '#de350b' } },
     ]);
   }
   for (const literal of [String.raw`STAGE \[zone\]`, String.raw`Endpoints \[group\]`,

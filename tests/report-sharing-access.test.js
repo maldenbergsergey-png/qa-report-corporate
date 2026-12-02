@@ -59,8 +59,17 @@ test('corporate report links keep sessions, CSRF, author ownership, revisions an
   assert.equal((await call(route + '/answers', { cookie: readerCookies, bearer: publication.replyToken, csrf: csrfToken, body: answer })).status, 200);
   assert.equal((await call(route + '/answers', { cookie: readerCookies, bearer: publication.replyToken, csrf: csrfToken, body: { ...answer, comment: 'stale' } })).status, 409);
   assert.equal((await call(route, { method: 'DELETE', cookie: readerCookies, bearer: publication.ownerToken, csrf: csrfToken })).status, 403);
-  const update = { ...input, publishKey: randomBytes(32).toString('base64url'), update: { id: publication.id, ownerToken: publication.ownerToken } };
+  const formatted = [{ type: 'rich-text', children: [{
+    type: 'element', tag: 'strong', styles: { color: '#de350b' }, children: [{ type: 'text', text: 'Context' }],
+  }] }];
+  const update = { ...input, publishKey: randomBytes(32).toString('base64url'), update: { id: publication.id, ownerToken: publication.ownerToken },
+    snapshot: { ...input.snapshot, intro: { ...input.snapshot.intro, fragments: formatted } } };
   assert.equal((await call('/api/shared-reports/prepare', { cookie: readerCookies, csrf: csrfToken, body: update })).status, 403);
+  const updated = await call('/api/shared-reports/prepare', { cookie: authorCookies, csrf: csrfToken, body: update });
+  assert.equal(updated.status, 200);
+  assert.equal((await updated.json()).publication.id, publication.id);
+  const fresh = await call(route, { cookie: readerCookies, bearer: publication.replyToken });
+  assert.deepEqual((await fresh.json()).report.intro.fragments, formatted);
   assert.equal((await call(route, { method: 'DELETE', cookie: authorCookies, bearer: publication.ownerToken, csrf: csrfToken })).status, 200);
   assert.equal((await call(route, { cookie: readerCookies, bearer: publication.replyToken })).status, 404);
 });

@@ -277,17 +277,17 @@
     };
   }
 
-  const richTags = new Set("A B BR CODE DIV EM FIGCAPTION FIGURE H1 H2 H3 HR I IMG LI OL P S SPAN STRONG SUB SUP U UL".split(" "));
   const raster = /^data:image\/(?:png|jpeg|gif|webp|bmp|x-icon|vnd\.microsoft\.icon|avif);base64,[a-z0-9+/=]+$/i;
   const localFile = /^data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,[a-z0-9+/=]*$/i;
-  const textStyles = ["color", "background-color", "text-align", "font-weight", "font-style", "text-decoration"];
 
   function readContent(target, html, openImage, openFile, openCode, extractCode) {
+    const format = root.QaReportTextFormat;
     const template = element("template");
     template.innerHTML = html || "";
     template.content.querySelectorAll("script,style,iframe,object,embed,svg,math,template,[data-editor-ui]").forEach(node => node.remove());
-    for (const node of template.content.querySelectorAll("*")) {
-      if (!template.content.contains(node)) continue;
+    for (const original of template.content.querySelectorAll("*")) {
+      if (!template.content.contains(original)) continue;
+      const node = format.normalizeLegacyFont(original);
       if (node.tagName === "PRE") {
         const text = extractCode(node);
         if (text) node.replaceWith(createCodePreview(text, openCode));
@@ -329,13 +329,12 @@
         }
         continue;
       }
-      if (!richTags.has(node.tagName)) {
+      if (!format.isTextElement(node) && !node.matches("figure, figcaption")) {
         node.replaceWith(...node.childNodes);
         continue;
       }
       const href = node.tagName === "A" && safeLink(node.getAttribute("href"));
-      const style = textStyles.map(prop => [prop, node.style.getPropertyValue(prop)])
-        .filter(([, value]) => value && !/url|expression|var\(|[<>\\]/i.test(value));
+      const styles = format.readStyles(node);
       for (const attr of [...node.attributes]) node.removeAttribute(attr.name);
       if (node.tagName === "CODE") node.className = "report-inline-code";
       if (href) {
@@ -343,7 +342,7 @@
         node.target = "_blank";
         node.rel = "noopener noreferrer";
       }
-      for (const [prop, value] of style) node.style.setProperty(prop, value);
+      format.applyStyles(node, styles);
     }
     const present = Boolean(template.content.textContent.trim() || template.content.querySelector("img"));
     if (present) target.append(template.content);

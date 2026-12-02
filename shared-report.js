@@ -1123,12 +1123,40 @@
     return block;
   }
 
+  function appendRichContent(target, fragments, appendAttachment, autoLink = true) {
+    const format = window.QaReportTextFormat;
+    for (const fragment of fragments) {
+      const { type, tag, text } = fragment;
+      if (type === "attachment") appendAttachment(fragment.id, target);
+      else if (type === "code") target.append(codeBlock(text, fragment.language));
+      else if (type === "text") {
+        if (autoLink) appendText(target, text);
+        else target.append(text);
+      } else if (type === "element" && format.tags.has(tag)) {
+        const child = tag === "a" ? externalLink(fragment.href, "") : element(tag);
+        if (!child) continue;
+        if (tag === "a") child.removeAttribute("title");
+        if (tag === "code") child.className = "report-inline-code";
+        format.applyStyles(child, format.normalizeStyles(fragment.styles));
+        appendRichContent(child, fragment.children, appendAttachment, autoLink && tag !== "a" && tag !== "code");
+        target.append(child);
+      }
+    }
+  }
+
   function appendFormattedContent(node, fragments, appendAttachment) {
     let prose;
     for (const [index, fragment] of fragments.entries()) {
       let { type, text } = fragment;
       if (type === "attachment") {
-        appendAttachment(fragment.id);
+        appendAttachment(fragment.id, node);
+        prose = undefined;
+        continue;
+      }
+      if (type === "rich-text") {
+        const rich = element("div", "report-rich-text");
+        appendRichContent(rich, fragment.children, appendAttachment);
+        node.append(rich);
         prose = undefined;
         continue;
       }
@@ -1155,10 +1183,10 @@
   function appendContent(node, content) {
     const attached = (content?.attachments || []).map(id => files.get(id)).filter(Boolean);
     const placed = new Set();
-    if (content?.fragments?.length) appendFormattedContent(node, content.fragments, id => {
+    if (content?.fragments?.length) appendFormattedContent(node, content.fragments, (id, target) => {
       const file = attached.find(file => file.id === id);
       if (!file) return;
-      appendFiles(node, [file]);
+      appendFiles(target, [file]);
       placed.add(id);
     });
     else if (content?.text) {
@@ -1563,12 +1591,12 @@
       const cell = snapshot.row.cells[column.id];
       const part = row.insertCell();
       const placed = new Set();
-      const addFile = id => {
+      const addFile = (id, target = part) => {
         const file = archivedFiles.get(id);
         if (!file) return;
         const list = element("ul", "files");
         list.append(fileItem(file, `/point-files/${snapshot.publicationVersionId}/${encodeURIComponent(id)}`));
-        part.append(list);
+        target.append(list);
         placed.add(id);
       };
       if (cell?.fragments?.length) appendFormattedContent(part, cell.fragments, addFile);
@@ -2301,7 +2329,9 @@
       if (position === 0 && bugs.children.length) td.append(bugs);
       tr.append(td);
     }
-    tr.dataset.pointCaption = tr.querySelector(".report-cell")?.innerText.trim() || "";
+    const firstCell = row.cells[section.columns[0]?.id];
+    const caption = firstCell?.fragments?.some(fragment => fragment.type === "rich-text") && firstCell.text?.trim();
+    tr.dataset.pointCaption = caption || tr.querySelector(".report-cell")?.innerText.trim() || "";
     if (!workflow) {
       const spacer = element("td", "report-scroll-spacer");
       spacer.setAttribute("aria-hidden", "true");
@@ -2451,9 +2481,7 @@
       updated: formatDate(report.updatedAt || "") || "—",
     }, target => {
       const content = report.intro;
-      const hasText = content?.fragments?.length
-        ? content.fragments.some(fragment => fragment.text?.trim() || fragment.type === "link")
-        : content?.text?.trim();
+      const hasText = content?.text?.trim() || content?.fragments?.some(fragment => fragment.text?.trim() || fragment.type === "link");
       const hasFiles = content?.attachments?.some(id => files.has(id));
       if (hasText || hasFiles) appendContent(target, content);
       return Boolean(hasText || hasFiles);

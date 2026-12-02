@@ -952,6 +952,23 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 #report .answer-panel { margin: 16px 0; }
 #report .shared-workspace:has(.answer-panel:not([hidden])) { gap: 16px; }
 
+#report[data-retest-table] { --retest-scroll-shadow: #091e6633; }
+:root:is([data-theme="dark"], [data-theme="graphite"]) #report[data-retest-table] { --retest-scroll-shadow: #0007; }
+#report[data-retest-overlap-left] .table-frame::after {
+  width: 8px;
+  background: linear-gradient(to right, var(--retest-scroll-shadow), transparent);
+  box-shadow: none;
+  opacity: 1;
+}
+#report[data-retest-overlap-right] .report-table [data-retest-pin-edge]::before {
+  content: "";
+  position: absolute;
+  inset-block: 0;
+  inset-inline-end: 100%;
+  width: 8px;
+  background: linear-gradient(to left, var(--retest-scroll-shadow), transparent);
+  pointer-events: none;
+}
 #report[data-retest-table] .report-table { transform: none; }
 #report[data-retest-table] .report-table :is(td, th) {
   position: relative;

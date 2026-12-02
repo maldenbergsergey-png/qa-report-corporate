@@ -36,8 +36,9 @@ async function main() {
     const editor = page.getByRole("textbox", { name: "Комментарий к пункту 1.1", exact: true });
 
     function geometry(position) {
-      return viewport.evaluate((element, position) => {
+      return viewport.evaluate(async (element, position) => {
         element.scrollLeft = (element.scrollWidth - element.clientWidth) * position;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const bounds = node => {
           const { left, right, width } = node.getBoundingClientRect();
           return { left, right, width };
@@ -45,6 +46,9 @@ async function main() {
         const header = element.querySelector("thead tr");
         const row = element.querySelector("tbody tr");
         const range = node => [...node.children].filter(cell => cell.hasAttribute("data-retest-pin-end")).map(bounds);
+        const shadowEdges = tr => [...tr.cells].flatMap((cell, index) =>
+          getComputedStyle(cell, "::before").backgroundImage.startsWith("linear-gradient(") ? [index] : []);
+        const leftShadow = getComputedStyle(element.querySelector(".table-frame"), "::after");
         return {
           max: element.scrollWidth - element.clientWidth,
           scroll: element.scrollLeft,
@@ -52,18 +56,31 @@ async function main() {
           firstData: bounds(header.cells[1]),
           header: range(header),
           row: range(row),
+          firstPinned: [...header.cells].findIndex(cell => cell.hasAttribute("data-retest-pin-end")),
+          headerShadows: shadowEdges(header),
+          rowShadows: shadowEdges(row),
+          leftShadow: { visible: leftShadow.opacity === "1", offset: parseFloat(leftShadow.left) },
+          pinnedPointWidth: header.cells[0].hasAttribute("data-retest-pin-start") ? bounds(header.cells[0]).width : 0,
           history: bounds(header.querySelector(".retest-history-column")),
         };
       }, position);
     }
 
     function near(a, b) { assert.ok(Math.abs(a - b) < 1.5, `${a} is not close to ${b}`); }
+    function checkShadows(result) {
+      const rightShadow = result.firstPinned !== -1 && result.max - result.scroll > 1.5 ? [result.firstPinned] : [];
+      assert.deepEqual(result.headerShadows, rightShadow);
+      assert.deepEqual(result.rowShadows, rightShadow);
+      assert.equal(result.leftShadow.visible, result.scroll > 1.5);
+      if (result.leftShadow.visible) near(result.leftShadow.offset, result.scroll + result.pinnedPointWidth);
+    }
     async function checkPinned(expected) {
       await page.waitForFunction(count => document.querySelectorAll("thead [data-retest-pin-end]").length === count, expected);
       const start = await geometry(0);
       assert.ok(start.max > 100, "The fixture must overflow horizontally");
       for (const position of [0, 0.45, 1]) {
         const result = await geometry(position);
+        checkShadows(result);
         assert.equal(result.header.length, expected);
         assert.equal(result.row.length, expected);
         near(start.firstData.left - result.firstData.left, result.scroll);
@@ -98,6 +115,16 @@ async function main() {
     await pin("qa").click();
     await checkPinned(3);
 
+    await pin("point").click();
+    await checkPinned(3);
+    await pin("point").click();
+
+    await page.setViewportSize({ width: 2400, height: 900 });
+    const fitting = await geometry(0);
+    assert.equal(fitting.max, 0);
+    checkShadows(fitting);
+    await page.setViewportSize({ width: 1440, height: 900 });
+
     const note = "Увеличенное поле сохраняет обычные ответы.\n" + "Дополнительная строка проверки.\n".repeat(12);
     const saved = page.waitForResponse(response => response.url().endsWith("/answers") && response.ok());
     await editor.fill(note);
@@ -119,10 +146,16 @@ async function main() {
     await page.locator('button[data-answer-view="side"]').click();
     assert.equal(await table.locator("th.retest-current-column").isVisible(), false);
     assert.match(await editor.innerText(), /Дополнительная строка проверки/);
+    await pin("qa").click();
+    const sidebar = await geometry(0.45);
+    assert.equal(sidebar.firstPinned, -1);
+    assert.ok(sidebar.scroll > 1.5);
+    checkShadows(sidebar);
+    await pin("qa").click();
     await page.locator('button[data-answer-view="table"]').click();
     await checkPinned(3);
     assert.deepEqual(errors, []);
-    console.log("Retest table: pinned geometry, independent controls, narrow viewport and comment saving passed.");
+    console.log("Retest table: pinned geometry, scroll shadows, independent controls, narrow viewport and comment saving passed.");
   } finally {
     await browser.close();
     for (const close of cleanup.reverse()) await close();

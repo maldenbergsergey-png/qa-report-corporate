@@ -330,12 +330,14 @@
       viewportWidth, pointPinned: pins.state.point, qaPinned: pins.state.qa, historyPinned: pins.state.previousRetest,
       showHistory: answerView === "table", showCurrent: answerView === "table" && !isFinalWorkflow(),
     });
+    const firstPinned = trailing.find(column => column.pinned);
     const fixed = pointWidth + trailing.reduce((sum, column) => sum + column.width, 0);
     const canvasWidth = Math.max(viewportWidth, ...sections.filter(section => !section.element.hidden)
       .map(section => fixed + section.columnCount * dataMinWidth));
     const root = document.getElementById("report-sections");
     root.style.width = canvasWidth + "px";
     root.style.setProperty("--report-viewport-width", viewportWidth + "px");
+    root.style.setProperty("--point-index-width", pointWidth + "px");
     for (const section of sections) {
       const width = Math.max(fixed + section.columnCount * dataMinWidth, canvasWidth);
       const regularWidth = section.columnCount ? (width - fixed) / section.columnCount : 0;
@@ -364,6 +366,7 @@
         for (const column of trailing) {
           const cell = cells[column.key];
           cell.toggleAttribute("data-retest-pin-end", Boolean(column.pinned));
+          cell.toggleAttribute("data-retest-pin-edge", column === firstPinned);
           if (column.pinned) cell.style.setProperty("--retest-pin-end", column.offset + "px");
           else cell.style.removeProperty("--retest-pin-end");
         }
@@ -389,6 +392,10 @@
     if (!viewportWidth || !sections.length) return;
     if (view.hasAttribute("data-retest-table")) {
       layoutRetestTables(viewportWidth);
+      const scrollLeft = Math.max(0, contentViewport.scrollLeft);
+      view.style.setProperty("--report-scroll-left", `${scrollLeft}px`);
+      view.toggleAttribute("data-retest-overlap-left", scrollLeft > 1.5);
+      view.toggleAttribute("data-retest-overlap-right", contentViewport.scrollWidth - viewportWidth - scrollLeft > 1.5);
       return;
     }
     const desktop = matchMedia("(min-width: 761px)").matches;

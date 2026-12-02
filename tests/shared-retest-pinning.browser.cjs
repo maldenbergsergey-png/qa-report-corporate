@@ -79,7 +79,10 @@ async function main() {
     assert.equal(await pin("qa").getAttribute("aria-pressed"), "true");
     assert.equal(await pin("previousRetest").getAttribute("aria-pressed"), "true");
     assert.ok((await editor.boundingBox()).height >= 120);
-    assert.ok((await editor.boundingBox()).width >= 330);
+    const editorWidth = (await editor.boundingBox()).width;
+    assert.ok(editorWidth >= 215 && editorWidth <= 260, "Current work should leave room for checklist columns");
+    const historyWidth = (await table.locator("th.retest-history-column").boundingBox()).width;
+    assert.ok(historyWidth >= 240 && historyWidth <= 260);
     await checkPinned(3);
 
     await pin("previousRetest").click();

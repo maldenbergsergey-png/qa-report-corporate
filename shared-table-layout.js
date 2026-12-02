@@ -58,13 +58,13 @@
     // Leave room to read the scrolling columns even in the narrow table view.
     const dataSpace = Math.min(170, Math.round(viewportWidth * 0.30));
     const pinSpace = Math.max(0, viewportWidth - dataSpace - (pointPinned ? pointWidth : 0));
-    const currentWidth = showCurrent ? Math.min(400, Math.max(320, Math.round(viewportWidth * 0.27)), pinSpace) : 0;
+    const currentWidth = showCurrent ? Math.min(310, Math.max(245, Math.round(viewportWidth * 0.19)), pinSpace) : 0;
     const qa = { key: "qa", width: qaWidth, canPin: pinSpace - currentWidth >= qaWidth };
     qa.pinned = qaPinned && qa.canPin;
     const historySpace = pinSpace - currentWidth - (qa.pinned ? qaWidth : 0);
     const history = { key: "previousRetest", canPin: showHistory && historySpace >= 230 };
     history.pinned = historyPinned && history.canPin;
-    const historyWidth = Math.min(460, Math.max(280, Math.round(viewportWidth * 0.28)));
+    const historyWidth = Math.min(280, Math.max(230, Math.round(viewportWidth * 0.18)));
     history.width = !showHistory ? 0 : history.pinned ? Math.min(historyWidth, historySpace) : historyWidth;
 
     // Sticky columns form a continuous suffix. An unpinned column stays reachable through scrolling.

@@ -146,7 +146,8 @@ test('current work stays fixed and is adjacent to each enabled pin', () => {
     const { trailing } = retestColumns({ ...choices, qaPinned, historyPinned });
     assert.equal(trailing.at(-1).key, 'current');
     assert.equal(trailing.at(-1).offset, 0);
-    assert.ok(trailing.at(-1).width >= 320);
+    assert.equal(trailing.at(-1).width, 266);
+    assert.equal(trailing.find(column => column.key === 'previousRetest').width, 252);
     let right = 0;
     let sawUnpinned = false;
     for (const column of trailing.slice().reverse()) {

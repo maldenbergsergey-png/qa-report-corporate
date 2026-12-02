@@ -6596,3 +6596,25 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
   scrollbar-color: color-mix(in srgb, var(--muted) 60%, var(--table-scrollbar-thumb)) transparent;
 }
 :root:has(.intro-quick-panel:not([hidden])) { overflow-anchor: none; }
+
+/* Retest history follows the checklist status in the editor. */
+.section-header-table .retest-history-header { padding: 10px 14px; }
+.retest-history-header > svg {
+  width: 16px;
+  height: 16px;
+  margin-inline-end: 8px;
+  vertical-align: -3px;
+}
+.check-table .retest-history-cell { padding: 10px 14px; }
+.check-section.retest-history-revealed { scroll-margin-top: var(--section-sticky-top, 160px); }
+.retest-history-revealed :is(.retest-history-cell, .retest-history-header) {
+  background: color-mix(in srgb, #82b0ea 10%, var(--surface));
+}
+body.pin-status-columns .retest-status-unpinned .check-table .status-cell,
+body.pin-status-columns .retest-status-unpinned .section-header-table .status-header {
+  position: relative;
+  right: auto;
+  z-index: auto;
+}
+body.pin-status-columns .retest-status-unpinned .check-table .status-cell::after,
+body.pin-status-columns .retest-status-unpinned .section-header-table .status-header::after { display: none; }

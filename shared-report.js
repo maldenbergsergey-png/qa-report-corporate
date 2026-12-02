@@ -130,20 +130,61 @@
   ]);
   const emptyAnswer = { status: "unreviewed", comment: "", revision: 0 };
   const answerRows = new Map();
+  const Retest = window.QaReportRetest;
+  const panelTimeline = document.getElementById("answer-panel-timeline");
   const answerPanel = document.getElementById("answer-panel");
   const panelStatus = document.getElementById("answer-panel-status");
   const panelComment = document.getElementById("answer-panel-comment");
   const answerViewButtons = [...document.querySelectorAll("[data-answer-view]")];
+  const toolbarSettings = document.getElementById("report-toolbar-settings");
+  const toolbarMenu = document.getElementById("report-toolbar-menu");
+  const toolbarLayout = document.getElementById("report-toolbar-layout");
+  const toolbarRow = toolbarSettings.parentElement;
+  const toolbarIdentity = toolbarRow.querySelector(".toolbar-identity");
+  const theme = toolbarIdentity.querySelector(".shared-theme");
+  const details = document.getElementById("report-overview-toggle");
+  const toolbarAi = document.getElementById("shared-mcp-open");
+  const toolbarWorkflow = document.getElementById("workflow-controls");
+  const toolbarHistory = document.getElementById("workflow");
+  const compactToolbar = matchMedia("(max-width: 1319px)");
+  const narrowToolbar = matchMedia("(max-width: 779px)");
+
+  function layoutToolbar() {
+    const compact = compactToolbar.matches, narrow = narrowToolbar.matches;
+    if (compact) toolbarMenu.prepend(toolbarLayout);
+    else toolbarSettings.before(toolbarLayout);
+    if (narrow) toolbarMenu.append(details, theme, toolbarAi, toolbarHistory);
+    else {
+      toolbarIdentity.append(details, theme);
+      toolbarWorkflow.before(toolbarAi);
+      toolbarWorkflow.prepend(toolbarHistory);
+    }
+    toolbarSettings.hidden = !compact;
+    if (!compact) toolbarSettings.open = false;
+  }
+  compactToolbar.addEventListener("change", layoutToolbar);
+  narrowToolbar.addEventListener("change", layoutToolbar);
+  document.addEventListener("click", event => {
+    if (!toolbarSettings.contains(event.target) ||
+      event.target.closest("button[data-answer-view], button[data-report-theme], #report-overview-toggle")) toolbarSettings.open = false;
+  });
+  toolbarSettings.addEventListener("keydown", event => {
+    if (event.key === "Escape" && toolbarSettings.open) {
+      toolbarSettings.open = false;
+      toolbarSettings.querySelector("summary").focus();
+    }
+  });
+  layoutToolbar();
   const contentViewport = document.querySelector(".report-content");
   let selectedAnswerKey;
   let hostedAnswer;
   let modeFocus;
-  // Every newly opened report starts with the reply panel.
+  // Legacy links and narrow screens start with the reply panel.
   let answerView = "side";
 
   function rememberEditorFocus() {
     const active = document.activeElement;
-    if (!active?.matches(".answer-comment-input, .correction-status select, .answer-status-slot select")) return null;
+    if (!active?.matches(".answer-comment-input, .retest-comment, .correction-status select, .answer-status-slot select")) return null;
     const selection = window.getSelection();
     return { active, ...(selection?.rangeCount && active.contains(selection.anchorNode) && active.contains(selection.focusNode)
       ? { anchor: selection.anchorNode, anchorOffset: selection.anchorOffset, focus: selection.focusNode, focusOffset: selection.focusOffset } : {}) };
@@ -161,13 +202,14 @@
     if (!hostedAnswer) return;
     hostedAnswer.statusCell.append(...hostedAnswer.statusNodes);
     hostedAnswer.commentCell.append(...hostedAnswer.commentNodes);
+    if (hostedAnswer.timeline) hostedAnswer.historyCell.prepend(hostedAnswer.timeline);
     hostedAnswer = undefined;
   }
 
   function showSelectedAnswer() {
     const record = answerRows.get(selectedAnswerKey);
     for (const candidate of answerRows.values()) {
-      candidate.row.classList.toggle("answer-selected", candidate === record);
+      candidate.row.classList.toggle("answer-selected", answerView === "side" && candidate === record);
       candidate.row.tabIndex = answerView === "side" ? 0 : -1;
       if (answerView === "side") candidate.row.setAttribute("aria-selected", String(candidate === record));
       else candidate.row.removeAttribute("aria-selected");
@@ -182,6 +224,9 @@
       returnPanelEditor();
       panelStatus.replaceChildren(...record.statusNodes);
       panelComment.replaceChildren(...record.commentNodes);
+      panelTimeline.replaceChildren(...(record.timeline ? [record.timeline] : []));
+      panelTimeline.hidden = !record.timeline;
+      panelTimeline.dataset.currentRole = isRetest() ? "tester" : "developer";
       hostedAnswer = record;
     }
     document.getElementById("answer-panel-title").textContent = `Раздел ${record.sectionNumber} · Пункт ${record.number.replace(/[.\s]+$/u, "")}`;
@@ -189,8 +234,8 @@
     document.getElementById("answer-panel-qa-status").replaceChildren(statusTag(record.qaStatus));
     document.getElementById("answer-panel-fields").dataset.tone = record.statusCell.dataset.tone;
     panelStatus.dataset.tone = record.statusCell.dataset.tone;
-    document.getElementById("answer-panel-help").textContent = record.canReply
-      ? "Изменения сохраняются автоматически" : "Только просмотр";
+    document.getElementById("answer-panel-help").hidden = !record.canReply;
+    document.getElementById("answer-panel-fields").classList.toggle("is-read-only", !record.canReply);
     document.getElementById("answer-panel-status-label").htmlFor = panelStatus.querySelector("select")?.id || "";
   }
 
@@ -230,8 +275,9 @@
     });
   }
 
-  function registerAnswer(row, key, number, canReply, statusCell, commentCell) {
-    const record = { row, key, number, canReply, statusCell, commentCell,
+  function registerAnswer(row, key, number, canReply, statusCell, commentCell, historyCell) {
+    const record = { row, key, number, canReply, statusCell, commentCell, historyCell,
+      timeline: historyCell?.querySelector(".retest-timeline"),
       statusNodes: [...statusCell.childNodes], commentNodes: [...commentCell.childNodes],
       title: row.dataset.pointCaption || row.querySelector(".report-cell")?.innerText.trim() || `Пункт ${number}`,
       sectionNumber: row.dataset.sectionNumber,
@@ -240,6 +286,7 @@
     const select = statusCell.querySelector("select");
     if (select) select.id = `shared-answer-status-${answerRows.size}`;
     answerRows.set(key, record);
+    refreshTimeline(record);
     const choose = () => { selectedAnswerKey = key; if (answerView === "side") showSelectedAnswer(); };
     row.addEventListener("focusin", choose);
     row.addEventListener("click", event => {
@@ -250,7 +297,7 @@
       if (answerView !== "side" || event.target !== row || !["Enter", " "].includes(event.key)) return;
       event.preventDefault();
       choose();
-      (panelStatus.querySelector("select") || panelComment.querySelector("[contenteditable]"))?.focus();
+      (panelStatus.querySelector("select") || panelComment.querySelector("[contenteditable], textarea"))?.focus();
     });
   }
 
@@ -270,86 +317,54 @@
   });
   let reportLayoutKey;
   let sectionLayouts = [];
-  const previousRetestLabel = "Доработка и ретест";
+  const previousRetestLabel = Retest.historyLabel;
   const pins = createColumnPins(view, syncReportLayout, {
     replyStatus: [".response-status", "Статус ответа"],
     replyComment: [".response-comment", "Комментарий к ответу"],
     previousRetest: [".previous-retest", previousRetestLabel],
   });
-  function prepareRetestRow(row, columns) {
-    const cells = Array.from(row.cells);
-    const answerColumns = cells.filter(cell => cell.matches('.report-cell')).slice(-2);
-    answerColumns[0].classList.add('response-status');
-    answerColumns[1].classList.add('response-comment');
-    const expected = columns.findIndex(column => column.id === 'expected' || /^ожидаемый результат$/i.test(column.label.trim()));
-    if (cells[0].tagName === 'TH' && row.parentElement?.tagName === 'THEAD') row.querySelector('.qa-status').title = 'Статус при публикации';
-    const status = row.querySelector('.qa-status');
-    if (expected >= 0) cells[expected + 1].after(status);
-    else answerColumns[0].before(status);
-    row.querySelector('.report-scroll-spacer')?.remove();
-  }
-
   function layoutRetestTables(viewportWidth) {
     const key = JSON.stringify([viewportWidth, answerView, pins.state, sections.map(section => section.element.hidden)]);
     if (key === reportLayoutKey) return;
     reportLayoutKey = key;
-    const compact = viewportWidth < 620;
-    const defaults = { point: compact ? 46 : 56, qa: compact ? 90 : 132, replyStatus: compact ? 96 : 158,
-      replyComment: compact ? 140 : 218, result: compact ? 144 : 162, note: compact ? 170 : 225, field: compact ? 172 : 182 };
-    const pinned = Object.keys(defaults).filter(id => pins.state[id]);
-    const pinSize = pinned.reduce((total, id) => total + defaults[id], 0);
-    const scale = Math.min(1, viewportWidth * (compact ? .60 : .70) / (pinSize || 1));
-    const size = id => Math.round(pins.state[id] ? defaults[id] * scale : defaults[id]);
-    const remaining = viewportWidth - pinned.reduce((total, id) => total + size(id), 0);
-    function columnId(cell) {
-      if (cell.matches('.response-status')) return 'replyStatus';
-      if (cell.matches('.response-comment')) return 'replyComment';
-      if (cell.matches('.point-index')) return 'point';
-      if (cell.matches('.qa-status')) return 'qa';
-      if (cell.matches('.correction-status')) return 'result';
-      if (cell.matches('.correction-comment')) return 'note';
-      return 'field';
-    }
-    const plans = sections.map(section => {
-      const headers = Array.from(section.table.tHead.rows[0].cells);
-      const columns = headers.map((header, index) => {
-        const id = columnId(header);
-        const qaInput = id === 'result' || id === 'note';
-        const width = compact && qaInput ? Math.min(size(id), remaining) : size(id);
-        return {id, index, width, visible: !qaInput || answerView === 'table'};
-      }).filter(column => column.visible);
-      return {section, columns, min: columns.reduce((n, col) => n + col.width, 0)};
-    });
-    const canvasWidth = Math.max(viewportWidth, ...plans.filter(plan => !plan.section.element.hidden).map(plan => plan.min));
-    const root = document.getElementById('report-sections');
-    root.style.width = canvasWidth + 'px';
-    root.style.setProperty('--report-viewport-width', viewportWidth + 'px');
-    for (const {section, columns, min} of plans) {
-      const fields = columns.filter(col => col.id === 'field');
-      const stretch = fields.length ? fields : columns.filter(col => col.id === 'note' || col.id === 'replyComment');
-      const extra = (canvasWidth - min) / (stretch.length || 1);
-      for (const column of stretch) column.width += Math.max(0, extra);
+    const pointWidth = viewportWidth < 620 ? 48 : 64;
+    const statusWidth = viewportWidth < 620 ? 106 : 126;
+    const historyWidth = answerView === "table" ? Math.min(520, Math.max(300, Math.round(viewportWidth * .30))) : 0;
+    const currentWidth = historyWidth && !isFinalWorkflow() ? (viewportWidth < 620 ? 235 : 270) : 0;
+    const fieldWidth = viewportWidth < 620 ? 138 : 165;
+    const fixed = pointWidth + statusWidth + historyWidth + currentWidth;
+    const canvasWidth = Math.max(viewportWidth, ...sections.filter(section => !section.element.hidden)
+      .map(section => fixed + section.columnCount * fieldWidth));
+    const root = document.getElementById("report-sections");
+    root.style.width = canvasWidth + "px";
+    root.style.setProperty("--report-viewport-width", viewportWidth + "px");
+    for (const section of sections) {
+      const width = Math.max(fixed + section.columnCount * fieldWidth, canvasWidth);
+      const regularWidth = section.columnCount ? (width - fixed) / section.columnCount : 0;
+      const dataWidths = section.columnCount === 3 ? [regularWidth * .9, regularWidth * 1.14, regularWidth * .96]
+        : Array(section.columnCount).fill(regularWidth);
       const table = section.table;
-      table.style.width = Math.max(min, canvasWidth) + 'px';
-      let group = table.querySelector('colgroup');
-      if (!group) { group = element('colgroup'); table.prepend(group); }
-      group.replaceChildren(...columns.map(column => {
-        const col = element('col'); col.style.width = column.width + 'px'; return col;
+      table.style.width = width + "px";
+      let group = table.querySelector("colgroup");
+      if (!group) { group = element("colgroup"); table.prepend(group); }
+      const widths = [pointWidth, ...dataWidths, statusWidth];
+      if (historyWidth) widths.push(historyWidth);
+      if (currentWidth) widths.push(currentWidth);
+      group.replaceChildren(...widths.map(width => {
+        const col = element("col");
+        col.style.width = width + "px";
+        return col;
       }));
-      // An active pin stays on screen from either scroll direction, in document order.
-      let before = 0;
-      const total = columns.reduce((n, col) => n + (pins.state[col.id] ? col.width : 0), 0);
-      for (const col of columns) {
-        const pinned = Boolean(pins.state[col.id]);
-        for (const row of table.rows) {
-          const cell = row.cells[col.index];
-          cell.toggleAttribute('data-retest-pinned', pinned);
-          if (pinned) {
-            cell.style.setProperty('--pin-left', before + 'px');
-            cell.style.setProperty('--pin-right', (total - before - col.width) + 'px');
-          }
-        }
-        if (pinned) before += col.width;
+      // Avoid pins covering the entire scrollport on narrow screens.
+      const historyPinned = historyWidth && pins.state.previousRetest && viewportWidth >= historyWidth + currentWidth + statusWidth + 170;
+      const statusPinned = pins.state.qa && viewportWidth >= pointWidth + statusWidth + historyWidth + currentWidth + 100;
+      for (const row of table.rows) {
+        const number = row.cells[0], status = row.querySelector(".qa-status"), history = row.querySelector(".previous-retest");
+        number.toggleAttribute("data-retest-pin-start", Boolean(pins.state.point));
+        status.toggleAttribute("data-retest-pin-end", statusPinned);
+        status.style.setProperty("--retest-pin-end", (currentWidth + (historyPinned ? historyWidth : 0)) + "px");
+        history.style.setProperty("--retest-pin-end", currentWidth + "px");
+        history.toggleAttribute("data-retest-pin-end", Boolean(historyPinned));
       }
     }
   }
@@ -362,44 +377,27 @@
       return;
     }
     const desktop = matchMedia("(min-width: 761px)").matches;
-    const showPreviousRetest = view.hasAttribute("data-previous-retest");
-    const retestPinned = showPreviousRetest && pins.state.previousRetest;
     const key = JSON.stringify([viewportWidth, answerView, desktop, pins.state.qa, pins.state.point,
-      retestPinned, [...selectedStatuses].sort(), sections.map(section => section.element.hidden)]);
+      [...selectedStatuses].sort(), sections.map(section => section.element.hidden)]);
     if (key !== reportLayoutKey) {
       const styles = getComputedStyle(view);
       const width = name => parseFloat(styles.getPropertyValue(name));
       const qaWidth = width("--qa-status-width");
       const answerWidths = answerView === "table" ? [width("--answer-status-width"), width("--answer-comment-width")] : [];
-      const answersWidth = answerWidths.reduce((sum, width) => sum + width, 0);
-      const retestMaxWidth = width("--previous-retest-width");
-      const fixedQaWidth = pins.state.qa ? qaWidth : 0;
       const indices = [...document.querySelectorAll("#report-sections tbody tr:not([hidden]) .point-index")];
       const longest = indices.reduce((before, cell) => !before || cell.textContent.length > before.textContent.length ? cell : before, null);
       const range = document.createRange();
       if (longest) range.selectNodeContents(longest);
       const pointWidth = Math.max(64, longest ? Math.ceil(range.getBoundingClientRect().width) + 20 : 0);
-      const fixedPointWidth = pins.state.point ? pointWidth : 0;
-      const minChecklistWidth = 72;
-      const minRetestWidth = 144;
-      const minDataWidth = minChecklistWidth + (retestPinned ? minRetestWidth : 0);
-      const pinAnswers = answerView === "table" && desktop &&
-        (!showPreviousRetest || viewportWidth >= fixedPointWidth + fixedQaWidth + answersWidth + minDataWidth);
-      const fixedAnswersWidth = pinAnswers ? answersWidth : 0;
-      const pinColumns = pins.state.qa || pinAnswers || retestPinned;
-      const freeWidth = Math.max(0, viewportWidth - fixedPointWidth - fixedQaWidth - fixedAnswersWidth);
-      const retestResultWidth = retestPinned
-        ? Math.min(retestMaxWidth, Math.max(Math.min(minRetestWidth, freeWidth), freeWidth - minChecklistWidth))
-        : retestMaxWidth;
+      const pinAnswers = answerView === "table" && desktop;
+      const fixedAnswersWidth = pinAnswers ? answerWidths.reduce((sum, width) => sum + width, 0) : 0;
+      const pinColumns = pins.state.qa || pinAnswers;
       view.dataset.pinAnswers = String(pinAnswers);
-      view.dataset.pinPreviousRetest = String(retestPinned);
       view.style.setProperty("--point-index-width", `${pointWidth}px`);
       view.style.setProperty("--pinned-answers-width", `${fixedAnswersWidth}px`);
-      view.style.setProperty("--pinned-qa-end", `${fixedAnswersWidth + (retestPinned ? retestResultWidth : 0)}px`);
       const plan = window.QaReportSharedTableLayout.plan({ viewportWidth, pointWidth,
         dataMinWidth: width("--report-data-min-width"), pinnedWidths: [qaWidth, ...answerWidths], pinColumns,
-        sections: sections.map(section => ({ columnCount: section.columnCount, hidden: section.element.hidden,
-          retestResultWidth: showPreviousRetest ? retestResultWidth : 0 })),
+        sections: sections.map(section => ({ columnCount: section.columnCount, hidden: section.element.hidden })),
       });
       const root = document.getElementById("report-sections");
       root.style.width = `${plan.canvasWidth}px`;
@@ -409,7 +407,7 @@
         const layout = sectionLayouts[index];
         section.table.style.width = `${layout.width}px`;
         arrangeTableColumns(section.table, { pointWidth, columnCount: section.columnCount,
-          columnWidth: layout.columnWidth, retestResultWidth: layout.retestResultWidth, retestPinned,
+          columnWidth: layout.columnWidth,
           spacerWidth: layout.spacerWidth, qaWidth, answerWidths, qaPinned: pins.state.qa, pinAnswers });
       });
       reportLayoutKey = key;
@@ -1563,22 +1561,22 @@
     }
   }
 
-  function appendAnswer(row, sectionId, rowId, number, canReply, uploadsPaused) {
+  function appendAnswer(row, sectionId, rowId, number, canReply, uploadsPaused, historyCell, currentCell) {
     const key = answerKey(sectionId, rowId);
     const pointBinding = pointBindings.get(key) || {};
     let saved = answers.get(key);
-    const statusCell = element("td", "correction-status");
-    const commentCell = element("td", "correction-comment");
+    const statusCell = element(historyCell ? "div" : "td", "correction-status");
+    const commentCell = element(historyCell ? "div" : "td", "correction-comment");
     const savedStatus = answerStatuses.get(saved?.status) || answerStatuses.get("unreviewed");
     statusCell.dataset.tone = savedStatus.tone;
     commentCell.dataset.tone = savedStatus.tone;
-    row.append(statusCell, commentCell);
+    mountPointFields(row, currentCell, statusCell, commentCell, canReply, "Статус ответа", "Комментарий разработчика");
     if (!canReply) {
-      statusCell.textContent = savedStatus.label;
+      statusCell.append(readOnlyStatus(savedStatus.label, savedStatus.tone));
       const formatted = element("div", "answer-comment-view");
       renderAnswerComment(formatted, saved, key);
       commentCell.append(formatted);
-      registerAnswer(row, key, number, canReply, statusCell, commentCell);
+      registerAnswer(row, key, number, canReply, statusCell, commentCell, historyCell);
       return;
     }
     statusCell.classList.add("is-editable");
@@ -1948,12 +1946,11 @@
         else showConflict(saved || emptyAnswer);
       }
     }
-    registerAnswer(row, key, number, canReply, statusCell, commentCell);
+    registerAnswer(row, key, number, canReply, statusCell, commentCell, historyCell);
   }
 
-  const correctionLabel = round => "Доработка № " + round;
-  const retestLabel = round => "Ретест № " + round;
-  const workflowLabels = { corrections: "На доработке", ready: "Готов к ретесту", retest: "На ретесте", finished: "Ретест пройден" };
+  const correctionLabel = round => "Доработка " + round;
+  const workflowLabels = { corrections: "Доработка", ready: "Готов к ретесту", retest: "Ретест", finished: "Ретест пройден" };
   let workflow;
   let requestedRound;
   try {
@@ -1961,15 +1958,15 @@
     sessionStorage.removeItem("qa-retest-view:" + reportId);
   } catch {}
   const retests = new Map();
-  const returnedPoints = new Map();
-  const previousPoints = new Map();
-  const priorRowKeys = new Set();
+  const archivedTimeline = new Map();
+  const timelineDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const workflowBar = document.getElementById("workflow");
   const workflowInfo = document.getElementById("workflow-info");
   const workflowAction = document.getElementById("workflow-action");
   const workflowNotice = document.getElementById("workflow-notice");
   const nextRequired = document.getElementById("workflow-next");
   const isRetest = () => Boolean(workflow?.closedAt);
+  const isFinalWorkflow = () => workflow?.archived || workflow?.phase === "finished";
   window.addEventListener("pageshow", event => {
     if (event.persisted && !pendingAnswers.size && workflow && !workflow.archived) location.reload();
   });
@@ -1989,13 +1986,17 @@
       `Доработка завершена ${formatDate(workflow.closedAt)} · Проверено замечаний: ${workflow.required.length - missing.length} из ${workflow.required.length}` +
       (additional ? ` · Дополнительно: ${additional}` : "") +
       (workflow.finishedAt ? ` · Ретест завершён ${formatDate(workflow.finishedAt)}` : "");
-    nextRequired.hidden = !canRetest() || !missing.length;
+    nextRequired.hidden = !canRetest() || !missing.some(ids => {
+      const record = answerRows.get(answerKey(...ids));
+      return record && !record.row.hidden;
+    });
     nextRequired.onclick = () => {
       workflowBar.open = false;
-      selectedStatuses.clear();
-      selectedAnswerKey = answerKey(...missing[0]);
+      const target = missing.map(ids => answerRows.get(answerKey(...ids))).find(record => record && !record.row.hidden);
+      if (!target) return;
+      selectedAnswerKey = target.key;
       updateVisibility();
-      const row = answerRows.get(selectedAnswerKey)?.row;
+      const row = target.row;
       row?.scrollIntoView({ block: "nearest" });
       row?.focus();
     };
@@ -2024,27 +2025,22 @@
     const success = dialog.querySelector('[value="success"]');
     const rework = dialog.querySelector('[value="rework"]');
     const accept = dialog.querySelector('[value="accept"]');
-    dialog.querySelector(".decision-head small").textContent = report.title + " · " + retestLabel(workflow.round);
+    dialog.querySelector(".decision-head small").textContent = report.title;
     dialog.querySelector(".decision-stats").textContent = [
       review.passed + " без замечаний", review.issues.length + " с замечаниями", review.pending.length + " без результата",
     ].join(" · ");
-    success.disabled = !review.canFinish;
-    rework.disabled = !review.issues.length;
-    success.checked = review.canFinish && !review.issues.length;
-    rework.checked = Boolean(review.issues.length);
-    success.parentElement.querySelector("strong").textContent = review.qualified ? "Принять с замечаниями" : "Завершить успешно";
-    dialog.querySelector("#success-help").textContent = review.qualified
-      ? "В чек-листе сохранятся «Почти ОК» и комментарии."
-      : review.canFinish ? "После завершения можно обновить основной чек-лист."
-      : "Доступно после проверки обязательных пунктов и закрытия замечаний.";
-    dialog.querySelector("#return-help").textContent = review.issues.length
-      ? `В доработку № ${workflow.round + 1} попадут пункты с замечаниями (${review.issues.length}). Ссылка останется прежней.` +
-        (review.pending.length ? " Пункты без результата останутся для следующего ретеста." : "")
-      : "Для возврата укажите замечание хотя бы по одному пункту.";
+    rework.checked = Boolean(review.issues.length || review.pending.length);
+    success.checked = !rework.checked;
+    dialog.querySelector("#success-help").textContent = review.issues.length || review.pending.length
+      ? "Результаты и открытые замечания сохранятся. Пропущенные пункты сохранят прежние статусы."
+      : "После завершения можно обновить основной чек-лист.";
+    dialog.querySelector("#return-help").textContent = review.issues.length || review.pending.length
+      ? "В доработку вернутся пункты с замечаниями и без результата. Ссылка останется прежней."
+      : "Пункты текущей доработки снова откроются для ответов.";
     const update = () => {
       accept.disabled = !rework.checked && !success.checked;
       accept.textContent = rework.checked ? "Открыть доработку" :
-        success.checked ? (review.qualified ? "Принять результат" : "Завершить успешно") : "Подтвердить";
+        success.checked ? "Завершить успешно" : "Подтвердить";
     };
     dialog.onchange = update;
     update();
@@ -2052,7 +2048,7 @@
     dialog.showModal();
     await new Promise(resolve => dialog.addEventListener("close", resolve, { once: true }));
     if (dialog.returnValue !== "accept") return null;
-    return rework.checked ? "rework" : review.qualified ? "qualified" : "passed";
+    return rework.checked ? "rework" : "passed";
   }
 
   function configureWorkflow(report) {
@@ -2067,8 +2063,8 @@
       for (const number of rounds) {
         const latest = number === (workflow.currentRound || rounds.at(-1));
         const title = latest && !workflow.archived
-          ? (workflow.phase === "corrections" ? correctionLabel(number) : retestLabel(number)) + " · сейчас"
-          : correctionLabel(number) + " и ретест № " + number + (latest ? " · сейчас" : " · архив");
+          ? correctionLabel(number) + " · сейчас"
+          : correctionLabel(number) + " · архив";
         selector.add(new Option(title, number));
       }
       selector.value = workflow.round;
@@ -2078,27 +2074,21 @@
         location.reload();
       };
     }
-    const title = workflow.phase === "corrections" ? correctionLabel(workflow.round) : retestLabel(workflow.round);
     const phase = workflow.outcome === "qualified" ? "Принято с замечаниями" : workflowLabels[workflow.phase];
-    document.getElementById("workflow-stage").textContent = workflow.archived ? title + " · архив" :
-      workflow.phase === "corrections" ? title : phase;
-    for (const item of workflow.handoff?.points || []) returnedPoints.set(answerKey(item.sectionId, item.rowId), item);
-    for (const ids of workflow.previousRows || []) priorRowKeys.add(answerKey(...ids));
-    for (const item of workflow.previous || []) previousPoints.set(answerKey(item.sectionId, item.rowId), item);
+    document.getElementById("workflow-stage").textContent = (phase || "") + (workflow.archived ? " · архив" : "");
+    for (const item of workflow.history || []) archivedTimeline.set(answerKey(item.sectionId, item.rowId), item.rounds);
     for (const result of workflow.results) retests.set(answerKey(result.sectionId, result.rowId), result);
+    view.setAttribute("data-retest-table", "");
     if (isRetest()) {
-      view.setAttribute("data-retest-table", "");
-      pins.state.qa = false;
       document.getElementById("answer-panel-status-label").textContent = "Результат ретеста";
       document.getElementById("answer-panel-comment-label").textContent = "Комментарий ретеста";
-      document.getElementById("answer-view-label").textContent = "Ретест:";
     }
     const transfer = workflow.phase === "finished" && workflow.author && !workflow.archived;
     const ready = workflow.author && workflow.phase === "ready";
     const primary = ready ? "Начать ретест" : workflow.canClose ? "Завершить доработку" : canRetest() ? "Завершить ретест" : transfer ? "Обновить основной чек-лист" : "";
     workflowAction.textContent = primary;
     workflowAction.hidden = !primary;
-    document.getElementById("workflow-menu-title").textContent = title;
+    document.getElementById("workflow-menu-title").textContent = "История этапов";
     workflowBar.querySelector("summary").setAttribute("aria-label", "Этап и история отчёта");
     workflowAction.setAttribute("aria-label", primary + (transfer || ready ? "" : " по всему отчёту"));
     const login = document.getElementById("workflow-login");
@@ -2120,11 +2110,12 @@
       }
       const closing = workflow.phase === "corrections";
       const outcome = closing || ready ? null : await chooseRetestOutcome(report);
-      if (closing && !await confirmStage("Завершить доработку № " + workflow.round + "?",
-        "Ответы сохранятся в истории. Автор сможет начать ретест № " + workflow.round + ".", primary)) return;
+      if (closing && !await confirmStage("Завершить доработку?",
+        "Ответы сохранятся в истории. Автор сможет начать ретест.", primary)) return;
       if (!closing && !ready && !outcome) return;
       workflowAction.disabled = true;
       try {
+        rememberReportView();
         const action = closing ? "close-corrections" : ready ? "start-retest" : outcome === "rework" ? "return-to-corrections" : "finish-retest";
         await request("/" + action, { method: "POST", accountToken: await getSessionToken(), body: {
           ...(outcome && { outcome, revision: [...retests.values()].reduce((sum, item) => sum + item.revision, 0) }) } });
@@ -2135,15 +2126,64 @@
     };
   }
 
-  function appendRetest(tr, sectionId, rowId, number) {
+  function readOnlyStatus(label, tone) {
+    return element("span", "retest-status-chip retest-tone-" + tone, label);
+  }
+
+  function mountPointFields(row, currentCell, status, comment, editable, statusLabel, commentLabel) {
+    if (!currentCell) { row.append(status, comment); return; }
+    const fields = element("div", "retest-fields" + (editable ? " is-editable" : ""));
+    for (const [field, label] of [[status, statusLabel], [comment, commentLabel]]) {
+      const wrapper = element("div", "retest-field");
+      wrapper.append(element("span", "retest-field-label", label), field);
+      fields.append(wrapper);
+    }
+    currentCell.append(fields);
+  }
+
+  function refreshTimeline(record) {
+    if (!record?.timeline) return;
+    const answer = isRetest() ? answers.get(record.key) : null;
+    const result = isFinalWorkflow() ? retests.get(record.key) : null;
+    if (record.lastAnswer === answer && record.lastResult === result && record.timelineReady) return;
+    record.lastAnswer = answer;
+    record.lastResult = result;
+    record.timelineReady = true;
+    const prior = archivedTimeline.get(record.key) || [];
+    const entries = Retest.roundEntries(answer ? [answer] : [], result ? [result] : []).get(record.key) || [];
+    const rounds = [...prior, ...(entries.length ? [{ round: workflow.round, entries }] : [])];
+    const formatter = value => {
+      const text = element("span", "", String(value ?? ""));
+      return text.innerHTML;
+    };
+    const shortDate = value => {
+      const time = new Date(value);
+      return Number.isNaN(time.getTime()) ? "" : timelineDate.format(time);
+    };
+    record.timeline.innerHTML = Retest.timelineHtml(rounds, reportId, formatter, shortDate);
+    const current = record.timeline.querySelector(`.retest-round-${reportId}-${workflow.round}`);
+    if (current) current.classList.add("retest-current-round");
+    if (isRetest() && answer?.commentDocument?.length) {
+      const node = current?.querySelector(".retest-event-developer");
+      if (node) {
+        node.querySelector(".retest-event-comment")?.remove();
+        const rich = element("div", "retest-event-comment");
+        renderAnswerComment(rich, answer, record.key);
+        node.append(rich);
+      }
+    }
+    if (!rounds.length) record.timeline.append(element("span", "retest-empty", "—"));
+  }
+
+  function appendRetest(tr, sectionId, rowId, number, historyCell, currentCell) {
     const key = answerKey(sectionId, rowId);
     let saved = retests.get(key);
-    const statusCell = element("td", "correction-status");
-    const commentCell = element("td", "correction-comment");
-    tr.append(statusCell, commentCell);
+    const statusCell = element("div", "correction-status");
+    const commentCell = element("div", "correction-comment");
+    mountPointFields(tr, currentCell, statusCell, commentCell, canRetest(), "Результат ретеста", "Комментарий ретеста");
     statusCell.dataset.tone = saved ? statusMeta(saved.status).tone : "neutral";
     if (!canRetest()) {
-      statusCell.textContent = saved?.status || "Без результата";
+      statusCell.append(readOnlyStatus(saved?.status || "Без результата", statusCell.dataset.tone));
       commentCell.append(element("div", "answer-comment-view prose", saved?.comment || "—"));
     } else {
       statusCell.classList.add("is-editable");
@@ -2164,12 +2204,7 @@
       retry.hidden = true;
       statusCell.append(select);
       commentCell.classList.add("is-editable");
-      const measure = element("span", "retest-text-measure");
-      measure.setAttribute("aria-hidden", "true");
-      const measureText = () => { measure.textContent = comment.value + "\u200b"; };
-      measureText();
-      comment.addEventListener("input", measureText);
-      commentCell.append(comment, measure, message, retry);
+      commentCell.append(comment, message, retry);
       let busy = false, timer;
       const dirty = () => select.value !== (saved?.status || "") || comment.value !== (saved?.comment || "");
       const queue = () => {
@@ -2204,34 +2239,10 @@
       select.addEventListener("change", queue);
       comment.addEventListener("input", queue);
     }
-    registerAnswer(tr, key, number, canRetest(), statusCell, commentCell);
+    registerAnswer(tr, key, number, canRetest(), statusCell, commentCell, historyCell);
   }
 
-  function previousRetestCell(previous) {
-    const cell = element("td", "report-cell previous-retest");
-    if (!previous) {
-      cell.textContent = "—";
-      return cell;
-    }
-    function appendEntry(label, status, result) {
-      const entry = element("div", "previous-retest-entry");
-      entry.append(element("strong", "previous-retest-label", label), status);
-      if (result.comment?.trim()) entry.append(element("p", "prose previous-retest-comment", result.comment));
-      if (result.updatedAt) entry.append(element("small", "workflow-date", formatDate(result.updatedAt)));
-      cell.append(entry);
-    }
-    const answer = previous.answer;
-    if (answer?.comment?.trim()) {
-      const meta = answerStatuses.get(answer.status);
-      const tag = statusTag(meta?.label || "Статус не указан");
-      tag.dataset.tone = meta?.tone || "neutral";
-      appendEntry("Ответ разработчика", tag, answer);
-    }
-    appendEntry("Ретест тестировщика", statusTag(previous.status), previous);
-    return cell;
-  }
-
-  function renderPoint(section, row, number, canReply, uploadsPaused, sectionNumber, showPreviousRetest) {
+  function renderPoint(section, row, number, canReply, uploadsPaused, sectionNumber) {
     const tr = element("tr");
     if (row.pointId) tr.dataset.pointId = row.pointId;
     tr.dataset.sectionNumber = sectionNumber;
@@ -2251,38 +2262,27 @@
       tr.append(td);
     }
     tr.dataset.pointCaption = tr.querySelector(".report-cell")?.innerText.trim() || "";
-    const key = answerKey(section.id, row.id);
-    const previous = returnedPoints.get(key) || previousPoints.get(key);
-    if (showPreviousRetest) {
-      const firstCell = tr.querySelector(".report-cell");
-      if (firstCell && previous) {
-        firstCell.append(element("small", "workflow-point-note", workflow.handoff?.corrections
-          ? "Осталось замечание" : previous.status === "OK" && row.status !== "OK" ? "Замечание появилось повторно" : "Проверяли ранее"));
-      } else if (firstCell && workflow.previousRows && !priorRowKeys.has(key)) {
-        firstCell.append(element("small", "workflow-point-note", "Новый пункт"));
-      }
+    if (!workflow) {
+      const spacer = element("td", "report-scroll-spacer");
+      spacer.setAttribute("aria-hidden", "true");
+      tr.append(spacer);
     }
-    if (isRetest()) {
-      const answer = answers.get(key);
-      const status = element("td", "report-cell", answerStatuses.get(answer?.status)?.label || "—");
-      if (answer?.updatedAt) status.append(element("small", "workflow-date", formatDate(answer.updatedAt)));
-      const comment = element("td", "report-cell");
-      renderAnswerComment(comment, answer, key);
-      tr.append(status, comment);
-    }
-    const spacer = element("td", "report-scroll-spacer");
-    spacer.setAttribute("aria-hidden", "true");
-    tr.append(spacer);
     const statusCell = element("td", "qa-status");
     statusCell.append(statusTag(row.status));
     if (!section.columns.length && bugs.children.length) statusCell.append(bugs);
     tr.append(statusCell);
-    if (showPreviousRetest) tr.append(previousRetestCell(previous));
-    if (isRetest()) {
-      prepareRetestRow(tr, section.columns);
-      appendRetest(tr, section.id, row.id, number);
+    const historyCell = workflow && element("td", "report-cell previous-retest retest-history-column");
+    if (historyCell) {
+      historyCell.append(element("div", "retest-timeline"));
+      tr.append(historyCell);
     }
-    else appendAnswer(tr, section.id, row.id, number, canReply, uploadsPaused);
+    const currentCell = workflow && element("td", "report-cell retest-current-column");
+    if (currentCell) {
+      currentCell.hidden = Boolean(isFinalWorkflow());
+      tr.append(currentCell);
+    }
+    if (isRetest()) appendRetest(tr, section.id, row.id, number, historyCell, currentCell);
+    else appendAnswer(tr, section.id, row.id, number, canReply, uploadsPaused, historyCell, currentCell);
     return tr;
   }
 
@@ -2308,15 +2308,35 @@
     counts.textContent = `${visible} из ${total}`;
     counts.setAttribute("aria-label", `Показано ${visible} из ${total}`);
     filterValue.textContent = statusFilterLabel(selectedStatuses);
-    filter.dataset.multiple = String(selectedStatuses.size > 1);
+    filter.dataset.filtered = String(selectedStatuses.size > 0);
     filterValue.title = [...selectedStatuses].join(", ");
     filterReset.disabled = !selectedStatuses.size;
     for (const input of filterOptions.querySelectorAll("input")) input.checked = selectedStatuses.has(input.value);
     noMatches.hidden = visible > 0;
     noMatchesMessage.textContent = total ? "Пунктов с выбранными статусами нет" : "В чек-листе пока нет заполненных пунктов";
     noMatchesReset.hidden = !selectedStatuses.size;
+    for (const record of answerRows.values()) refreshTimeline(record);
     ensureSelectedAnswer();
+    if (workflow) progress();
     syncReportLayout();
+  }
+
+  const viewStorageKey = () => `qa-report:shared-view:${reportId}:${workflow?.round || 1}`;
+  function rememberReportView() {
+    try { sessionStorage.setItem(viewStorageKey(), JSON.stringify({ statuses: [...selectedStatuses], order: order.value, answerView })); } catch {}
+  }
+
+  function loadReportView(defaults) {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(viewStorageKey()) || "null");
+      if (saved) {
+        if (saved.order === "priority") order.value = saved.order;
+        if (["side", "table"].includes(saved.answerView)) answerView = saved.answerView;
+        if (Array.isArray(saved.statuses)) return saved.statuses;
+      }
+    } catch {}
+    if (workflow) answerView = matchMedia("(min-width: 900px)").matches ? "table" : "side";
+    return defaults;
   }
 
   function resetStatusFilter() {
@@ -2379,7 +2399,6 @@
     const titleNode = document.getElementById("report-title");
     titleNode.textContent = title;
     titleNode.title = title;
-    document.getElementById("access-label").hidden = report.canReply || canRetest();
     saveIndicator.hidden = !(report.canReply || canRetest());
     if (report.canReply && report.uploadsPaused) {
       document.getElementById("report-sections").before(element("p", "prose", "Загрузка вложений приостановлена. Текстовые ответы доступны."));
@@ -2403,47 +2422,51 @@
     overviewControl.reset(!overview.hidden);
 
     const root = document.getElementById("report-sections");
-    const showPreviousRetest = workflow?.phase === "corrections" && workflow.round > 1 && !workflow.archived;
-    view.toggleAttribute("data-previous-retest", showPreviousRetest);
     for (const [sectionIndex, section] of report.sections.entries()) {
       const title = section.title || `Раздел ${sectionIndex + 1}`;
       const labels = section.columns.map(column => column.label);
-      if (isRetest()) labels.push("Статус ответа", "Комментарий к ответу");
-      const { section: node, body: points } = createSection(title, labels, [
-        [isRetest() ? "Результат ретеста" : "Статус ответа", "correction-status"],
-        [isRetest() ? "Комментарий ретеста" : "Комментарий", "correction-comment"],
+      const { section: node, body: points } = createSection(title, labels, workflow ? [] : [
+        ["Статус ответа", "correction-status"], ["Комментарий", "correction-comment"],
       ]);
       const table = node.querySelector("table");
       const head = table.tHead.rows[0];
-      if (isRetest()) {
-        prepareRetestRow(head, section.columns);
+      if (workflow) {
+        const header = element("th", "report-cell previous-retest retest-history-column", Retest.historyLabel);
+        header.scope = "col";
+        const current = element("th", "report-cell retest-current-column", isRetest() ? "Текущий ретест" : "Текущая доработка");
+        current.scope = "col";
+        current.hidden = Boolean(isFinalWorkflow());
+        head.append(header, current);
       } else {
         const spacer = element("th", "report-scroll-spacer");
         spacer.setAttribute("aria-hidden", "true");
         head.querySelector(".qa-status").before(spacer);
       }
-      if (showPreviousRetest) {
-        const header = element("th", "report-cell previous-retest", previousRetestLabel);
-        header.scope = "col";
-        head.querySelector(".qa-status").after(header);
-      }
       pins.attach(table);
+      if (workflow) {
+        const icon = head.querySelector(".retest-history-column .column-pin svg");
+        if (icon) {
+          const glyph = document.createElementNS("http://www.w3.org/2000/svg", "use");
+          glyph.setAttribute("href", "#shared-icon-history");
+          icon.replaceChildren(glyph);
+        }
+      }
       root.append(node);
       layoutObserver.observe(table);
-      const active = workflow?.phase === "corrections" && workflow.handoff?.corrections;
+      const active = workflow?.handoff?.corrections;
       const allowed = active && new Set(active.map(ids => answerKey(...ids)));
       const rows = section.rows.flatMap((row, rowIndex) => {
         if (allowed && !allowed.has(answerKey(section.id, row.id))) return [];
         const sectionNumber = /^\s*(\d+(?:\.\d+)*)\.\s/.exec(title)?.[1] || String(sectionIndex + 1);
         const point = renderPoint(section, row, row.number || `${sectionIndex + 1}.${rowIndex + 1}`,
-          report.canReply, report.uploadsPaused, sectionNumber, showPreviousRetest);
+          report.canReply, report.uploadsPaused, sectionNumber);
         points.append(point);
         const key = answerKey(section.id, row.id), status = row.status;
         return { element: point, status: statusKey(status), rank: statusMeta(status).rank, key };
       });
       sections.push({ element: node, points, rows, table, columnCount: labels.length });
     }
-    configureStatusFilter(isRetest() || workflow?.handoff?.corrections ? [] : report.defaultStatuses);
+    configureStatusFilter(loadReportView(report.defaultStatuses || []));
     const focusPoint = new URL(location.href).searchParams.get("focusPoint");
     if (focusPoint) selectedStatuses.clear();
     order.addEventListener("change", updateVisibility);

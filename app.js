@@ -2633,8 +2633,10 @@ function renderTable(fragment, section, rowNumbers) {
   header.append(createNumberHeader(section));
 
   let totalWidth = Math.max(56, ChecklistNumbering.columnWidth(draft)) + 164 + 40 + (selectionMode ? 44 : 0);
+  const retest = window.QaReportRetest;
+  const history = section.columns.find(retest.isHistoryColumn);
   section.columns.forEach((column, index) => {
-    if (column.type === "tags" && !window.QaReportTags.editorScope.showTags) return;
+    if (retest.isHistoryColumn(column) || (column.type === "tags" && !window.QaReportTags.editorScope.showTags)) return;
     column.width = Math.max(140, Number(column.width) || 240);
     bodyColgroup.append(createColumnElement("dynamic-col", column.width));
     headerColgroup.append(createColumnElement("dynamic-col", column.width));
@@ -2645,11 +2647,25 @@ function renderTable(fragment, section, rowNumbers) {
     totalWidth += column.width;
   });
 
-  bodyColgroup.append(createColumnElement("status-col"), createColumnElement("actions-col"));
-  headerColgroup.append(createColumnElement("status-col"), createColumnElement("actions-col"));
+  bodyColgroup.append(createColumnElement("status-col"));
+  headerColgroup.append(createColumnElement("status-col"));
+  header.append(createStatusHeader(section));
+  if (history) {
+    const width = Number(history.width) || 420;
+    bodyColgroup.append(createColumnElement("retest-history-col", width));
+    headerColgroup.append(createColumnElement("retest-history-col", width));
+    const th = createHeader(retest.historyLabel);
+    th.className = "retest-history-header";
+    th.dataset.columnId = history.id;
+    th.prepend(createUiIcon("history"));
+    header.append(th);
+    totalWidth += width;
+  }
+  bodyColgroup.append(createColumnElement("actions-col"));
+  headerColgroup.append(createColumnElement("actions-col"));
   const actionsHeader = createHeader("");
   actionsHeader.className = "actions-header";
-  header.append(createStatusHeader(section), actionsHeader);
+  header.append(actionsHeader);
   table.style.width = `${totalWidth}px`;
   table.style.minWidth = "100%";
   headerTable.style.width = `${totalWidth}px`;
@@ -3096,7 +3112,7 @@ function createRowElement(section, row, number) {
   tr.append(numberCell);
 
   section.columns.forEach((column) => {
-    if (column.type === "tags" && !window.QaReportTags.editorScope.showTags) return;
+    if (window.QaReportRetest.isHistoryColumn(column) || (column.type === "tags" && !window.QaReportTags.editorScope.showTags)) return;
     const td = document.createElement("td");
     td.className = "editor-cell";
     td.dataset.columnId = column.id;
@@ -3178,6 +3194,17 @@ function createRowElement(section, row, number) {
   });
   statusCell.append(statusControl);
   tr.append(statusCell);
+  const history = section.columns.find(window.QaReportRetest.isHistoryColumn);
+  if (history) {
+    const cell = document.createElement("td");
+    cell.className = "retest-history-cell";
+    cell.dataset.columnId = history.id;
+    const timeline = document.createElement("div");
+    timeline.className = "retest-timeline";
+    timeline.innerHTML = row.cells[history.id] || "";
+    cell.append(timeline);
+    tr.append(cell);
+  }
 
   const actions = document.createElement("td");
   actions.className = "row-actions";
@@ -4337,7 +4364,11 @@ function applyPinnedColumns() {
 function updatePinnedColumnOffsets() {
   elements.sections.querySelectorAll(".check-section").forEach((section) => {
     const actionsWidth = section.querySelector(".section-header-table .actions-header")?.getBoundingClientRect().width || 40;
-    const actionsOffset = `${actionsWidth}px`;
+    const history = section.querySelector(".section-header-table .retest-history-header");
+    const historyWidth = history?.getBoundingClientRect().width || 0;
+    const roomToPin = section.clientWidth >= actionsWidth + historyWidth + 300;
+    section.classList.toggle("retest-status-unpinned", Boolean(history) && !roomToPin);
+    const actionsOffset = `${actionsWidth + historyWidth}px`;
     if (section.style.getPropertyValue("--pinned-status-right") !== actionsOffset) {
       section.style.setProperty("--pinned-status-right", actionsOffset);
     }
@@ -8922,6 +8953,26 @@ function retestFingerprint(row, columns) {
 
 // Keep the link credential out of editor URLs, history entries and exported documents.
 const incomingRetestId = new URL(location.href).searchParams.get("retest");
+function revealRetestHistory(sectionIds) {
+  const revision = renderSectionsRevision;
+  requestAnimationFrame(() => {
+    if (revision !== renderSectionsRevision) return;
+    const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+    let first;
+    for (const section of elements.sections.querySelectorAll(".check-section")) {
+      if (!sectionIds.has(section.dataset.sectionId)) continue;
+      const scroll = section.querySelector(".table-scroll");
+      const header = section.querySelector(".retest-history-header");
+      if (!header) continue;
+      section.classList.add("retest-history-revealed");
+      setTimeout(() => section.classList.remove("retest-history-revealed"), 4200);
+      scroll.scrollTo({ left: scroll.scrollWidth, behavior });
+      first ||= section;
+    }
+    first?.scrollIntoView({ block: "start", behavior });
+  });
+}
+
 async function importCompletedRetest() {
   if (!/^[a-f0-9]{32}$/.test(incomingRetestId)) return;
   try {
@@ -8946,14 +8997,21 @@ async function importCompletedRetest() {
     }
     const affected = [...new Set(preview.changes.map(change => change.section.title))];
     const id = draft.reportId, revision = draft.revision;
-    if (!await askConfirmation(`Обновить пункты (${preview.changes.length}) в разделах: ${affected.slice(0, 5).join(", ")}? Будут сохранены новые статусы, ответы разработки и комментарии ретеста.${skipped}`,
+    if (!await askConfirmation(`Обновить пункты (${preview.changes.length}) в разделах: ${affected.slice(0, 5).join(", ")}? Статусы обновятся по результатам проверки. Ответы и результаты сохранятся в столбце «Доработка и ретест».${skipped}`,
       { title: "Перенести результаты ретеста?", confirmText: "Обновить чек-лист" })) return;
     await checkStoredDraftFreshness();
     if (!sourceMatches() || draft.reportId !== id || draft.revision !== revision) throw new Error("Чек-лист изменился. Откройте перенос ещё раз из отчёта по ссылке.");
     flushDraftFromDom();
     const current = plan();
     if (current.changes.length !== preview.changes.length) throw new Error("Состав пунктов изменился. Повторите перенос из отчёта.");
-    commitSelectionMutation(() => window.QaReportRetest.applyMerge(current, report, textToEditorHtml, sharedPublicationDate));
+    const affectedSections = new Set(current.changes.map(change => change.section.id));
+    commitSelectionMutation(() => {
+      window.QaReportRetest.applyMerge(current, report, textToEditorHtml, sharedPublicationDate);
+      const revealsFilteredRows = current.changes.every(({ section, row }) => !checklistRows(section).includes(row));
+      if (revealsFilteredRows) reportStatusFilter = null;
+      current.changes.forEach(({ section }) => { section.collapsed = false; });
+    });
+    revealRetestHistory(affectedSections);
     await draftWriteQueue;
     showToast("Чек-лист обновлён. Можно переходить к публикации.");
   } catch (error) { showToast(error.message || "Не удалось перенести результаты ретеста."); }

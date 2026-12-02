@@ -6,7 +6,17 @@
     clarified: "Уточнено", no_changes_needed: "Изменения не требуются", deferred: "Отложено", unreviewed: "Не рассмотрено" };
   const key = (sectionId, rowId) => JSON.stringify([sectionId, rowId]);
 
-  function requiredPoints(sections, answers, files, handoff = {}) {
+  function scopedPoints(sections, defaults = [], handoff = {}) {
+    const statuses = new Set(defaults.map(status => status.trim().toUpperCase().replace(/[ОК]/g, letter => letter === "О" ? "O" : "K")));
+    const corrections = handoff.corrections && new Set(handoff.corrections.map(ids => key(...ids)));
+    return sections.flatMap(section => section.rows.filter(row => {
+      const status = row.status.trim().toUpperCase().replace(/[ОК]/g, letter => letter === "О" ? "O" : "K");
+      return (!corrections || corrections.has(key(section.id, row.id))) && (!statuses.size || statuses.has(status));
+    }).map(row => [section.id, row.id]));
+  }
+
+  function requiredPoints(sections, answers, files, handoff = {}, defaults = []) {
+    const visible = new Set(scopedPoints(sections, defaults, handoff).map(ids => key(...ids)));
     const earlier = new Map((handoff.points || []).map(item => [key(item.sectionId, item.rowId), item.status]));
     const responded = new Set(files.map(file => key(file.sectionId, file.rowId)));
     for (const ids of handoff.pending || []) responded.add(key(...ids));
@@ -14,7 +24,8 @@
       if (answer.status !== "unreviewed" || answer.comment?.trim() || answer.commentDocument?.length) responded.add(key(answer.sectionId, answer.rowId));
     }
     return sections.flatMap(section => section.rows.filter(row =>
-      !["OK", "ОК", "НЕ ПРОВЕРЕНО"].includes((earlier.get(key(section.id, row.id)) || row.status).trim().toUpperCase()) || responded.has(key(section.id, row.id)))
+      responded.has(key(section.id, row.id)) || (visible.has(key(section.id, row.id)) &&
+        !["OK", "ОК", "НЕ ПРОВЕРЕНО"].includes((earlier.get(key(section.id, row.id)) || row.status).trim().toUpperCase())))
       .map(row => [section.id, row.id]));
   }
 
@@ -33,11 +44,16 @@
       }
     }
     const qualified = !pending.length && minor > 0 && minor === issues.length;
-    return { pending, issues, passed, qualified, canFinish: qualified || !issues.length && !pending.length };
+    return { pending, issues, passed, qualified };
   }
 
+  const historyColumn = "retest-history";
+  const historyLabel = "Доработка и ретест";
+  const oldColumnPattern = /^(retest|reply|reply-text)-([0-9a-f]{32})(?:-(\d+))?$/;
+  const isHistoryColumn = column => column.id === historyColumn;
+
   function serviceColumn(column) {
-    return /^(?:retest|reply|reply-text)-[0-9a-f]{32}(?:-\d+)?$/.test(column.id);
+    return isHistoryColumn(column) || oldColumnPattern.test(column.id);
   }
 
   function withoutServiceColumns(draft) {
@@ -68,8 +84,39 @@
     return [...results.values()];
   }
 
-  function roundId(report) {
-    return report.workflow.round > 1 ? report.id + "-" + report.workflow.round : report.id;
+  function roundEntries(answers, results) {
+    const points = new Map();
+    const add = (item, role) => {
+      const id = key(item.sectionId, item.rowId);
+      if (!points.has(id)) points.set(id, []);
+      points.get(id).push({ role, status: item.status, comment: item.comment, updatedAt: item.updatedAt });
+    };
+    for (const answer of answers) {
+      if (answer.status !== "unreviewed" || answer.comment?.trim() || answer.commentDocument?.length) add(answer, "developer");
+    }
+    for (const result of results) add(result, "tester");
+    return points;
+  }
+
+  function timelineHtml(rounds, publication, html, date) {
+    const tone = entry => {
+      if (["fixed", "clarified", "no_changes_needed", "OK", "ОК"].includes(entry.status)) return "positive";
+      if (entry.status === "НЕ ОК") return "negative";
+      if (["not_fixed", "partially_fixed", "needs_clarification", "ПОЧТИ ОК", "ТРЕБУЕТ УТОЧНЕНИЯ"].includes(entry.status)) return "warning";
+      return "neutral";
+    };
+    const populated = rounds.filter(item => item.entries.length);
+    return populated.map(({ round, entries }) => {
+      const marker = /^[a-f0-9]{32}$/.test(publication) && Number.isSafeInteger(round) ? ` retest-round-${publication}-${round}` : "";
+      const events = entries.map(entry => {
+        const role = entry.role === "developer" ? "Разработчик" : "Тестировщик";
+        const status = entry.role === "developer" ? (replies[entry.status] || entry.status) : entry.status;
+        return `<div class="retest-event retest-event-${entry.role === "developer" ? "developer" : "tester"} retest-tone-${tone(entry)}"><div class="retest-event-meta"><strong>${role}</strong>${entry.updatedAt ? `<span class="retest-event-date">${html(date(entry.updatedAt))}</span>` : ""}</div>${status ? `<span class="retest-status-chip retest-tone-${tone(entry)}">${html(status)}</span>` : ""}${entry.comment ? `<p class="retest-event-comment">${html(entry.comment)}</p>` : ""}</div>`;
+      }).join("");
+      const label = populated.length > 1 || entries.some(entry => entry.role === "developer")
+        ? `<div class="retest-round-label">Доработка ${html(round)}</div>` : "";
+      return `<div class="retest-round${marker}">${label}${events}</div>`;
+    }).join("");
   }
 
   function planMerge(draft, report, fingerprint) {
@@ -77,44 +124,76 @@
     const sections = new Map(draft.sections.map(section => [section.id, section]));
     const rows = new Map(draft.sections.flatMap(section => section.rows.map(row => [key(section.id, row.id), row])));
     const originals = new Map(report.sections.flatMap(section => section.rows.map(row => [key(section.id, row.id), { section, row }])));
-    for (const result of effectiveResults(report.workflow, report.answers)) {
-      const id = key(result.sectionId, result.rowId), section = sections.get(result.sectionId), row = rows.get(id);
-      const original = originals.get(id);
-      const label = original?.row.number || result.rowId;
+    const rounds = new Map((report.workflow.history || []).map(item => [key(item.sectionId, item.rowId), item.rounds]));
+    const current = roundEntries(report.answers, report.workflow.results);
+    const results = new Map(effectiveResults(report.workflow, report.answers)
+      .filter(result => result.status !== "НЕ ПРОВЕРЕНО").map(result => [key(result.sectionId, result.rowId), result]));
+    for (const id of new Set([...rounds.keys(), ...current.keys(), ...results.keys()])) {
+      const original = originals.get(id), row = rows.get(id), section = sections.get(JSON.parse(id)[0]);
+      const result = results.get(id);
+      const label = original?.row.number || JSON.parse(id)[1];
       if (!row || !original) { plan.skipped.push(label + " — пункт удалён или перемещён"); continue; }
-      if (row.cells["retest-" + roundId(report)]) { plan.applied++; continue; }
-      if ((row.status !== original.row.status && row.status !== result.status) || (original.row.sourceHash &&
-          fingerprint(row, original.section.columns) !== original.row.sourceHash)) {
+      const existing = row.cells[historyColumn] || "";
+      const history = [...(rounds.get(id) || [])];
+      if (current.has(id)) history.push({ round: report.workflow.round, entries: current.get(id) });
+      const newRounds = history.filter(item => !existing.includes(`retest-round-${report.id}-${item.round}"`));
+      if (!newRounds.length) { plan.applied++; continue; }
+      const priorRound = report.workflow.round > 1 ? `-${report.workflow.round}` : "";
+      const wasApplied = Boolean(row.cells[`retest-${report.id}${priorRound}`]);
+      const priorStatuses = (rounds.get(id) || []).filter(item => existing.includes(`retest-round-${report.id}-${item.round}"`))
+        .flatMap(item => item.entries).filter(item => item.role === "tester" && item.status !== "НЕ ПРОВЕРЕНО");
+      const transferredStatus = priorStatuses.at(-1)?.status;
+      if (!wasApplied && ((row.status !== original.row.status && row.status !== result?.status && row.status !== transferredStatus) || (original.row.sourceHash &&
+          fingerprint(row, original.section.columns) !== original.row.sourceHash))) {
         plan.skipped.push(label + " — пункт изменился после публикации"); continue;
       }
-      plan.changes.push({ section, row, result, answer: result.answer });
+      plan.changes.push({ section, row, result: wasApplied ? undefined : result, rounds: newRounds });
     }
     return plan;
   }
 
   function applyMerge(plan, report, html, date) {
-    const suffix = " · " + date(report.workflow.finishedAt);
-    for (const { section, row, result, answer } of plan.changes) {
-      const put = (id, title, value) => {
-        if (!section.columns.some(column => column.id === id)) section.columns.push({ id, title });
-        row.cells[id] = html(value);
-      };
-      row.status = result.status;
-      put("retest-" + roundId(report), "Ретест" + suffix, result.status + " · " + date(result.updatedAt));
-      if (answer && (answer.status !== "unreviewed" || answer.comment)) {
-        put("reply-" + roundId(report), "Статус ответа" + suffix, (replies[answer.status] || answer.status) + " · " + date(answer.updatedAt));
-        if (answer.comment) put("reply-text-" + roundId(report), "Комментарий к ответу" + suffix, answer.comment);
+    for (const { section, row, result, rounds } of plan.changes) {
+      if (!section.columns.some(isHistoryColumn)) {
+        section.columns.push({ id: historyColumn, title: historyLabel, width: 420 });
+        section.rows.forEach(point => { point.cells[historyColumn] ??= ""; });
       }
-      if (result.comment) {
-        const column = section.columns.find(column => column.type !== "tags" && (column.id === "comment" || /^комментарий( ретеста)?$/i.test(column.title)));
-        const id = column?.id || "retest-comment";
-        if (!column && !section.columns.some(item => item.id === id)) section.columns.push({ id, title: "Комментарий ретеста" });
-        const previous = row.cells[id] || "";
-        row.cells[id] = previous + (previous ? "<br>" : "") + html("Ретест · " + date(result.updatedAt) + " — " + result.comment);
+      const existing = row.cells[historyColumn] || "";
+      row.cells[historyColumn] = existing + timelineHtml(rounds, report.id, html, date);
+      if (result) row.status = result.status;
+    }
+    for (const section of new Set(plan.changes.map(change => change.section))) {
+      // Earlier versions wrote three separate columns. Consolidate any older transfer
+      // that was not already replaced by the full chronology from the publication.
+      const legacy = section.columns.filter(column => oldColumnPattern.test(column.id));
+      if (!legacy.length) continue;
+      for (const row of section.rows) {
+        const history = row.cells[historyColumn] || "";
+        const groups = new Map();
+        for (const column of legacy) {
+          const [, kind, publication, suffix] = oldColumnPattern.exec(column.id);
+          const round = Number(suffix || 1);
+          const marker = `retest-round-${publication}-${round}`;
+          const value = row.cells[column.id];
+          if (value && !history.includes(marker + '"')) {
+            if (!groups.has(marker)) groups.set(marker, { round, cells: {} });
+            groups.get(marker).cells[kind] = value;
+          }
+          delete row.cells[column.id];
+        }
+        const earlier = [...groups].map(([marker, { round, cells }]) => {
+          const lines = [cells.reply && `<p><strong>Разработчик</strong> · ${cells.reply}</p>`, cells["reply-text"] && `<p>${cells["reply-text"]}</p>`,
+            cells.retest && `<p><strong>Тестировщик</strong> · ${cells.retest}</p>`].filter(Boolean);
+          return `<div class="retest-round ${marker}"><div class="retest-round-label">Доработка ${round}</div>${lines.join("")}</div>`;
+        });
+        row.cells[historyColumn] = earlier.join("") + history;
       }
+      section.columns = section.columns.filter(column => !oldColumnPattern.test(column.id));
     }
   }
-  const api = { outcomes, replies, key, requiredPoints, review, serviceColumn, withoutServiceColumns, effectiveResults, planMerge, applyMerge };
+
+  const api = { outcomes, replies, key, scopedPoints, requiredPoints, review, historyColumn, historyLabel, isHistoryColumn, serviceColumn,
+    withoutServiceColumns, effectiveResults, roundEntries, timelineHtml, planMerge, applyMerge };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.QaReportRetest = api;
 })(typeof window === "object" ? window : globalThis);

@@ -1163,7 +1163,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
   function archiveRound(connection, row, now, returning = false) {
     const { answers, answerFiles } = publicationAnswers(row.id);
     const manifest = JSON.parse(row.manifest_json);
-    const snapshot = JSON.parse(row.snapshot_json);
+    const snapshot = pointHistory.decorate(row.id, JSON.parse(row.snapshot_json));
     const report = { ...snapshot, id: row.id, createdAt: row.published_at || row.ready_at,
       files: manifest.map(({ id, name, type, size }) => ({ id, name, type, size })),
       answers, answerFiles, canReply: false, workflow: { ...workflowState(row, null, false), archived: true } };
@@ -1171,9 +1171,15 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     if (returning) {
       const state = report.workflow, review = Retest.review(state);
       const fingerprints = pointFingerprints(row);
+      const corrections = [...review.issues, ...review.pending];
+      if (!corrections.length) {
+        const scoped = Retest.scopedPoints(snapshot.sections, snapshot.defaultStatuses, state.handoff);
+        const verified = state.results.map(result => [result.sectionId, result.rowId]);
+        corrections.push(...(scoped.length ? scoped : verified.length ? verified : Retest.scopedPoints(snapshot.sections, [], state.handoff)));
+      }
       handoff = JSON.stringify({
         points: Retest.effectiveResults(state, answers).map(result => ({ ...result, fingerprint: fingerprints.get(Retest.key(result.sectionId, result.rowId)) })),
-        pending: review.pending, corrections: review.issues,
+        pending: review.pending, corrections,
       });
       state.returnedAt = now;
     }
@@ -1205,6 +1211,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     const report = JSON.parse(item.report_json);
     report.workflow.rounds = roundNumbers(currentRound);
     report.workflow.currentRound = currentRound;
+    if (round > 1) report.workflow.history = workflowHistory({ id, round_no: round }, report.sections);
     sendJson(response, 200, { ok: true, report });
   }
 
@@ -1228,18 +1235,41 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     return row.corrections_closed_at ? "ready" : "corrections";
   }
 
-  function workflowState(row, account, canReply, includePrevious = false) {
+  function workflowHistory(row, sections) {
+    const ids = new Map(), keys = new Map(), entries = new Map();
+    for (const section of sections) for (const point of section.rows) {
+      const key = Retest.key(section.id, point.id);
+      keys.set(key, point.pointId);
+      if (point.pointId) ids.set(point.pointId, key);
+    }
+    for (const archive of db().prepare("SELECT round,report_json FROM shared_retest_rounds WHERE publication_id=? AND round<? ORDER BY round")
+      .iterate(row.id, row.round_no)) {
+      const report = JSON.parse(archive.report_json);
+      const stored = Retest.roundEntries(report.answers, report.workflow.results);
+      for (const section of report.sections) for (const point of section.rows) {
+        const key = Retest.key(section.id, point.id);
+        const sameKey = keys.has(key) && (!keys.get(key) || !point.pointId);
+        const target = ids.get(point.pointId) || (sameKey ? key : null);
+        const events = stored.get(key);
+        if (!target || !events) continue;
+        if (!entries.has(target)) entries.set(target, []);
+        entries.get(target).push({ round: archive.round, entries: events });
+      }
+    }
+    return [...entries].map(([key, rounds]) => {
+      const [sectionId, rowId] = JSON.parse(key);
+      return { sectionId, rowId, rounds };
+    });
+  }
+
+  function workflowState(row, account, canReply, sections) {
     if (!row.author_id) return null;
     const author = row.author_id === account;
     const results = row.corrections_closed_at ? db().prepare(`SELECT section_id AS sectionId,row_id AS rowId,status,comment,
       revision,updated_at AS updatedAt FROM shared_retest_results WHERE publication_id=? ORDER BY section_id,row_id`).all(row.id) : [];
     const publicId = row.storage_prefix?.split("/").at(-2);
-    const previous = includePrevious && row.round_no > 1 && db().prepare(
-      "SELECT report_json FROM shared_retest_rounds WHERE publication_id=? AND round=?").get(row.id, row.round_no - 1);
-    const prior = previous && JSON.parse(previous.report_json);
     return { handoff: currentHandoff(row), round: row.round_no, rounds: roundNumbers(row.round_no), phase: workflowPhase(row),
-      outcome: row.retest_outcome, ...(prior && { previous: Retest.effectiveResults(prior.workflow, prior.answers),
-        previousRows: prior.sections.flatMap(section => section.rows.map(point => [section.id, point.id])) }),
+      outcome: row.retest_outcome, ...(sections && row.round_no > 1 && { history: workflowHistory(row, sections) }),
       closedAt: row.corrections_closed_at, finishedAt: row.retest_finished_at, author,
       canClose: !row.corrections_closed_at && Boolean(row.ready_at) && (author || canReply),
       required: JSON.parse(row.retest_required || "[]"), results,
@@ -1264,7 +1294,8 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
         if (!row.ready_at) fail(409, "Дождитесь загрузки всех вложений.");
         if (!row.corrections_closed_at) {
           const { answers, answerFiles } = publicationAnswers(id);
-          const required = Retest.requiredPoints(JSON.parse(row.snapshot_json).sections, answers, answerFiles, currentHandoff(row));
+          const snapshot = JSON.parse(row.snapshot_json);
+          const required = Retest.requiredPoints(snapshot.sections, answers, answerFiles, currentHandoff(row), snapshot.defaultStatuses);
           connection.prepare("UPDATE shared_publications SET corrections_closed_at=?,retest_required=? WHERE id=?")
             .run(now, JSON.stringify(required), id);
         }
@@ -1278,7 +1309,6 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
         const state = workflowState(row, account, canReply);
         if (body.revision !== state.results.reduce((sum, result) => sum + result.revision, 0))
           fail(409, "Результаты изменились. Обновите страницу перед возвратом.");
-        if (!Retest.review(state).issues.length) fail(409, "Укажите замечание перед возвратом на доработку.");
         archiveRound(connection, row, now, true);
         const updatedAt = new Date(Math.max(Date.now(), (Date.parse(row.published_update_at) || 0) + 1)).toISOString();
         connection.prepare("UPDATE shared_publications SET published_update_at=? WHERE id=?").run(updatedAt, id);
@@ -1300,11 +1330,12 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       } else if (!row.retest_finished_at) {
         const state = workflowState(row, account, canReply);
         const review = Retest.review(state);
-        if (!review.canFinish || (body.outcome || "passed") !== (review.qualified ? "qualified" : "passed"))
-          fail(409, "Проверьте итог ретеста и открытые замечания.");
+        const outcome = body.outcome || "passed";
+        if (!["passed", "qualified"].includes(outcome)) fail(400, "Выберите итог ретеста.");
+        if (outcome === "qualified" && !review.qualified) fail(409, "Итог с замечаниями недоступен для текущих результатов.");
         if (body.revision !== state.results.reduce((total, result) => total + result.revision, 0))
           fail(409, "Результаты изменились в другой вкладке. Обновите страницу перед завершением.");
-        connection.prepare("UPDATE shared_publications SET retest_finished_at=?,retest_outcome=? WHERE id=?").run(now, review.qualified ? "qualified" : "passed", id);
+        connection.prepare("UPDATE shared_publications SET retest_finished_at=?,retest_outcome=? WHERE id=?").run(now, outcome, id);
       }
       return { ok: true };
     });
@@ -1865,9 +1896,10 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       const verified = row.ready_at ? null : verifiedFiles(id, manifest);
       const files = manifest.map(({ id, name, type, size }) => ({ id, name, type, size, ...(verified && !verified.has(id) && { pending: true }) }));
       const { answers, answerFiles, rawAnswers } = publicationAnswers(id);
-      const workflow = workflowState(row, account, canReply, true);
+      const snapshot = pointHistory.decorate(id, JSON.parse(row.snapshot_json));
+      const workflow = workflowState(row, account, canReply, snapshot.sections);
       const { configured, enabled } = publicationSettings.get();
-      sendJson(response, 200, { ok: true, report: { ...pointHistory.decorate(id, JSON.parse(row.snapshot_json)), id, createdAt: row.published_at || row.ready_at,
+      sendJson(response, 200, { ok: true, report: { ...snapshot, id, createdAt: row.published_at || row.ready_at,
         files, canReply: canReply && !row.corrections_closed_at, answers, answerFiles, ...(workflow && { workflow }), ...(canReply && { pointStates: rawAnswers.map(answer => pointHistory.describeAnswer(answer, true, false)),
           archivedPointCount: pointHistory.archivedCount(id), canRestorePoints: owner && !row.corrections_closed_at, publicationVersionId: pointHistory.latest(id) }),
         ...(configured && !enabled && { uploadsPaused: true }) } });

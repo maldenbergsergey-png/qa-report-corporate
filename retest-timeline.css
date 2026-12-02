@@ -1,0 +1,76 @@
+/* The same round history is shown in the published report and in the editor. */
+.retest-timeline {
+  --timeline-muted: var(--muted);
+  --timeline-card: color-mix(in srgb, var(--muted) 12%, var(--surface));
+  color: var(--text, var(--ink));
+  font-size: .875rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.retest-round + .retest-round {
+  margin-top: 9px;
+  padding-top: 9px;
+  border-top: 1px solid var(--line);
+}
+.retest-round-label {
+  display: inline-block;
+  margin-bottom: 4px;
+  padding: 3px 9px;
+  border-radius: 6px;
+  background: var(--timeline-card);
+  font-weight: 650;
+}
+.retest-event {
+  position: relative;
+  margin-inline-start: 9px;
+  padding: 3px 0 5px 22px;
+  border-inline-start: 1px solid var(--line);
+}
+.retest-event + .retest-event { margin-top: 6px; }
+.retest-event + .retest-event::after {
+  content: "";
+  position: absolute;
+  inset: -3px 0 auto 22px;
+  border-top: 1px solid var(--line);
+}
+.retest-event::before {
+  content: "";
+  position: absolute;
+  inset: .55em auto auto -.36em;
+  width: .72em;
+  height: .72em;
+  background: var(--qa-muted, #8593a9);
+  border-radius: 50%;
+}
+.retest-event-developer::before { background: var(--qa-warning, #eab560); }
+.retest-event-tester.retest-tone-positive::before { background: var(--qa-positive, #3fbf76); }
+.retest-event-tester.retest-tone-negative::before { background: var(--qa-negative, #ff6868); }
+.retest-event-meta { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 8px; }
+.retest-event-date { color: var(--timeline-muted); font-size: .87em; font-variant-numeric: tabular-nums; }
+.retest-event-comment { margin: 2px 0 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.retest-status-chip {
+  display: inline-block;
+  width: fit-content;
+  max-width: 100%;
+  margin-top: 2px;
+  padding: 2px 9px;
+  border-radius: 5px;
+  background: var(--surface-subtle, var(--line-soft));
+  color: var(--text, var(--ink));
+  font-size: .9em;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+}
+.retest-status-chip.retest-tone-positive {
+  background: var(--qa-positive-bg);
+  color: var(--qa-positive);
+}
+.retest-status-chip.retest-tone-warning {
+  background: var(--qa-warning-bg);
+  color: var(--qa-warning);
+}
+.retest-status-chip.retest-tone-negative {
+  background: var(--qa-negative-bg);
+  color: var(--qa-negative);
+}
+.retest-empty { color: var(--muted); }

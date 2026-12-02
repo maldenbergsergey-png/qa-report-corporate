@@ -1483,7 +1483,7 @@ async function openReportFromRoute() {
     if (!fullReport?.document) throw new Error("not-found");
     applyDraftLocally(fullReport.document, { status: "Сохранено" });
   } catch {
-    showToast("Чек-лист по ссылке не найден. Можно создать новый.");
+    if (!new URLSearchParams(window.location.search).has("retest")) showToast("Чек-лист по ссылке не найден. Можно создать новый.");
   }
 }
 
@@ -8975,9 +8975,14 @@ function revealRetestHistory(sectionIds) {
 
 async function importCompletedRetest() {
   if (!/^[a-f0-9]{32}$/.test(incomingRetestId)) return;
+  let transfer;
+  const returnToReport = async (title, message) => {
+    if (!await askConfirmation(message, { title, confirmText: "Вернуться к отчёту", cancelText: "Закрыть" })) return;
+    location.assign(`/shared-report/${transfer.id}#${transfer.token}`);
+  };
   try {
-    const transfer = JSON.parse(sessionStorage.getItem("qa-retest-transfer") || "null");
-    if (transfer?.id !== incomingRetestId) return;
+    transfer = JSON.parse(sessionStorage.getItem("qa-retest-transfer") || "null");
+    if (transfer?.id !== incomingRetestId || typeof transfer.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(transfer.token)) return;
     const cloud = window.QaReportCloud.routeId();
     if (cloud && document.documentElement.dataset.cloudAccess !== "granted") return;
     sessionStorage.removeItem("qa-retest-transfer");
@@ -8985,7 +8990,19 @@ async function importCompletedRetest() {
     const sourceMatches = () => report.workflow?.author && report.workflow.phase === "finished" && report.workflow.round === transfer.round &&
       (cloud ? report.workflow.editorPath === "/cloud-report/" + window.QaReportCloud.routeId() &&
           document.documentElement.dataset.cloudAccess === "granted" : report.workflow.publicId === draft.publicId);
-    if (!sourceMatches()) throw new Error("Откройте исходный чек-лист в аккаунте автора. Для локального отчёта нужен браузер, где он сохранён.");
+    if (!report.workflow?.author) {
+      await returnToReport("Войдите как автор", "Откройте отчёт под аккаунтом, из которого он был опубликован.");
+      return;
+    }
+    if (!sourceMatches()) {
+      if (!cloud && report.workflow.publicId && draft.publicId !== report.workflow.publicId) {
+        await returnToReport("Чек-лист не найден в этом браузере",
+          "Локальный чек-лист хранится в профиле браузера, где вы его создавали или открывали. Для доступа с другого устройства нужна облачная копия.");
+      } else {
+        await returnToReport("Перенос недоступен", "Откройте актуальный этап отчёта и начните перенос снова.");
+      }
+      return;
+    }
     await checkStoredDraftFreshness();
     flushDraftFromDom();
     const plan = () => window.QaReportRetest.planMerge(draft, report, retestFingerprint);

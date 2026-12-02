@@ -770,8 +770,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .workflow-date { display: block; margin-top: 4px; color: var(--muted); }
 .workflow-primary { padding: 6px 12px; border: 0; border-radius: 6px; background: var(--text); color: var(--surface); font-weight: 650; cursor: pointer; }
 #workflow-action:disabled { opacity: .55; cursor: default; }
-#workflow-notice:empty, .retest-comment + p:empty { display: none; }
-#workflow-notice { position: fixed; z-index: 12; top: 56px; left: 50%; transform: translateX(-50%); width: max-content; max-width: 92vw; margin: 0; padding: 8px 12px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 8px; font-size: .85rem; }
+.retest-comment + p:empty { display: none; }
 .retest-comment { width: 100%; min-height: 8rem; resize: vertical; padding: 10px; }
 .qa-report-view[data-answer-view="table"] .retest-comment { min-height: 3.75rem; }
 #workflow-dialog { width: min(440px, 92vw); color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }

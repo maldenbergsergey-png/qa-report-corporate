@@ -6,7 +6,7 @@ const { createReportSharing } = require("../report-sharing");
 const Retest = require("../retest");
 
 const key = () => randomBytes(32).toString("base64url");
-test("one publication keeps each round, rejects stale edits and only accepts retest results from its signed-in creator", async t => {
+function sharingFixture(t) {
   const db = new DatabaseSync(":memory:");
   t.after(() => db.close());
   const origin = "https://qa.example.test";
@@ -23,6 +23,11 @@ test("one publication keeps each round, rejects stale edits and only accepts ret
     const res = { setHeader() {}, writeHead(status) { this.status = status; }, end() {} };
     try { await service(req, res, url.split("?")[0]); return res; } catch (error) { return { status: error.status, error: error.message }; }
   }
+  return call;
+}
+
+test("one publication keeps each round, rejects stale edits and only accepts retest results from its signed-in creator", async t => {
+  const call = sharingFixture(t);
   const owner = "publisher", outsider = "other";
   const rows = ["issue", "also", "untouched"].map(id => ({ id, number: id, status: id === "issue" || id === "untouched" ? "НЕ ОК" : "OK", cells: { check: { text: id } } }));
   const snapshot = { title: "Filters", defaultStatuses: ["НЕ ОК"], sections: [{ id: "s", columns: [{ id: "check", label: "Проверка" }], rows }] };
@@ -115,6 +120,34 @@ test("one publication keeps each round, rejects stale edits and only accepts ret
   assert.equal((await read("?round=1")).answers[0].revision, 1);
   assert.equal((await call(url, undefined, p.ownerToken, owner, 2, "DELETE")).status, 200);
   assert.equal((await call(url + "?round=1", undefined, p.readToken, outsider)).status, 404);
+});
+
+test("only the author receives the original checklist path, with cloud preferred and preserved on updates", async t => {
+  const call = sharingFixture(t);
+  const author = "author";
+  const localId = "abcd1234", cloudId = "443ef671-a72c-4040-b18e-38344e176e0b";
+  const body = { files: [], snapshot: { title: "QA-232", sections: [] } };
+  const publish = async fields => (await call("", { ...body, ...fields, publishKey: key() }, null, author)).data.publication;
+  const workflow = async (publication, account) =>
+    (await call("/" + publication.id, undefined, publication.readToken, account)).data.report.workflow;
+
+  const missing = await publish({});
+  assert.equal((await workflow(missing, author)).editorPath, undefined);
+  const local = await publish({ reportId: localId });
+  assert.equal((await workflow(local, author)).editorPath, "/report/" + localId);
+  assert.equal((await workflow(local, "another-account")).editorPath, undefined);
+  assert.equal((await workflow(local)).publicId, undefined);
+
+  const cloud = await publish({ sourceCloudId: cloudId });
+  assert.equal((await workflow(cloud, author)).editorPath, "/cloud-report/" + cloudId);
+  assert.equal((await workflow(cloud, author)).publicId, undefined);
+  assert.equal((await workflow(cloud, "another-account")).editorPath, undefined);
+
+  const update = { id: local.id, ownerToken: local.ownerToken, round: 1 };
+  assert.equal((await call("/prepare", { ...body, reportId: localId, sourceCloudId: cloudId, update, publishKey: key() }, null, author)).status, 200);
+  assert.equal((await workflow(local, author)).editorPath, "/cloud-report/" + cloudId);
+  assert.equal((await call("/prepare", { ...body, reportId: localId, update, publishKey: key() }, null, author)).status, 200);
+  assert.equal((await workflow(local, author)).editorPath, "/cloud-report/" + cloudId);
 });
 
 test("merge preserves earlier comments, skips changed points and distinguishes successive rounds of the same link", () => {

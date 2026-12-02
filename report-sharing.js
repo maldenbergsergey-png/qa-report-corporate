@@ -889,8 +889,9 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       if (target.published_update_at !== stage.update_base) return null;
       const updatedAt = new Date(Math.max(Date.now(), (Date.parse(target.published_update_at) || 0) + 1)).toISOString();
       if (stage.next_round) archiveRound(connection, target, updatedAt);
-      connection.prepare(`UPDATE shared_publications SET snapshot_json = ?, manifest_json = ?, published_update_at = ?, storage_prefix = ?
-        WHERE id = ?`).run(stage.snapshot_json, stage.manifest_json, updatedAt, stage.storage_prefix, target.id);
+      connection.prepare(`UPDATE shared_publications SET snapshot_json = ?, manifest_json = ?, published_update_at = ?, storage_prefix = ?,
+        source_cloud_id = COALESCE(?, source_cloud_id)
+        WHERE id = ?`).run(stage.snapshot_json, stage.manifest_json, updatedAt, stage.storage_prefix, stage.source_cloud_id, target.id);
       connection.prepare("UPDATE shared_publications SET ready_at = ?, snapshot_json = '{}' WHERE id = ?").run(updatedAt, stage.id);
       connection.prepare(`WITH candidates AS (
           SELECT json_extract(value, '$.bucketId'), json_extract(value, '$.key') FROM json_each(?)
@@ -1267,14 +1268,15 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     const author = row.author_id === account;
     const results = row.corrections_closed_at ? db().prepare(`SELECT section_id AS sectionId,row_id AS rowId,status,comment,
       revision,updated_at AS updatedAt FROM shared_retest_results WHERE publication_id=? ORDER BY section_id,row_id`).all(row.id) : [];
-    const publicId = row.storage_prefix?.split("/").at(-2);
+    const sourceId = row.storage_prefix?.split("/").at(-2);
+    const publicId = /^[a-f0-9]{7,8}$/.test(sourceId) ? sourceId : undefined;
+    const editorPath = row.source_cloud_id ? "/cloud-report/" + row.source_cloud_id : publicId && "/report/" + publicId;
     return { handoff: currentHandoff(row), round: row.round_no, rounds: roundNumbers(row.round_no), phase: workflowPhase(row),
       outcome: row.retest_outcome, ...(sections && row.round_no > 1 && { history: workflowHistory(row, sections) }),
       closedAt: row.corrections_closed_at, finishedAt: row.retest_finished_at, author,
       canClose: !row.corrections_closed_at && Boolean(row.ready_at) && (author || canReply),
       required: JSON.parse(row.retest_required || "[]"), results,
-      ...(author && /^[a-f0-9]{7,8}$/.test(publicId) && { publicId,
-        editorPath: row.source_cloud_id ? "/cloud-report/" + row.source_cloud_id : "/report/" + publicId }) };
+      ...(author && editorPath && { publicId, editorPath }) };
   }
 
   async function changeWorkflow(request, id, action) {

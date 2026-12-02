@@ -1963,7 +1963,6 @@
   const workflowBar = document.getElementById("workflow");
   const workflowInfo = document.getElementById("workflow-info");
   const workflowAction = document.getElementById("workflow-action");
-  const workflowNotice = document.getElementById("workflow-notice");
   const nextRequired = document.getElementById("workflow-next");
   const isRetest = () => Boolean(workflow?.closedAt);
   const isFinalWorkflow = () => workflow?.archived || workflow?.phase === "finished";
@@ -2004,8 +2003,7 @@
   }
 
   function openOriginal() {
-    if (!workflow.editorPath) throw new Error("Откройте исходный чек-лист в браузере, где он был опубликован.");
-    sessionStorage.setItem("qa-retest-transfer", JSON.stringify({ id: reportId, token, round: workflow.round, publicId: workflow.publicId }));
+    sessionStorage.setItem("qa-retest-transfer", JSON.stringify({ id: reportId, token, round: workflow.round }));
     location.assign(workflow.editorPath + "?retest=" + reportId);
   }
 
@@ -2013,7 +2011,10 @@
     const dialog = document.getElementById("workflow-dialog");
     dialog.querySelector("h2").textContent = title;
     dialog.querySelector("p").textContent = text;
-    dialog.querySelector("[value=accept]").textContent = action;
+    const accept = dialog.querySelector("[value=accept]");
+    accept.hidden = !action;
+    accept.textContent = action || "";
+    dialog.querySelector("[value=cancel]").textContent = action ? "Отмена" : "Закрыть";
     dialog.returnValue = "";
     dialog.showModal();
     return new Promise(resolve => dialog.addEventListener("close", () => resolve(dialog.returnValue === "accept"), { once: true }));
@@ -2083,29 +2084,40 @@
       document.getElementById("answer-panel-status-label").textContent = "Результат ретеста";
       document.getElementById("answer-panel-comment-label").textContent = "Комментарий ретеста";
     }
-    const transfer = workflow.phase === "finished" && workflow.author && !workflow.archived;
+    const finished = workflow.phase === "finished" && !workflow.archived;
+    const transfer = finished && workflow.author && Boolean(workflow.editorPath);
+    const signInToTransfer = finished && !workflow.author && Boolean(signInForRetest);
+    const sourceHelp = document.getElementById("workflow-source-help");
+    if (finished && !transfer) {
+      sourceHelp.hidden = false;
+      sourceHelp.textContent = workflow.author ? "У этой публикации нет ссылки на исходный чек-лист." :
+        "Исходный чек-лист доступен автору публикации.";
+    }
     const ready = workflow.author && workflow.phase === "ready";
-    const primary = ready ? "Начать ретест" : workflow.canClose ? "Завершить доработку" : canRetest() ? "Завершить ретест" : transfer ? "Обновить основной чек-лист" : "";
+    const primary = ready ? "Начать ретест" : workflow.canClose ? "Завершить доработку" : canRetest() ? "Завершить ретест" :
+      transfer ? "Обновить основной чек-лист" : signInToTransfer ? "Войти как автор" : "";
     workflowAction.textContent = primary;
     workflowAction.hidden = !primary;
     document.getElementById("workflow-menu-title").textContent = "История этапов";
     workflowBar.querySelector("summary").setAttribute("aria-label", "Этап и история отчёта");
-    workflowAction.setAttribute("aria-label", primary + (transfer || ready ? "" : " по всему отчёту"));
+    workflowAction.setAttribute("aria-label", primary + (transfer || ready || signInToTransfer ? "" : " по всему отчёту"));
     const login = document.getElementById("workflow-login");
-    login.hidden = !signInForRetest || workflow.author || workflow.archived;
-    login.onclick = async () => {
+    login.hidden = !signInForRetest || workflow.author || workflow.archived || signInToTransfer;
+    const signIn = async () => {
       try { if (await signInForRetest()) location.reload(); }
-      catch (error) { workflowNotice.textContent = error.message; }
+      catch (error) { await confirmStage("Не удалось войти", error.message); }
     };
+    login.onclick = signIn;
     progress();
     workflowAction.onclick = async () => {
-      workflowNotice.textContent = "";
+      if (signInToTransfer) { await signIn(); return; }
       if (pendingAnswers.size || view.querySelector("[data-answer-upload]")) {
-        workflowNotice.textContent = "Дождитесь сохранения изменений и вложений. Проверьте сообщения у пунктов.";
+        await confirmStage("Сохранение изменений", "Дождитесь сохранения изменений и вложений. Проверьте сообщения у пунктов.");
         return;
       }
       if (transfer) {
-        try { openOriginal(); } catch (error) { workflowNotice.textContent = error.message; }
+        try { openOriginal(); }
+        catch { await confirmStage("Не удалось открыть чек-лист", "Проверьте, разрешено ли в браузере сохранять данные сайта, и попробуйте ещё раз."); }
         return;
       }
       const closing = workflow.phase === "corrections";
@@ -2120,9 +2132,12 @@
         await request("/" + action, { method: "POST", accountToken: await getSessionToken(), body: {
           ...(outcome && { outcome, revision: [...retests.values()].reduce((sum, item) => sum + item.revision, 0) }) } });
         if (action === "finish-retest" && workflow.editorPath && await confirmStage("Обновить основной чек-лист?",
-          "В редакторе вы увидите, сколько пунктов можно обновить. Результаты ретеста сохранятся по этой ссылке.", "Перейти к переносу")) openOriginal();
+          "В редакторе можно посмотреть изменения и подтвердить перенос.", "Открыть чек-лист")) openOriginal();
         else location.reload();
-      } catch (error) { workflowNotice.textContent = error.message; workflowAction.disabled = false; }
+      } catch (error) {
+        workflowAction.disabled = false;
+        await confirmStage("Не удалось выполнить действие", error.message);
+      }
     };
   }
 

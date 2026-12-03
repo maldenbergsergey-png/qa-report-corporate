@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="/retest-timeline.css?v=1" />
     <link rel="stylesheet" href="/share-exclusions.css?v=1" />
     <link rel="stylesheet" href="/checklist-tags.css?v=19" />
-    <link rel="stylesheet" href="/report-view.css?v=13" />
+    <link rel="stylesheet" href="/report-view.css?v=14" />
     <link rel="stylesheet" href="/status-palette.css?v=2" />
     <link rel="stylesheet" href="/bug-wizard.css?v=25" />
     <link rel="stylesheet" href="/mcp-settings.css?v=6" />
@@ -701,7 +701,7 @@
                   <span class="toolbar-caption" aria-hidden="true">Статусы:</span>
                   <span id="previewFilterValue"></span>
                 </summary>
-                <div class="preview-filter-panel">
+                <div class="toolbar-popover preview-filter-panel">
                   <button type="button" class="preview-filter-reset">Все пункты</button>
                   <fieldset class="preview-filter-options" aria-label="Статусы проверки"></fieldset>
                 </div>
@@ -709,13 +709,22 @@
               <span class="counts visually-hidden" id="previewCount" role="status"></span>
             </div>
             <div class="toolbar-control">
-              <label class="visually-hidden" for="previewOrder">Сортировка</label>
-              <div class="toolbar-select toolbar-select-order">
-                <span class="toolbar-caption" aria-hidden="true">Сортировка:</span>
-                <select id="previewOrder" class="report-view-order">
-                  <option value="original">Как в отчёте</option>
-                  <option value="priority">По статусу</option>
-                </select>
+              <div id="previewOrder" class="toolbar-select toolbar-select-order">
+                <button class="toolbar-order-trigger" type="button" aria-labelledby="previewOrder-label previewOrder-value" aria-haspopup="menu" aria-expanded="false" aria-controls="previewOrder-menu">
+                  <span class="toolbar-caption" id="previewOrder-label">Сортировка:</span>
+                  <span class="toolbar-order-value" id="previewOrder-value">Как в отчёте</span>
+                  <svg class="toolbar-chevron" aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>
+                </button>
+                <div id="previewOrder-menu" class="toolbar-popover toolbar-order-menu" role="menu" aria-label="Сортировка" hidden>
+                  <button type="button" role="menuitemradio" aria-checked="true" tabindex="-1" value="original">
+                    Как в отчёте
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></svg>
+                  </button>
+                  <button type="button" role="menuitemradio" aria-checked="false" tabindex="-1" value="priority">
+                    По статусу
+                    <svg aria-hidden="true" viewBox="0 0 24 24"><path d="m4 12 5 5L20 6"/></svg>
+                  </button>
+                </div>
               </div>
             </div>
           </div>
@@ -1522,7 +1531,7 @@
     <script src="/bug-rich-editor.js?v=9"></script>
     <script src="/bug-report-ui.js?v=40"></script>
     <script src="/shared-table-layout.js?v=7"></script>
-    <script src="/report-view.js?v=21"></script>
+    <script src="/report-view.js?v=22"></script>
     <dialog id="personalCloudDialog" class="cloud-dialog" aria-labelledby="personalCloudTitle" aria-describedby="personalCloudHint">
       <header class="cloud-heading"><div><h2 id="personalCloudTitle">Мои облачные отчёты</h2><p id="personalCloudAccount"></p></div><button id="personalCloudClose" class="button button-ghost" type="button" aria-label="Закрыть облачные отчёты">Закрыть</button></header>
       <p id="personalCloudHint">Откройте отчёт на другом устройстве через свой профиль. Работа идёт в браузере; новые правки выбранных отчётов сохраняются в облако раз в минуту.</p>

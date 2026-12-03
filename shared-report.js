@@ -61,13 +61,13 @@
   const noMatchesReset = document.getElementById("no-matches-reset");
   const selectedStatuses = new Set();
   let availableStatuses;
-  const order = document.getElementById("report-order");
   const counts = document.getElementById("report-count");
   const view = document.getElementById("report");
   const {
     statuses, statusKey, statusMeta, statusTag, externalLink, renderOverview, createSection,
     lineCountLabel, formatReportCode, createCodePreview, createColumnPins, createColumnResizers, arrangeTableColumns, createOverviewControl, statusFilterLabel,
   } = window.QaReportView;
+  const order = window.QaReportView.createOrderControl(document.getElementById("report-order"), updateVisibility);
   const saveIndicator = document.getElementById("saveState");
   const saveLabel = saveIndicator.querySelector(".save-state-label");
   const commentTools = window.QaReportSharedComment;
@@ -163,6 +163,7 @@
   const narrowToolbar = matchMedia("(max-width: 779px)");
 
   function layoutToolbar() {
+    order.close();
     const compact = compactToolbar.matches, narrow = narrowToolbar.matches;
     if (compact) toolbarMenu.prepend(toolbarLayout);
     else toolbarSettings.before(toolbarLayout);
@@ -2431,7 +2432,7 @@
     try {
       const saved = JSON.parse(sessionStorage.getItem(viewStorageKey()) || "null");
       if (saved) {
-        if (saved.order === "priority") order.value = saved.order;
+        order.setValue(saved.order);
         if (["side", "table"].includes(saved.answerView)) answerView = saved.answerView;
         if (Array.isArray(saved.statuses)) return saved.statuses;
       }
@@ -2571,7 +2572,6 @@
     configureStatusFilter(loadReportView(report.defaultStatuses || []));
     const focusPoint = new URL(location.href).searchParams.get("focusPoint");
     if (focusPoint) selectedStatuses.clear();
-    order.addEventListener("change", updateVisibility);
     updateVisibility();
     setAnswerView(answerView);
     view.hidden = false;

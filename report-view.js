@@ -512,12 +512,86 @@
     };
   }
 
+  function createOrderControl(control, onChange) {
+    const trigger = control.querySelector(".toolbar-order-trigger");
+    const label = trigger.querySelector(".toolbar-order-value");
+    const menu = control.querySelector(".toolbar-order-menu");
+    const options = [...menu.querySelectorAll("button")];
+    let selected = options[0];
+
+    function setValue(value) {
+      selected = options.find(option => option.value === value) || options[0];
+      label.textContent = selected.textContent.trim();
+      for (const option of options) option.setAttribute("aria-checked", String(option === selected));
+    }
+
+    function open(option = selected) {
+      menu.hidden = false;
+      trigger.setAttribute("aria-expanded", "true");
+      option.focus({ preventScroll: true });
+    }
+
+    function close(restoreFocus = false) {
+      menu.hidden = true;
+      trigger.setAttribute("aria-expanded", "false");
+      if (restoreFocus) trigger.focus({ preventScroll: true });
+    }
+
+    trigger.addEventListener("click", () => {
+      if (menu.hidden) open();
+      else close(true);
+    });
+    trigger.addEventListener("keydown", event => {
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      event.preventDefault();
+      open(event.key === "ArrowDown" ? options[0] : options.at(-1));
+    });
+    for (const option of options) {
+      option.addEventListener("click", () => {
+        const changed = option !== selected;
+        setValue(option.value);
+        close(true);
+        if (changed) onChange();
+      });
+    }
+    control.addEventListener("keydown", event => {
+      if (menu.hidden) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        event.stopPropagation();
+        close(true);
+      } else if (event.key === "Tab") {
+        requestAnimationFrame(() => close());
+      }
+    });
+    menu.addEventListener("keydown", event => {
+      const index = options.indexOf(event.target);
+      const last = options.length - 1;
+      const next = {
+        ArrowDown: (index + 1) % options.length,
+        ArrowUp: (index + last) % options.length,
+        Home: 0,
+        End: last,
+      }[event.key];
+      if (typeof next !== "number") return;
+      event.preventDefault();
+      options[next].focus();
+    });
+    control.addEventListener("focusout", event => {
+      if (event.relatedTarget && !control.contains(event.relatedTarget)) close();
+    });
+    document.addEventListener("click", event => {
+      if (!menu.hidden && !control.contains(event.target)) close();
+    });
+    return { get value() { return selected.value; }, setValue, close };
+  }
+
   function createPreview(dialog, openFile, extractCode) {
     const filter = dialog.querySelector(".report-status-filter");
     const filterValue = filter.querySelector("#previewFilterValue");
     const filterOptions = filter.querySelector("fieldset");
     const filterReset = filter.querySelector("button");
-    const order = dialog.querySelector(".report-view-order");
+    const order = createOrderControl(dialog.querySelector("#previewOrder"), update);
     const counts = dialog.querySelector(".counts");
     const overview = dialog.querySelector(".report-overview");
     const sections = dialog.querySelector(".report-view-sections");
@@ -666,6 +740,7 @@
     dialog.addEventListener("keydown", event => event.stopPropagation());
     dialog.addEventListener("close", () => {
       if (dialog.open) return;
+      order.close();
       filter.open = false;
       for (const group of groups) layoutObserver.unobserve(group.table);
       sections.replaceChildren();
@@ -704,12 +779,11 @@
       emptyReset.hidden = selectedStatuses === null;
       scheduleLayout();
     }
-    order.addEventListener("change", update);
 
     return function open(report, selectedStatuses) {
       if (dialog.open) return;
       pins.reset();
-      order.value = "original";
+      order.setValue("original");
       intro.dataset.expanded = "false";
       introToggle.setAttribute("aria-expanded", "false");
       introToggle.textContent = "Развернуть";
@@ -765,5 +839,5 @@
   }
 
   root.QaReportView = { statuses, statusKey, statusMeta, statusTag, externalLink, renderOverview, createSection, appendStatusOptions, createEmptyState,
-    lineCountLabel, formatReportCode, createCodePreview, createPreview, createColumnPins, createColumnResizers, arrangeTableColumns, createOverviewControl, statusFilterLabel };
+    lineCountLabel, formatReportCode, createCodePreview, createPreview, createColumnPins, createColumnResizers, arrangeTableColumns, createOverviewControl, statusFilterLabel, createOrderControl };
 })(window);

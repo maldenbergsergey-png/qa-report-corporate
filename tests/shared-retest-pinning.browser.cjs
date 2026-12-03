@@ -2,7 +2,7 @@ const { chromium } = require(process.env.QA_REPORT_PLAYWRIGHT || "playwright");
 const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
-const { fixture } = require("./helpers/shared-report-server.cjs");
+const { fixture, chooseAnswerView } = require("./helpers/shared-report-server.cjs");
 
 async function main() {
   const cleanup = [];
@@ -109,10 +109,10 @@ async function main() {
     assert.equal(await table.locator(".retest-history-column").count(), 0);
     assert.equal(await editor.isVisible(), true);
     await checkPinned(2);
-    await page.locator('button[data-answer-view="side"]').click();
+    await chooseAnswerView(page, "side");
     assert.equal(await page.locator("#answer-panel-timeline").isVisible(), false);
     assert.equal(await editor.isVisible(), true);
-    await page.locator('button[data-answer-view="table"]').click();
+    await chooseAnswerView(page, "table");
     await checkPinned(2);
 
     round = 2;
@@ -155,6 +155,7 @@ async function main() {
     const note = "Увеличенное поле сохраняет обычные ответы.\n" + "Дополнительная строка проверки.\n".repeat(12);
     const saved = page.waitForResponse(response => response.url().endsWith("/answers") && response.ok());
     await editor.fill(note);
+    await editor.blur();
     await saved;
     assert.match((await f.read()).data.report.answers[0].comment, /Дополнительная строка проверки/);
     assert.ok((await editor.boundingBox()).height > 120);
@@ -170,7 +171,7 @@ async function main() {
     await page.setViewportSize({ width: 1440, height: 900 });
     await checkPinned(3);
 
-    await page.locator('button[data-answer-view="side"]').click();
+    await chooseAnswerView(page, "side");
     assert.equal(await table.locator("th.retest-current-column").isVisible(), false);
     assert.match(await editor.innerText(), /Дополнительная строка проверки/);
     await pin("qa").click();
@@ -179,7 +180,7 @@ async function main() {
     assert.ok(sidebar.scroll > 1.5);
     checkShadows(sidebar);
     await pin("qa").click();
-    await page.locator('button[data-answer-view="table"]').click();
+    await chooseAnswerView(page, "table");
     await checkPinned(3);
     assert.deepEqual(errors, []);
     console.log("Retest table: first-round visibility, history, pinning, scroll shadows and comment saving passed.");

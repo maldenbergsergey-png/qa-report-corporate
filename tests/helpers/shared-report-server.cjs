@@ -63,4 +63,10 @@ async function fixture(t, { legacy = false, intercept } = {}) {
   const read = () => json("/" + publication.id, { token: publication.replyToken });
   return { connect, url, publication, read, json, origin, db, race: fn => { concurrentWrite = fn; } };
 }
-module.exports = { fixture };
+async function chooseAnswerView(page, mode) {
+  const settings = page.locator("#report-toolbar-settings");
+  if (await settings.isVisible() && await settings.getAttribute("open") === null) await settings.locator(":scope > summary").click();
+  await page.locator(`button[data-answer-view="${mode}"]`).click();
+}
+
+module.exports = { fixture, chooseAnswerView };

@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
-const { fixture } = require("./helpers/shared-report-server.cjs");
+const { fixture, chooseAnswerView } = require("./helpers/shared-report-server.cjs");
 
 const cleanup = [];
 let browser;
@@ -39,17 +39,17 @@ async function main() {
     assert.equal(await comment.textContent(), explanation);
     assert.equal(await page.locator("#answer-panel-status").getAttribute("data-tone"), tone);
     assert.equal((await f.read()).data.report.sections[0].rows[0].status, "NOT_OK");
-    await page.locator('button[data-answer-view="table"]').click();
+    await chooseAnswerView(page, "table");
     assert.equal(await select.inputValue(), status);
     assert.equal(await select.locator("..").getAttribute("data-tone"), tone);
-    await page.locator('button[data-answer-view="side"]').click();
+    await chooseAnswerView(page, "side");
   }
   await select.selectOption("no_changes_needed");
   await page.waitForFunction(() => document.querySelector("#saveState").dataset.state === "saved");
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });
     for (const view of ["side", "table"]) {
-      await page.locator('button[data-answer-view="' + view + '"]').click();
+      await chooseAnswerView(page, view);
       const fits = await select.evaluate(element => {
         const style = getComputedStyle(element);
         const canvas = document.createElement("canvas"), ctx = canvas.getContext("2d");
@@ -66,7 +66,7 @@ async function main() {
     await page.waitForFunction(() => document.querySelector("#saveState").dataset.state === "saved");
     await page.goto(f.url(f.publication.readToken));
     await page.locator("#report").waitFor();
-    await page.locator('button[data-answer-view="table"]').click();
+    await chooseAnswerView(page, "table");
     assert.equal(await page.locator("td.correction-status").textContent(), labels[{ partially_fixed: 2, not_fixed: 3, clarified: 5, no_changes_needed: 6, deferred: 7 }[status]]);
     assert.equal(await page.locator("td.correction-status select").count(), 0);
     await page.goto(url);

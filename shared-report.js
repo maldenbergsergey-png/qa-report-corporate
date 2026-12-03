@@ -73,14 +73,26 @@
   const commentToolbar = document.getElementById("reply-comment-toolbar");
   const activateCommentTools = commentTools.bind(commentToolbar);
   let activeComment;
-  function hideCommentToolsOutside(event) {
-    if (!activeComment || activeComment.contains(event.target) || commentToolbar.contains(event.target)) return;
+  let finishActiveComment;
+  function endCommentEdit() {
+    const finish = finishActiveComment;
     activeComment = undefined;
+    finishActiveComment = undefined;
     activateCommentTools(null);
+    finish?.();
   }
-  document.addEventListener("focusin", hideCommentToolsOutside);
-  document.addEventListener("pointerdown", hideCommentToolsOutside);
+  function endCommentEditOutside(target) {
+    if (!activeComment) return;
+    if (target instanceof Node && (activeComment.closest(".answer-comment-field")?.contains(target) || commentToolbar.contains(target))) return;
+    endCommentEdit();
+  }
+  document.addEventListener("focusout", event => endCommentEditOutside(event.relatedTarget));
+  document.addEventListener("pointerdown", event => endCommentEditOutside(event.target));
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) finishActiveComment?.();
+  });
   const pendingAnswers = new Map();
+  const answerIdleSaveDelay = 10_000;
   const saveLabels = {
     saved: "Сохранено",
     dirty: "Есть несохранённые изменения",
@@ -251,8 +263,7 @@
     const scroll = { top: contentViewport.scrollTop, left: contentViewport.scrollLeft };
     const selectedRow = answerRows.get(selectedAnswerKey)?.row;
     const rowOffset = selectedRow?.getBoundingClientRect().top - contentViewport.getBoundingClientRect().top;
-    activeComment = undefined;
-    activateCommentTools(null);
+    endCommentEdit();
     answerView = next;
     view.dataset.answerView = next;
     for (const control of answerViewButtons) control.setAttribute("aria-pressed", String(control.dataset.answerView === next));
@@ -1017,7 +1028,7 @@
         for (const card of editor.querySelectorAll("[data-answer-attachment]")) {
           if (card.dataset.answerAttachment === file.id) card.remove();
         }
-        changed();
+        editor.dispatchEvent(new Event("answer-attachment-change"));
         setAnswerSaveState(stateKey, "saved");
         if (!document.activeElement || document.activeElement === document.body) editor.focus({ preventScroll: true });
       } catch (error) {
@@ -1361,7 +1372,7 @@
             }
             pending.delete(entry.id);
             entry.item.remove();
-            comment.dispatchEvent(new Event("input", { bubbles: true }));
+            comment.dispatchEvent(new Event("answer-attachment-change"));
             setAnswerSaveState(entry.stateKey, "saved");
           } catch (error) {
             if (!comment.contains(entry.item)) comment.append(entry.item);
@@ -1493,12 +1504,20 @@
     };
   }
 
+  function warnAboutUnsavedAnswers(event) {
+    finishActiveComment?.();
+    event.preventDefault();
+    event.returnValue = true;
+  }
+
   function setAnswerSaveState(key, state) {
     if (state === "saved") pendingAnswers.delete(key);
     else pendingAnswers.set(key, state);
     const states = new Set(pendingAnswers.values());
     const next = ["error", "saving", "dirty"].find(value => states.has(value)) || "saved";
     if (saveIndicator.dataset.state === next) return;
+    if (next === "saved") window.removeEventListener("beforeunload", warnAboutUnsavedAnswers);
+    else if (!isRetest()) window.addEventListener("beforeunload", warnAboutUnsavedAnswers);
     saveIndicator.dataset.state = next;
     saveLabel.textContent = saveLabels[next];
   }
@@ -1665,6 +1684,7 @@
     let latest;
     let busy = false;
     let timer;
+    let saveRequested = false;
     let composing = false;
 
     select.setAttribute("aria-label", `Статус ответа пункта ${number}`);
@@ -1795,11 +1815,8 @@
         return;
       }
       clearTimeout(timer);
+      if (activeComment === comment) endCommentEdit();
       busy = true;
-      if (activeComment === comment) {
-        activateCommentTools(null);
-        activeComment = undefined;
-      }
       select.disabled = true;
       comment.contentEditable = "false";
       setAnswerSaveState(key, "saving");
@@ -1845,7 +1862,11 @@
       refreshLatest.hidden = true;
       reloadPoint.hidden = false;
     }
-    reloadPoint.addEventListener("click", () => { persist(); location.reload(); });
+    reloadPoint.addEventListener("click", () => {
+      persist();
+      window.removeEventListener("beforeunload", warnAboutUnsavedAnswers);
+      location.reload();
+    });
 
     function showConflict(answer) {
       conflict.hidden = false;
@@ -1874,19 +1895,21 @@
       return !message;
     }
 
-    function queue(delay = 500) {
+    function queue(commit = activeComment !== comment || document.hidden) {
       clearTimeout(timer);
       const values = current();
       persist(values);
-      if (!checkComment(values)) return;
-      if (busy || !conflict.hidden) return;
+      if (!checkComment(values) || !conflict.hidden) return;
+      saveRequested ||= commit;
+      if (busy) return;
       retry.hidden = true;
       if (sameAnswer(values, saved)) {
+        saveRequested = false;
         setAnswerSaveState(key, "saved");
         return;
       }
       setAnswerSaveState(key, "dirty");
-      if (!composing) timer = setTimeout(() => save(revision()), delay);
+      if (!composing) timer = setTimeout(() => save(revision()), saveRequested ? 0 : answerIdleSaveDelay);
     }
 
     async function save(baseRevision) {
@@ -1894,6 +1917,8 @@
       const submitted = current();
       if (!checkComment(submitted)) return;
       if (conflict.hidden && sameAnswer(submitted, saved)) return;
+      clearTimeout(timer);
+      saveRequested = false;
       const wasConflict = !conflict.hidden;
       let accepted;
       busy = true;
@@ -1931,8 +1956,10 @@
           // An earlier request can finish while the user is still editing the row.
           if (sameAnswer(current(), submitted)) writeFields(saved);
           persist();
-          if (sameAnswer(current(), saved)) setAnswerSaveState(key, "saved");
-          else queue(0);
+          if (sameAnswer(current(), saved)) {
+            saveRequested = false;
+            setAnswerSaveState(key, "saved");
+          } else queue();
           updateVisibility();
           contextNotice.hidden = true;
           if (history.open) loadHistory();
@@ -1940,7 +1967,7 @@
       }
     }
 
-    select.addEventListener("change", () => { syncStatusTone(); queue(0); });
+    select.addEventListener("change", () => { syncStatusTone(); queue(true); });
     statusCell.addEventListener("click", event => {
       if (event.target === select) return;
       select.focus();
@@ -1954,6 +1981,7 @@
     comment.addEventListener("focusin", () => {
       if (activeComment === comment) return;
       activeComment = comment;
+      finishActiveComment = () => { if (retry.hidden) queue(true); };
       (answerView === "side" ? panelComment : view).append(commentToolbar);
       activateCommentTools(comment, chooseFiles);
     });
@@ -1966,7 +1994,7 @@
     comment.addEventListener("compositionstart", () => { composing = true; });
     comment.addEventListener("compositionend", () => { composing = false; queue(); });
     comment.addEventListener("input", () => { updatePlaceholder(); queue(); });
-    comment.addEventListener("blur", () => { if (!retry.hidden) return; queue(0); });
+    comment.addEventListener("answer-attachment-change", () => { updatePlaceholder(); queue(true); });
     retry.addEventListener("click", () => save(revision()));
     refreshLatest.addEventListener("click", async () => {
       refreshLatest.disabled = true;
@@ -1975,6 +2003,7 @@
     });
     keepLatest.addEventListener("click", () => {
       if (busy || !latest) return;
+      saveRequested = false;
       saved = latest;
       answers.set(key, saved);
       conflict.hidden = true;

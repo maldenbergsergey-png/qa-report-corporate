@@ -37,6 +37,7 @@ async function main() {
   snapshot.sections[0].rows[0].cells.check.text = "Новая формулировка";
   replace();
   await comment.fill("Локальный черновик после изменения пункта");
+  await comment.blur();
   const reload = page.getByRole("button", { name: "Обновить отчёт и сохранить черновик", exact: true });
   await reload.waitFor();
   assert.equal((await f.read()).data.report.answers[0].comment, "Исходное пояснение");

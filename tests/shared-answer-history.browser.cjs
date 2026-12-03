@@ -3,7 +3,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs/promises");
 const path = require("node:path");
 const os = require("node:os");
-const { fixture } = require("./helpers/shared-report-server.cjs");
+const { fixture, chooseAnswerView } = require("./helpers/shared-report-server.cjs");
 
 const cleanup = [];
 let browser;
@@ -24,6 +24,7 @@ async function main() {
   await context.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "synthetic-fixture-csrf" } }));
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
+  await page.clock.install();
   page.on("pageerror", error => errors.push(error.message));
   const url = f.url(f.publication.replyToken);
   await page.goto(url);
@@ -43,10 +44,30 @@ async function main() {
   await page.reload();
   await comment.waitFor();
   assert.equal(await comment.textContent(), original);
+
+  await comment.fill("Проверил");
+  await page.clock.fastForward(1000);
+  await comment.press("End");
+  await comment.press(" ");
+  await page.keyboard.insertText("на стенде");
+  await page.getByRole("button", { name: "Добавить или изменить ссылку", exact: true }).click();
+  await page.getByRole("textbox", { name: "Адрес ссылки", exact: true }).waitFor();
+  await page.clock.fastForward(1000);
+  assert.equal(await page.locator("#saveState").getAttribute("data-state"), "dirty");
+  assert.equal((await f.read()).data.report.answers[0].revision, 3);
+  await page.keyboard.press("Escape");
+  const edited = page.waitForResponse(response => response.url().endsWith("/answers") && response.ok());
+  await comment.press("Tab");
+  await edited;
+  const saved = (await f.read()).data.report.answers[0];
+  assert.equal(saved.comment, "Проверил на стенде");
+  assert.equal(saved.revision, 4);
+
   const cleared = page.waitForResponse(response => response.url().endsWith("/answers") && response.request().postDataJSON().comment === "" && response.ok());
   await comment.fill("");
+  await comment.blur();
   await cleared;
-  await page.locator('button[data-answer-view="table"]').click();
+  await chooseAnswerView(page, "table");
   await page.locator(".answer-history summary").click();
   await restore.waitFor();
   let race = true;
@@ -66,18 +87,55 @@ async function main() {
   await page.getByRole("button", { name: "Обновить историю", exact: true }).click();
   await page.locator(".answer-version").filter({ hasText: "Ответ другого участника" }).waitFor();
   await page.setViewportSize({ width: 390, height: 850 });
-  await page.locator('button[data-answer-view="side"]').click();
+  await chooseAnswerView(page, "side");
   await restore.click();
   await page.waitForFunction(text => document.querySelector(".answer-comment-input").textContent === text &&
     document.querySelector("#saveState").dataset.state === "saved", original);
   await page.screenshot({ path: path.join(directory, "history-mobile.png") });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.screenshot({ path: path.join(directory, "history-desktop.png") });
+
+  await comment.click();
+  const fileSaved = page.waitForResponse(response => response.url().endsWith("/answers") && response.ok());
+  await page.locator('.answer-comment-editor input[type="file"]').setInputFiles({
+    name: "result.txt", mimeType: "text/plain", buffer: Buffer.from("Результат проверки"),
+  });
+  await fileSaved;
+  await page.waitForFunction(() => document.querySelector("#saveState").dataset.state === "saved");
+  const reportWithFile = (await f.read()).data.report;
+  const attachment = reportWithFile.answerFiles[0];
+  assert.equal(attachment.name, "result.txt");
+  assert.match(JSON.stringify(reportWithFile.answers[0].commentDocument), new RegExp(attachment.id));
+  await comment.locator("[data-answer-attachment]").hover();
+  const fileRemoved = page.waitForResponse(response => response.url().endsWith("/answers") && response.ok());
+  await page.getByRole("button", { name: "Удалить result.txt", exact: true }).click();
+  await fileRemoved;
+  await page.waitForFunction(() => document.querySelector("#saveState").dataset.state === "saved");
+  assert.equal((await f.read()).data.report.answerFiles.length, 0);
+
+  await comment.fill("Ответ с автосохранением");
+  const idleSave = page.waitForResponse(response => response.url().endsWith("/answers") && response.ok());
+  await page.clock.fastForward(10_001);
+  await idleSave;
+  await page.waitForFunction(() => document.querySelector("#saveState").dataset.state === "saved");
+  assert.equal((await f.read()).data.report.answers[0].comment, "Ответ с автосохранением");
+  assert.equal(await comment.evaluate(editor => editor === document.activeElement), true);
+
+  await comment.click();
+  await comment.fill("Ответ перед закрытием вкладки");
+  const closing = page.waitForEvent("dialog");
+  await page.close({ runBeforeUnload: true });
+  const warning = await closing;
+  assert.equal(warning.type(), "beforeunload");
+  await warning.dismiss();
+  await page.waitForFunction(() => document.querySelector("#saveState").dataset.state === "saved");
+  assert.equal((await f.read()).data.report.answers[0].comment, "Ответ перед закрытием вкладки");
+
   await page.goto(f.url(f.publication.readToken));
   await page.locator("#report").waitFor();
   assert.equal(await page.locator(".answer-history").count(), 0);
   assert.deepEqual(errors, []);
-  console.log("Answer history: clearing, restore, reload, conflict, both layouts, mobile and read-only passed. Screenshots: " + directory);
+  console.log("Answer history: grouped edits, close protection, attachments, clearing, restore, reload, conflict, both layouts, mobile and read-only passed. Screenshots: " + directory);
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   await browser?.close();

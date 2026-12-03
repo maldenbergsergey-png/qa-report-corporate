@@ -34,17 +34,33 @@
   const button = document.getElementById('updateAppButton');
   const label = document.getElementById('updateAppLabel');
   const announcement = document.getElementById('updateAppAnnouncement');
+  const container = document.getElementById('updateAppContainer');
+  const backgroundDelay = 60_000;
+  let pageController = navigator.serviceWorker.controller;
   let registration;
   let applying = false;
   let lastCheck = 0;
+  let hiddenSince = document.visibilityState === 'hidden' ? Date.now() : null;
+  let autoTimer;
+  const hasUpdate = () => {
+    const controller = navigator.serviceWorker.controller;
+    return Boolean(controller && (registration?.waiting || (pageController && pageController !== controller)));
+  };
+  const scheduleAutomaticUpdate = (retryDelay = 0) => {
+    clearTimeout(autoTimer);
+    if (applying || hiddenSince === null || !hasUpdate() || navigator.onLine === false) return;
+    const delay = Math.max(retryDelay, backgroundDelay - (Date.now() - hiddenSince));
+    autoTimer = setTimeout(() => void applyUpdate(true), delay);
+  };
   const reveal = () => {
-    if (!registration?.waiting || !navigator.serviceWorker.controller) return;
-    if (document.getElementById('updateAppContainer').hidden) announcement.textContent = 'Доступна новая версия QA Report. Нажмите «Обновить», когда будет удобно.';
+    if (!hasUpdate()) return;
+    if (container.hidden) announcement.textContent = 'Доступна новая версия QA Report. Можно обновиться сейчас или позже.';
     button.hidden = false;
-    document.getElementById('updateAppContainer').hidden = false;
+    container.hidden = false;
+    scheduleAutomaticUpdate();
   };
   const check = () => {
-    if (applying || !registration || document.visibilityState !== 'visible' || Date.now() - lastCheck < 60000) return;
+    if (applying || !registration || navigator.onLine === false || Date.now() - lastCheck < 60_000) return;
     lastCheck = Date.now();
     registration.update().then(reveal).catch(() => {});
   };
@@ -66,8 +82,18 @@
     // register() already checks at startup; avoid overlapping update jobs.
     lastCheck = Date.now();
   });
-  window.addEventListener('online', check);
-  document.addEventListener('visibilitychange', check);
+  navigator.serviceWorker.addEventListener('controllerchange', () => {
+    // First installation does not require a reload. A later activation in
+    // another tab leaves this page running its own build until it's safe.
+    pageController ||= navigator.serviceWorker.controller;
+    reveal();
+  });
+  window.addEventListener('online', () => { scheduleAutomaticUpdate(); check(); });
+  document.addEventListener('visibilitychange', () => {
+    hiddenSince = document.visibilityState === 'hidden' ? Date.now() : null;
+    scheduleAutomaticUpdate();
+    check();
+  });
   setInterval(check, 15 * 60 * 1000);
 
   const waitForInstallation = worker => new Promise((resolve, reject) => {
@@ -115,40 +141,76 @@
     changed();
   });
 
-  button.addEventListener('click', async () => {
+  async function latestWorker() {
+    // Replace an older waiting build with the latest complete server build.
+    try {
+      await registration.update();
+    } catch {
+      throw new Error('Не удалось проверить последнюю версию. Проверьте подключение и попробуйте снова.');
+    }
+    if (registration.installing) await waitForInstallation(registration.installing);
+    // Let the registration publish its waiting/active reference after statechange.
+    await new Promise(resolve => setTimeout(resolve, 0));
+    const worker = registration.waiting || registration.active;
+    if (!worker) throw new Error('Не удалось подготовить обновление. Попробуйте снова.');
+    return worker;
+  }
+
+  async function applyUpdate(automatic) {
     if (applying || !registration) return;
+    const idleSince = hiddenSince;
+    const safeInBackground = () => idleSince !== null && idleSince === hiddenSince &&
+      document.visibilityState === 'hidden' && Date.now() - idleSince >= backgroundDelay &&
+      navigator.onLine !== false && window.canAutoApplyPwaUpdate?.();
+    if (automatic && (!hasUpdate() || !safeInBackground())) {
+      scheduleAutomaticUpdate(backgroundDelay);
+      return;
+    }
     applying = true;
-    button.disabled = true;
-    label.textContent = 'Обновляем…';
+    let reloading = false;
+    clearTimeout(autoTimer);
     const shell = document.querySelector('.app-shell');
     const wasInert = shell.inert;
-    shell.inert = true;
+    if (!automatic) {
+      button.disabled = true;
+      label.textContent = 'Обновляем…';
+      shell.inert = true;
+    }
     try {
       if (!window.preparePwaUpdate) throw new Error('Редактор ещё загружается. Попробуйте снова.');
-      await window.preparePwaUpdate();
-      // Replace an older waiting build with the latest complete server build.
-      try {
-        await registration.update();
-      } catch {
-        throw new Error('Не удалось проверить последнюю версию. Проверьте подключение и попробуйте снова.');
+      let worker, stillSaved;
+      if (automatic) {
+        worker = await latestWorker();
+        if (!safeInBackground() || !hasUpdate()) return;
+        if (window.canReloadPwaPage && !await window.canReloadPwaPage()) return;
+        if (!safeInBackground()) return;
+        stillSaved = await window.preparePwaUpdate();
+        if (!safeInBackground() || !stillSaved()) return;
+      } else {
+        await window.preparePwaUpdate();
+        worker = await latestWorker();
       }
-      if (registration.installing) await waitForInstallation(registration.installing);
-      // Let the registration publish its waiting/active reference after statechange.
-      await new Promise(resolve => setTimeout(resolve, 0));
-      const worker = registration.waiting || registration.active;
-      if (!worker) throw new Error('Не удалось подготовить обновление. Попробуйте снова.');
       await activate(worker);
+      if (automatic) {
+        if (!safeInBackground() || !stillSaved()) return;
+        window.rememberPwaViewport();
+      }
       window.location.reload();
+      reloading = true;
     } catch (error) {
-      announcement.textContent = error.message;
-      window.showToast?.(error.message, 8000);
-      label.textContent = 'Обновить';
-      button.disabled = false;
-      applying = false;
+      if (!automatic) {
+        announcement.textContent = error.message;
+        window.showToast?.(error.message, 8000);
+        label.textContent = 'Обновить';
+        button.disabled = false;
+      }
     } finally {
-      shell.inert = wasInert;
+      if (!automatic) shell.inert = wasInert;
+      applying = reloading;
+      if (!reloading) scheduleAutomaticUpdate(backgroundDelay);
     }
-  });
+  }
+  button.addEventListener('click', () => applyUpdate(false));
 })();
 
 document.getElementById('confirmUpdateAppButton').addEventListener('click', () => document.getElementById('updateAppButton').click());

@@ -11978,14 +11978,19 @@ getLocalAttachmentLimits();
 refreshObjectStorageUi();
 if (!routeChecklistPublicId() && !isNewerDraft(readDraftLocation())) updateChecklistUrl(draft.publicId);
 updateHistoryButtons();
-if (!window.QaReportCloud.routeId() && new URL(window.location.href).searchParams.has("importToken")) {
-  handleInboundChecklistImport();
-} else {
-  openReportFromRoute().catch(() => {}).finally(async () => {
+let editorReadyForPwaUpdate = false;
+async function loadInitialReport() {
+  if (!window.QaReportCloud.routeId() && new URL(window.location.href).searchParams.has("importToken")) {
+    await handleInboundChecklistImport();
+  } else {
+    await openReportFromRoute().catch(() => {});
     await checkStoredDraftFreshness();
     if (!window.QaReportCloud.routeId()) await importCompletedRetest();
-  });
+  }
+  restorePwaViewport();
+  editorReadyForPwaUpdate = true;
 }
+void loadInitialReport();
 
 
 // Release notes are presentation data, independent of report documents.
@@ -12080,15 +12085,72 @@ window.addEventListener("storage", (event) => {
 updateReleaseIndicator();
 
 // PWA reload is allowed only after a durable local snapshot succeeds.
+const PWA_VIEWPORT_KEY = "qa-report-pwa-viewport";
 let pwaPendingOperations = 0;
+
+function pwaUpdateBlocked() {
+  return publishInProgress || pwaPendingOperations || codeEditorIsDirty() ||
+    document.querySelector(".modal-backdrop:not([hidden]), dialog[open]");
+}
+
+window.canAutoApplyPwaUpdate = function () {
+  // Reopening a personal cloud URL can load a separate server copy.
+  return editorReadyForPwaUpdate && !window.QaReportCloud.routeId() && !pwaUpdateBlocked() &&
+    !importBusy && !pendingRemoteDraft && !selectionMode && !selectionCopyBusy &&
+    !historyDeleting && !historyActionBusy && !bugReportWrites.size &&
+    !document.querySelector("#bugReportDock:not([hidden]), #bugUploadDockList > *, #shareReportDock:not([hidden]), #dictationCancel:not([hidden]), #dictationRecovery:not([hidden])");
+};
+
 window.preparePwaUpdate = async function () {
-  if (publishInProgress || pwaPendingOperations || codeEditorIsDirty() ||
-      document.querySelector('.modal-backdrop:not([hidden]), #fileViewerDialog[open]')) {
-    throw new Error('Завершите текущую операцию и закройте диалог перед обновлением.');
+  if (pwaUpdateBlocked()) {
+    throw new Error("Завершите текущую операцию и закройте диалог перед обновлением.");
   }
+  flushDraftFromDom();
+  const reportId = draft.reportId;
+  const editGeneration = localEditGeneration;
   clearTimeout(saveTimer);
-  if (await saveDraft() === false) throw new Error('Сначала разрешите конфликт версий чек-листа.');
-  await saveReportSnapshot('before-update');
+  if (await saveDraft({ collect: false }) === false) throw new Error("Сначала разрешите конфликт версий чек-листа.");
+  await saveReportSnapshot("before-update", copyDraftValue(draft));
+  return () => draft.reportId === reportId && localEditGeneration === editGeneration && !hasUnsavedLocalChanges;
+};
+
+window.rememberPwaViewport = function () {
+  const { pageTop, pageLeft, sections } = captureChecklistViewport();
+  sessionStorage.setItem(PWA_VIEWPORT_KEY, JSON.stringify({
+    reportId: draft.reportId,
+    pageTop, pageLeft, sections: [...sections],
+    focusMode: document.body.classList.contains("focus-mode-active"),
+    statuses: reportStatusFilter && [...reportStatusFilter],
+    tags: window.QaReportTags.editorScope,
+  }));
+};
+
+function restorePwaViewport() {
+  try {
+    const saved = JSON.parse(sessionStorage.getItem(PWA_VIEWPORT_KEY));
+    sessionStorage.removeItem(PWA_VIEWPORT_KEY);
+    if (saved?.reportId !== draft.reportId) return;
+    if (saved.focusMode) setFocusMode(true);
+    window.QaReportTags.editorScope = window.QaReportTags.scope(saved.tags);
+    setReportStatusFilter(saved.statuses && new Set(saved.statuses));
+    const viewport = { ...saved, sections: new Map(saved.sections) };
+    const revision = renderSectionsRevision;
+    restoreChecklistViewport(viewport);
+    requestAnimationFrame(() => {
+      if (revision === renderSectionsRevision) restoreChecklistViewport(viewport);
+    });
+  } catch {
+    // The checklist itself is already saved in IndexedDB.
+  }
+}
+
+window.canReloadPwaPage = async function () {
+  const response = await fetch("/api/auth/session", {
+    cache: "no-store", redirect: "error", signal: AbortSignal.timeout(5000),
+  });
+  if (!response.ok) return false;
+  const { expires } = await response.json();
+  return Date.parse(expires) > Date.now() + 30_000;
 };
 
 

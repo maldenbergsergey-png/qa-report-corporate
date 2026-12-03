@@ -24,25 +24,36 @@ async function main() {
   let workerSource = buildSource(buildLabel).replace(storageWorkerEntry[0], '');
   let missingWorker = false;
   let missingRequests = 0;
+  let sessionAvailable = true, rejectedSessionChecks = 0;
   proxy = http.createServer((request, response) => {
     const url = new URL(request.url, 'http://127.0.0.1');
     if (url.pathname === '/sw.js') {
       response.writeHead(200, { 'Content-Type': 'text/javascript', 'Cache-Control': 'no-store' });
       response.end(workerSource); return;
     }
+    if (!sessionAvailable && url.pathname === '/api/auth/session') {
+      rejectedSessionChecks++;
+      response.writeHead(401, { 'Cache-Control': 'no-store' }); response.end(); return;
+    }
     if (missingWorker && url.pathname === '/draft-storage-worker.js') {
       missingRequests++; response.writeHead(404); response.end('missing packaged asset'); return;
     }
     const upstream = http.request({ hostname: '127.0.0.1', port: upstreamPort,
       path: request.url, method: request.method, headers: request.headers }, incoming => {
-      if (url.pathname === '/release-notes.js') {
+      if (['/release-notes.js', '/report-view.js', '/pwa.js'].includes(url.pathname)) {
         const label = buildLabel;
         const chunks = [];
         incoming.on('data', chunk => chunks.push(chunk));
         incoming.on('end', () => {
           const headers = { ...incoming.headers }; delete headers['content-length'];
           response.writeHead(incoming.statusCode, headers);
-          response.end(`window.testShellBuild = ${JSON.stringify(label)};\n` + Buffer.concat(chunks));
+          const body = Buffer.concat(chunks).toString();
+          if (url.pathname === '/pwa.js') {
+            response.end(body.replace('const backgroundDelay = 60_000;', 'const backgroundDelay = 600;'));
+          } else {
+            const marker = url.pathname === '/release-notes.js' ? 'testShellBuild' : 'testReportViewBuild';
+            response.end(`window.${marker} = ${JSON.stringify(label)};\n${body}`);
+          }
         });
       } else {
         response.writeHead(incoming.statusCode, incoming.headers); incoming.pipe(response);
@@ -70,7 +81,16 @@ async function main() {
   });
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ serviceWorkers: 'allow' });
-  if (fs.existsSync(path.join(root, 'auth.js'))) {
+  const corporate = fs.existsSync(path.join(root, 'auth.js'));
+  await context.addInitScript(() => {
+    let state = 'visible';
+    Object.defineProperty(document, 'visibilityState', { get: () => state });
+    window.setTestVisibility = value => {
+      state = value;
+      document.dispatchEvent(new Event('visibilitychange'));
+    };
+  });
+  if (corporate) {
     const { createSessionToken } = require(path.join(root, 'auth'));
     await context.addCookies([{ name: 'query-port-session', value: createSessionToken('qa@example.com', { env: { AUTH_SECRET: secret } }),
       url: origin, httpOnly: true, sameSite: 'Lax' }]);
@@ -124,6 +144,14 @@ async function main() {
   await page.locator('#updateAppContainer').waitFor({ state: 'visible' });
   // The button advertises an intermediate build. Two more releases arrive
   // before the click; the click must replace it with the latest complete one.
+  const shared = await context.newPage();
+  const response = await shared.goto(`${origin}/shared-report/${'a'.repeat(32)}`);
+  assert.equal(response.status(), 200);
+  assert.equal(await shared.evaluate(() => Boolean(navigator.serviceWorker.controller)), true);
+  assert.equal(await shared.evaluate(() => window.testReportViewBuild), 'intermediate');
+  assert.equal(await page.evaluate(() => window.testReportViewBuild), 'baseline');
+  await shared.close();
+
   buildLabel = 'next'; workerSource = buildSource(buildLabel);
   buildLabel = 'latest'; workerSource = buildSource(buildLabel);
   await other.locator('#introEditor').fill('Second tab keeps its pending edits');
@@ -152,7 +180,81 @@ async function main() {
   assert.equal(await other.locator('#introEditor').innerText(), 'Second tab keeps its pending edits');
   await other.evaluate(async () => { await saveDraft(); await saveReportSnapshot('test-after-update'); });
   assert.equal(await other.evaluate(async () => htmlToText((await getReportRecord(draft.reportId)).document.intro)), 'Second tab keeps its pending edits');
+  // Updating in another tab leaves this page eligible to reload later. Even
+  // with a newer build waiting, a dialog and an expired session must defer it.
+  buildLabel = 'automatic'; workerSource = buildSource(buildLabel);
+  await page.evaluate(async () => {
+    window.testRegistration = await navigator.serviceWorker.ready;
+    await testRegistration.update();
+  });
+  await page.waitForFunction(() => Boolean(testRegistration.waiting));
+  await other.evaluate(() => {
+    const section = draft.sections[0];
+    for (let index = 0; index < 35; index++) section.rows.push(createRow(section.columns));
+    renderSections();
+    scheduleSave();
+  });
+  await other.locator('#introEditor').fill('Background update keeps the same checklist');
+  await other.evaluate(() => {
+    document.getElementById('previewModal').showModal();
+    window.setTestVisibility('hidden');
+  });
+  await other.waitForTimeout(850);
+  assert.equal(await other.evaluate(() => window.testTabToken), 'still-open');
+
+  if (corporate) sessionAvailable = false;
+  await other.evaluate(() => {
+    document.getElementById('previewModal').close();
+    document.scrollingElement.scrollTop = 450;
+    document.querySelector('.table-scroll').scrollLeft = 100;
+    window.testViewport = captureChecklistViewport();
+    const prepare = window.preparePwaUpdate;
+    window.preparePwaUpdate = async () => {
+      const stillSaved = await prepare();
+      window.preparePwaUpdate = prepare;
+      await new Promise(resolve => { window.testFinishSaving = resolve; });
+      return stillSaved;
+    };
+  });
+  const expectedScroll = await other.evaluate(() => ({
+    top: testViewport.pageTop, left: [...testViewport.sections.values()][0],
+  }));
+  assert.ok(expectedScroll.top > 0);
+  if (corporate) {
+    await other.waitForFunction(async () => {
+      const registration = await navigator.serviceWorker.ready;
+      return Boolean(registration.waiting);
+    });
+    const expiryDeadline = Date.now() + 5000;
+    while (!rejectedSessionChecks && Date.now() < expiryDeadline) await other.waitForTimeout(100);
+    assert.ok(rejectedSessionChecks, 'The automatic update checks the corporate session');
+    assert.equal(await other.evaluate(() => window.testTabToken), 'still-open');
+    sessionAvailable = true;
+  }
+
+  // Returning while the background save is finishing cancels the reload.
+  await other.waitForFunction(() => typeof window.testFinishSaving === 'function');
+  await other.evaluate(() => {
+    window.setTestVisibility('visible');
+    window.testFinishSaving();
+  });
+  await other.waitForTimeout(800);
+  assert.equal(await other.evaluate(() => window.testTabToken), 'still-open');
+  assert.equal(await page.evaluate(() => testRegistration.waiting?.state), 'installed');
+  await other.evaluate(() => window.setTestVisibility('hidden'));
+
+  await other.waitForFunction(() => window.testShellBuild === 'automatic');
+  await other.waitForFunction(() => typeof editorReadyForPwaUpdate !== 'undefined' && editorReadyForPwaUpdate);
+  assert.equal(await other.evaluate(() => draft.reportId), otherId);
+  assert.equal(await other.locator('#introEditor').innerText(), 'Background update keeps the same checklist');
+  assert.deepEqual(await other.evaluate(() => {
+    const viewport = captureChecklistViewport();
+    return { top: viewport.pageTop, left: [...viewport.sections.values()][0] };
+  }), expectedScroll);
+  assert.equal(await page.evaluate(() => window.testShellBuild), 'latest');
+  await page.locator('#updateAppContainer').waitFor({ state: 'visible' });
   assert.deepEqual(errors, []);
+  console.log('PASS: shared assets bypass the old editor cache; background updates preserve the checklist and viewport and defer while blocked.');
   console.log('PASS: incomplete build is rejected; one click loads the latest build across skipped releases with two tabs open; both checklists and edits survive');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {

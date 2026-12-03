@@ -56,7 +56,7 @@
     const introContent = intro.querySelector(".intro-content");
     const issueKey = root.QaReportTrackerLinks.parse(issueUrl)?.key;
     const info = root.QaReportTaskContext?.normalize(taskInfo, issueUrl);
-    const sourceReportLink = sourceReportUrl && externalLink(sourceReportUrl, "Открыть в редакторе");
+    const sourceReportLink = sourceReportUrl && externalLink(sourceReportUrl, "В редактор");
     if (sourceReportLink) sourceReportLink.classList.add("report-source-link");
     const fields = [
       ["Задача", externalLink(issueUrl, root.QaReportTaskContext?.label(info) || issueKey || "Открыть задачу")],

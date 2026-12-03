@@ -183,6 +183,21 @@
   function createColumnResizers(table, count, changed) {
     const widths = [];
     const headers = [...table.tHead.rows[0].cells].slice(1, count + 1);
+    let headingWidths;
+    function measureHeadings() {
+      if (headingWidths) return headingWidths;
+      const context = document.createElement("canvas").getContext("2d");
+      if (!context) return [];
+      headingWidths = headers.map(header => {
+        const style = getComputedStyle(header);
+        context.font = `${style.fontStyle} ${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+        context.letterSpacing = style.letterSpacing === "normal" ? "0px" : style.letterSpacing;
+        const text = header.textContent.trim().replace(/\s+/g, " ");
+        const horizontalPadding = parseFloat(style.paddingLeft) + parseFloat(style.paddingRight);
+        return Math.min(1000, Math.ceil(context.measureText(text).width + horizontalPadding + 5));
+      });
+      return headingWidths;
+    }
     function resize(index, next) {
       if (!widths.length) headers.forEach(header => widths.push(header.getBoundingClientRect().width));
       widths[index] = Math.max(140, Math.min(1000, next));
@@ -224,7 +239,7 @@
       });
       header.append(handle);
     });
-    return widths;
+    return { widths, measureHeadings };
   }
 
   function arrangeTableColumns(table, settings) {
@@ -670,7 +685,7 @@
       const viewportWidth = scrollport.clientWidth;
       if (!viewportWidth || !groups.length) return;
       const pinColumns = pins.state.qa;
-      const key = JSON.stringify([viewportWidth, pinColumns, [...(selectedStatuses || [])].sort(), groups.map(group => [group.section.hidden, group.columnWidths])]);
+      const key = JSON.stringify([viewportWidth, pinColumns, [...(selectedStatuses || [])].sort(), groups.map(group => [group.section.hidden, group.columnSizing.widths])]);
       if (key !== layoutKey) {
         const styles = getComputedStyle(dialog);
         const width = name => parseFloat(styles.getPropertyValue(name));
@@ -683,7 +698,8 @@
         const pinnedWidths = [width("--qa-status-width")];
         const plan = root.QaReportSharedTableLayout.plan({ viewportWidth, pointWidth,
           dataMinWidth: width("--report-data-min-width"), pinnedWidths, pinColumns,
-          sections: groups.map(group => ({ columnCount: group.columnCount, columnWidths: group.columnWidths.length ? group.columnWidths : null, hidden: group.section.hidden })),
+          sections: groups.map(group => ({ columnCount: group.columnCount, columnWidths: group.columnSizing.widths.length ? group.columnSizing.widths : null,
+            headingWidths: group.columnSizing.measureHeadings(), hidden: group.section.hidden })),
         });
         sections.style.width = `${plan.canvasWidth}px`;
         sections.style.setProperty("--report-viewport-width", `${viewportWidth}px`);
@@ -866,7 +882,7 @@
         const table = group.section.querySelector("table");
         sectionHeadingObserver.observe(group.section.querySelector("h2"));
         pins.attach(table);
-        const columnWidths = createColumnResizers(table, columns.length, syncLayout);
+        const columnSizing = createColumnResizers(table, columns.length, syncLayout);
         const spacer = element("th", "report-scroll-spacer");
         spacer.setAttribute("aria-hidden", "true");
         table.tHead.rows[0].querySelector(".qa-status").before(spacer);
@@ -895,7 +911,7 @@
           tr.append(spacer, status);
           return { node: tr, status: statusKey(row.status) };
         });
-        return { ...group, table, columnCount: columns.length, columnWidths, rows: entries };
+        return { ...group, table, columnCount: columns.length, columnSizing, rows: entries };
       });
       configureFilter(selectedStatuses);
       sections.replaceChildren(...groups.map(group => group.section));

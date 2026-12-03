@@ -353,7 +353,7 @@
     previousRetest: [".retest-history-column", Retest.historyLabel],
   });
   function layoutRetestTables(viewportWidth) {
-    const key = JSON.stringify([viewportWidth, answerView, pins.state, sections.map(section => [section.element.hidden, section.columnWidths])]);
+    const key = JSON.stringify([viewportWidth, answerView, pins.state, sections.map(section => [section.element.hidden, section.columnSizing.widths])]);
     if (key === reportLayoutKey) return;
     reportLayoutKey = key;
     const { pointWidth, dataMinWidth, trailing } = window.QaReportSharedTableLayout.retestColumns({
@@ -363,18 +363,22 @@
     });
     const firstPinned = trailing.find(column => column.pinned);
     const fixed = pointWidth + trailing.reduce((sum, column) => sum + column.width, 0);
-    const canvasWidth = Math.max(viewportWidth, ...sections.filter(section => !section.element.hidden)
-      .map(section => fixed + (section.columnWidths.length ? section.columnWidths.reduce((sum, width) => sum + width, 0) : section.columnCount * dataMinWidth)));
+    const { defaultColumnWidths } = window.QaReportSharedTableLayout;
+    const minimumWidths = sections.map(({ columnCount, columnSizing }) => {
+      const widths = columnSizing.widths.length ? columnSizing.widths :
+        defaultColumnWidths(columnCount, 0, dataMinWidth, columnSizing.measureHeadings());
+      return fixed + widths.reduce((sum, width) => sum + width, 0);
+    });
+    const canvasWidth = Math.max(viewportWidth, ...minimumWidths.filter((_, index) => !sections[index].element.hidden));
     const root = document.getElementById("report-sections");
     root.style.width = canvasWidth + "px";
     root.style.setProperty("--report-viewport-width", viewportWidth + "px");
     root.style.setProperty("--point-index-width", pointWidth + "px");
-    for (const section of sections) {
-      const width = Math.max(fixed + (section.columnWidths.length ? section.columnWidths.reduce((sum, width) => sum + width, 0)
-        : section.columnCount * dataMinWidth), canvasWidth);
-      const regularWidth = section.columnCount ? (width - fixed) / section.columnCount : 0;
-      const dataWidths = section.columnWidths.length ? section.columnWidths : section.columnCount === 3 ? [regularWidth * .9, regularWidth * 1.14, regularWidth * .96]
-        : Array(section.columnCount).fill(regularWidth);
+    for (const [index, section] of sections.entries()) {
+      const width = Math.max(minimumWidths[index], canvasWidth);
+      const { columnCount, columnSizing } = section;
+      const dataWidths = columnSizing.widths.length ? columnSizing.widths : defaultColumnWidths(columnCount,
+        width - fixed, dataMinWidth, columnSizing.measureHeadings(), columnCount === 3 ? [.9, 1.14, .96] : undefined);
       const table = section.table;
       table.style.width = width + "px";
       let group = table.querySelector("colgroup");
@@ -435,7 +439,7 @@
     }
     const desktop = matchMedia("(min-width: 761px)").matches;
     const key = JSON.stringify([viewportWidth, answerView, desktop, pins.state.qa, pins.state.point,
-      [...selectedStatuses].sort(), sections.map(section => [section.element.hidden, section.columnWidths])]);
+      [...selectedStatuses].sort(), sections.map(section => [section.element.hidden, section.columnSizing.widths])]);
     if (key !== reportLayoutKey) {
       const styles = getComputedStyle(view);
       const width = name => parseFloat(styles.getPropertyValue(name));
@@ -454,7 +458,8 @@
       view.style.setProperty("--pinned-answers-width", `${fixedAnswersWidth}px`);
       const plan = window.QaReportSharedTableLayout.plan({ viewportWidth, pointWidth,
         dataMinWidth: width("--report-data-min-width"), pinnedWidths: [qaWidth, ...answerWidths], pinColumns,
-        sections: sections.map(section => ({ columnCount: section.columnCount, columnWidths: section.columnWidths.length ? section.columnWidths : null, hidden: section.element.hidden })),
+        sections: sections.map(({ columnCount, columnSizing, element }) => ({ columnCount,
+          columnWidths: columnSizing.widths.length ? columnSizing.widths : null, headingWidths: columnSizing.measureHeadings(), hidden: element.hidden })),
       });
       const root = document.getElementById("report-sections");
       root.style.width = `${plan.canvasWidth}px`;
@@ -2617,7 +2622,7 @@
         head.querySelector(".qa-status").before(spacer);
       }
       pins.attach(table);
-      const columnWidths = createColumnResizers(table, labels.length, syncReportLayout);
+      const columnSizing = createColumnResizers(table, labels.length, syncReportLayout);
       root.append(node);
       layoutObserver.observe(table);
       sectionHeadingObserver.observe(node.querySelector("h2"));
@@ -2639,7 +2644,7 @@
           row.querySelector(".qa-status").before(spacer);
         }
       }
-      sections.push({ element: node, points, rows, table, columnCount: labels.length, columnWidths });
+      sections.push({ element: node, points, rows, table, columnCount: labels.length, columnSizing });
     }
     configureStatusFilter(loadReportView(report.defaultStatuses || []));
     const focusPoint = new URL(location.href).searchParams.get("focusPoint");

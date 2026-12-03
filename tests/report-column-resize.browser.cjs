@@ -8,9 +8,13 @@ const root = path.resolve(__dirname, '..');
 const origin = 'http://qa-report.test';
 const reportId = 'a'.repeat(32);
 const clarification = 'ТРЕБУЕТ УТОЧНЕНИЯ';
+const longHeading = 'Ожидаемый результат проверки запроса';
 const sections = [7, 5, 4].map((count, sectionIndex) => ({
   id: `section-${sectionIndex}`, title: `Раздел ${sectionIndex + 1}`,
-  columns: Array.from({ length: count }, (_, index) => ({ id: `c${index}`, title: `Колонка ${index}`, label: `Колонка ${index}` })),
+  columns: Array.from({ length: count }, (_, index) => {
+    const label = index === 2 ? longHeading : `Колонка ${index}`;
+    return { id: `c${index}`, title: label, label };
+  }),
   rows: Array.from({ length: sectionIndex ? 1 : 7 }, (_, index) => ({
     id: `row-${index}`, number: `${index + 1}.`,
     status: sectionIndex === 2 ? 'НЕ ПРОВЕРЕНО' : sectionIndex === 1 ? 'НЕ ОК'
@@ -52,8 +56,18 @@ async function main() {
     const page = await context.newPage();
     const errors = [];
     page.on('pageerror', error => errors.push(error.message));
+    async function verifyHeading(rootNode) {
+      const heading = rootNode.locator('.report-table').first().getByRole('columnheader', { name: longHeading });
+      await heading.waitFor();
+      await page.waitForFunction(element => {
+        const range = document.createRange();
+        range.selectNode(element.firstChild);
+        return range.getClientRects().length === 1;
+      }, await heading.elementHandle());
+    }
     async function verify(rootSelector) {
       const rootNode = page.locator(rootSelector);
+      await verifyHeading(rootNode);
       const table = rootNode.locator('.report-table').first();
       const head = table.locator('thead th.report-cell').first();
       const cell = table.locator('tbody tr').first().locator('td.report-cell').first();
@@ -90,6 +104,11 @@ async function main() {
     await page.reload();
     await page.locator('#report[data-retest-table]').waitFor();
     await verify('#report');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.reload();
+    await verifyHeading(page.locator('#report'));
+    const scrollport = page.locator('#report .report-content');
+    assert.equal(await scrollport.evaluate(node => node.scrollWidth > node.clientWidth), true);
     assert.deepEqual(errors, []);
     await context.close();
     console.log('Column resizing works in preview, shared report and retest.');

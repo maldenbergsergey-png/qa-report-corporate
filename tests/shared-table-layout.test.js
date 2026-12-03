@@ -59,6 +59,19 @@ test('side view reserves only the QA status and mobile tables stop at their own 
   }
 });
 
+test('initial widths fit the headings and keep manually resized widths', () => {
+  const options = { viewportWidth: 700, pointWidth: 40, dataMinWidth: 140, pinnedWidths: [120] };
+  const sections = [{ columnCount: 3, headingWidths: [220, 140, 95] }];
+  const fitted = layout({ ...options, sections });
+  assert.equal(fitted.canvasWidth, 700);
+  assert.deepEqual(fitted.sections[0].columnWidths, [220, 160, 160]);
+  const overflow = layout({ ...options, viewportWidth: 500, sections });
+  assert.equal(overflow.canvasWidth, 660);
+  assert.deepEqual(overflow.sections[0].columnWidths, [220, 140, 140]);
+  const resized = [{ ...sections[0], columnWidths: [150, 175, 165] }];
+  assert.deepEqual(layout({ ...options, sections: resized }).sections[0].columnWidths, [150, 175, 165]);
+});
+
 
 test('shadows describe hidden columns of each section, including scroll boundaries', () => {
   const { sections } = layout();

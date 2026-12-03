@@ -1,6 +1,16 @@
 (function (root) {
   "use strict";
 
+  function defaultColumnWidths(columnCount, availableWidth, dataMinWidth, headingWidths = [], weights) {
+    const minimums = Array.from({ length: columnCount }, (_, index) => Math.max(dataMinWidth, headingWidths[index] || 0));
+    const extra = availableWidth - minimums.reduce((sum, width) => sum + width, 0);
+    if (extra <= 0 || !columnCount) return minimums;
+    const base = availableWidth / columnCount;
+    const remaining = minimums.map((width, index) => Math.max(0, base * (weights?.[index] ?? 1) - width));
+    const share = extra / remaining.reduce((sum, room) => sum + room, 0);
+    return minimums.map((width, index) => width + remaining[index] * share);
+  }
+
   function plan({ viewportWidth, pointWidth, dataMinWidth, pinnedWidths, pinColumns, sections }) {
     const pinnedWidth = pinnedWidths.reduce((sum, width) => sum + width, 0);
     const availableDataWidth = Math.max(0, viewportWidth - pointWidth - pinnedWidth);
@@ -8,7 +18,8 @@
       const retestResultWidth = section.retestResultWidth || 0;
       const columnWidth = section.columnCount
         ? Math.max(dataMinWidth, (availableDataWidth - retestResultWidth) / section.columnCount) : 0;
-      const columnWidths = section.columnWidths || Array(section.columnCount).fill(columnWidth);
+      const columnWidths = section.columnWidths || defaultColumnWidths(section.columnCount,
+        availableDataWidth - retestResultWidth, dataMinWidth, section.headingWidths);
       const dataWidth = pointWidth + columnWidths.reduce((sum, width) => sum + width, 0) + retestResultWidth;
       return { ...section, columnWidth, columnWidths, dataWidth, minimumWidth: dataWidth + pinnedWidth };
     });
@@ -81,7 +92,7 @@
     return { pointWidth, dataMinWidth: compact ? 138 : 165, trailing };
   }
 
-  const api = { plan, scrollOffset, scrollState, columns, retestColumns };
+  const api = { plan, scrollOffset, scrollState, columns, retestColumns, defaultColumnWidths };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.QaReportSharedTableLayout = api;
 })(typeof window === "object" ? window : globalThis);

@@ -167,12 +167,40 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 .answer-comment-editor { display: flex; flex-direction: column; min-height: 100%; }
 .answer-comment-field { display: flex; min-width: 0; flex: 1 0 auto; }
 .answer-comment-input {
+  --answer-comment-min-height: 54px;
   width: 100%;
   min-width: 0;
-  min-height: 54px;
-  padding: 8px 9px;
+  min-height: var(--answer-comment-min-height);
+  padding: 8px 9px 12px;
+  scroll-padding-block-end: 12px;
   white-space: pre-wrap;
   overflow-wrap: anywhere;
+}
+.answer-comment-input.is-resized { overflow-y: auto; }
+.answer-comment-editor > .answer-comment-resize {
+  display: grid;
+  flex: none;
+  align-self: center;
+  place-items: center;
+  width: 48px;
+  min-height: 24px;
+  margin: -12px 0 0;
+  position: relative;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  cursor: ns-resize;
+  touch-action: none;
+}
+.answer-comment-resize::before, .answer-comment-resize::after { content: ""; grid-area: 1 / 1; }
+.answer-comment-resize::before { width: 40px; height: 12px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); }
+.answer-comment-resize::after { width: 14px; height: 2px; border-radius: 2px; background: var(--muted); }
+.answer-comment-editor > .answer-comment-resize:hover { background: transparent; }
+.answer-comment-resize:is(:hover, :active)::before { background: var(--surface-subtle); }
+.answer-comment-resize:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+@media (forced-colors: active) {
+  .answer-comment-resize::after { background: CanvasText; forced-color-adjust: none; }
 }
 .answer-comment-input:focus { outline: none; }
 .answer-comment-input[data-empty="true"]::before { content: attr(data-placeholder); color: var(--muted); pointer-events: none; }
@@ -691,7 +719,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .answer-status-slot[data-tone] select { color: inherit; }
 .answer-comment-slot > :is(.answer-comment-editor, .answer-comment-view) { min-height: 190px; height: auto; border: 1px solid var(--line); border-radius: 6px; color: var(--text); }
 .answer-comment-slot > .point-context-notice { margin: 0 0 8px; }
-.answer-comment-slot .answer-comment-input { min-height: 190px; }
+.answer-comment-slot .answer-comment-input { --answer-comment-min-height: 190px; }
 .answer-comment-slot .answer-comment-editor:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
 .answer-comment-slot .answer-comment-view { padding: 8px 9px; }
 .answer-panel-help { margin: 18px 0 0; color: var(--muted); font-size: .78rem; }
@@ -978,7 +1006,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .retest-current-column .retest-fields:not(.is-editable) .answer-comment-view { padding: 0; border: 0; min-height: auto; }
 #report .retest-current-column :is(.correction-status, .correction-comment) { background: transparent; }
 #report .retest-current-column .correction-comment.is-editable { height: auto; }
-#report .retest-current-column .answer-comment-input { min-height: 7.5rem; }
+#report .retest-current-column .answer-comment-input { --answer-comment-min-height: 9rem; }
 #report[data-retest-table] .column-pin:disabled { opacity: .45; }
 #report .retest-current-column .retest-comment { display: block; resize: vertical; }
 #report .retest-current-column .correction-comment:focus-within { outline: 0; }
@@ -990,7 +1018,8 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .retest-field :is(.correction-status, .correction-comment) { position: relative; width: 100%; min-width: 0; }
 .retest-field .correction-status::after { inset-inline-end: 12px; top: 12px; }
 .retest-field .correction-status select { min-height: 34px; border: 1px solid var(--line); border-radius: var(--radius-control); padding-inline: 10px 28px; }
-.retest-field .correction-comment :is(.answer-comment-input, .retest-comment) { min-height: 52px; border: 1px solid var(--line); border-radius: var(--radius-control); }
+.retest-field .correction-comment :is(.answer-comment-input, .retest-comment) { border: 1px solid var(--line); border-radius: var(--radius-control); }
+.retest-field .correction-comment .retest-comment { min-height: 52px; }
 .retest-comment { font: inherit; color: var(--text); background: var(--surface); }
 #answer-panel-timeline:not(:empty) { display: block; margin-top: 15px; }
 #answer-panel-timeline[data-current-role="tester"] .retest-current-round > .retest-event-tester,

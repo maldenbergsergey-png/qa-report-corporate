@@ -109,10 +109,47 @@ async function main() {
     assert.equal(await table.locator(".retest-history-column").count(), 0);
     assert.equal(await editor.isVisible(), true);
     await checkPinned(2);
+    const resize = page.getByRole("separator", { name: "Изменить высоту комментария к пункту 1.1", exact: true });
+    const editorHeight = async () => (await editor.boundingBox()).height;
+    const otherEditor = page.getByRole("textbox", { name: "Комментарий к пункту 1.2", exact: true });
+    const initialHeight = await editorHeight();
+    const otherHeight = (await otherEditor.boundingBox()).height;
+    near(initialHeight, 144);
+    assert.equal(await resize.getAttribute("aria-controls"), await editor.getAttribute("id"));
+
+    await editor.focus();
+    const grip = await resize.boundingBox();
+    const field = await editor.boundingBox();
+    near(grip.x + grip.width / 2, field.x + field.width / 2);
+    near(grip.y + grip.height / 2, field.y + field.height);
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 + 72, { steps: 6 });
+    await page.mouse.up();
+    near(await editorHeight(), initialHeight + 72);
+    const movedGrip = await resize.boundingBox();
+    near(movedGrip.y, grip.y + 72);
+    near((await otherEditor.boundingBox()).height, otherHeight);
+    assert.equal(await editor.evaluate(node => node === document.activeElement), true);
+    if (process.env.QA_REPORT_SCREENSHOT_DIR) {
+      await fs.mkdir(process.env.QA_REPORT_SCREENSHOT_DIR, { recursive: true });
+      await table.locator("td.retest-current-column").first().screenshot({ path: path.join(process.env.QA_REPORT_SCREENSHOT_DIR, "comment-resized.png") });
+    }
+    await resize.press("ArrowUp");
+    near(await editorHeight(), initialHeight + 56);
+    assert.equal(await resize.getAttribute("aria-valuenow"), String(initialHeight + 56));
+
     await chooseAnswerView(page, "side");
     assert.equal(await page.locator("#answer-panel-timeline").isVisible(), false);
     assert.equal(await editor.isVisible(), true);
+    const sideHeight = await editorHeight();
+    await resize.press("ArrowDown");
+    near(await editorHeight(), sideHeight + 16);
     await chooseAnswerView(page, "table");
+    near(await editorHeight(), sideHeight + 16);
+    await resize.press("Home");
+    near(await editorHeight(), initialHeight);
+    assert.equal((await f.read()).data.report.answers.length, 0, "Resizing does not save an answer");
     await checkPinned(2);
 
     round = 2;
@@ -155,10 +192,11 @@ async function main() {
     const note = "Увеличенное поле сохраняет обычные ответы.\n" + "Дополнительная строка проверки.\n".repeat(12);
     const saved = page.waitForResponse(response => response.url().endsWith("/answers") && response.ok());
     await editor.fill(note);
-    await editor.blur();
+    assert.ok(await editorHeight() > 120, "A long comment grows naturally before resizing");
+    await resize.press("Home");
     await saved;
+    assert.ok(await editor.evaluate(node => node.scrollHeight > node.clientHeight), "A shortened field can scroll through the full comment");
     assert.match((await f.read()).data.report.answers[0].comment, /Дополнительная строка проверки/);
-    assert.ok((await editor.boundingBox()).height > 120);
     if (process.env.QA_REPORT_SCREENSHOT_DIR) {
       await fs.mkdir(process.env.QA_REPORT_SCREENSHOT_DIR, { recursive: true });
       await geometry(0.45);
@@ -183,7 +221,7 @@ async function main() {
     await chooseAnswerView(page, "table");
     await checkPinned(3);
     assert.deepEqual(errors, []);
-    console.log("Retest table: first-round visibility, history, pinning, scroll shadows and comment saving passed.");
+    console.log("Retest table: first-round visibility, history, pinning, scroll shadows, comment resizing and saving passed.");
   } finally {
     await browser.close();
     for (const close of cleanup.reverse()) await close();

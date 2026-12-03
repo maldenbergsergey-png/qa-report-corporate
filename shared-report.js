@@ -1636,6 +1636,55 @@
     }
   }
 
+  function createCommentResizer(comment, number) {
+    const handle = button(undefined, "answer-comment-resize");
+    handle.title = "Потяните или используйте стрелки вверх и вниз";
+    handle.setAttribute("role", "separator");
+    handle.setAttribute("aria-orientation", "horizontal");
+    handle.setAttribute("aria-label", `Изменить высоту комментария к пункту ${number}`);
+    handle.setAttribute("aria-controls", comment.id);
+
+    function measure() {
+      const height = Math.round(comment.getBoundingClientRect().height);
+      const min = Math.ceil(parseFloat(getComputedStyle(comment).minHeight));
+      const max = Math.max(1600, height);
+      handle.setAttribute("aria-valuemin", String(min));
+      handle.setAttribute("aria-valuemax", String(max));
+      handle.setAttribute("aria-valuenow", String(height));
+      return { height, min, max };
+    }
+
+    function resize(height, { min, max }) {
+      const next = Math.round(Math.max(min, Math.min(max, height)));
+      comment.style.height = `${next}px`;
+      comment.classList.add("is-resized");
+      handle.setAttribute("aria-valuenow", String(next));
+    }
+
+    let drag;
+    handle.addEventListener("focus", measure);
+    handle.addEventListener("pointerdown", event => {
+      if (event.button !== 0 || drag) return;
+      event.preventDefault();
+      // Keep the caret and formatting toolbar in the comment during a drag.
+      event.stopPropagation();
+      drag = { ...measure(), y: event.clientY, pointerId: event.pointerId };
+      handle.setPointerCapture(event.pointerId);
+    });
+    handle.addEventListener("pointermove", event => {
+      if (drag?.pointerId === event.pointerId) resize(drag.height + event.clientY - drag.y, drag);
+    });
+    handle.addEventListener("lostpointercapture", () => { drag = undefined; });
+    handle.addEventListener("keydown", event => {
+      if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
+      event.preventDefault();
+      const size = measure();
+      const next = { ArrowDown: size.height + 16, ArrowUp: size.height - 16, Home: size.min, End: size.max };
+      resize(next[event.key], size);
+    });
+    return handle;
+  }
+
   function appendAnswer(row, sectionId, rowId, number, canReply, uploadsPaused, historyCell, currentCell) {
     const key = answerKey(sectionId, rowId);
     const pointBinding = pointBindings.get(key) || {};
@@ -1692,6 +1741,7 @@
     let composing = false;
 
     select.setAttribute("aria-label", `Статус ответа пункта ${number}`);
+    comment.id = `shared-answer-comment-${answerRows.size}`;
     comment.contentEditable = "true";
     comment.setAttribute("role", "textbox");
     comment.setAttribute("aria-multiline", "true");
@@ -1710,7 +1760,7 @@
     conflict.append(element("p", "", "Ответ изменился. Ваши правки остались в полях."), latestText, conflictActions);
     conflict.hidden = true;
     statusCell.append(select);
-    commentEditor.append(commentField, commentLimit, retry, conflict, history);
+    commentEditor.append(commentField, createCommentResizer(comment, number), commentLimit, retry, conflict, history);
     const chooseFiles = uploadsPaused ? undefined : addAnswerFilePicker(comment, commentEditor, sectionId, rowId);
     if (uploadsPaused) {
       comment.addEventListener("paste", event => {

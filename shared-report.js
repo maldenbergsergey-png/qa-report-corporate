@@ -65,7 +65,7 @@
   const view = document.getElementById("report");
   const {
     statuses, statusKey, statusMeta, statusTag, externalLink, renderOverview, createSection,
-    lineCountLabel, formatReportCode, createCodePreview, createColumnPins, arrangeTableColumns, createOverviewControl, statusFilterLabel,
+    lineCountLabel, formatReportCode, createCodePreview, createColumnPins, createColumnResizers, arrangeTableColumns, createOverviewControl, statusFilterLabel,
   } = window.QaReportView;
   const saveIndicator = document.getElementById("saveState");
   const saveLabel = saveIndicator.querySelector(".save-state-label");
@@ -334,7 +334,7 @@
     previousRetest: [".retest-history-column", Retest.historyLabel],
   });
   function layoutRetestTables(viewportWidth) {
-    const key = JSON.stringify([viewportWidth, answerView, pins.state, sections.map(section => section.element.hidden)]);
+    const key = JSON.stringify([viewportWidth, answerView, pins.state, sections.map(section => [section.element.hidden, section.columnWidths])]);
     if (key === reportLayoutKey) return;
     reportLayoutKey = key;
     const { pointWidth, dataMinWidth, trailing } = window.QaReportSharedTableLayout.retestColumns({
@@ -345,21 +345,23 @@
     const firstPinned = trailing.find(column => column.pinned);
     const fixed = pointWidth + trailing.reduce((sum, column) => sum + column.width, 0);
     const canvasWidth = Math.max(viewportWidth, ...sections.filter(section => !section.element.hidden)
-      .map(section => fixed + section.columnCount * dataMinWidth));
+      .map(section => fixed + (section.columnWidths.length ? section.columnWidths.reduce((sum, width) => sum + width, 0) : section.columnCount * dataMinWidth)));
     const root = document.getElementById("report-sections");
     root.style.width = canvasWidth + "px";
     root.style.setProperty("--report-viewport-width", viewportWidth + "px");
     root.style.setProperty("--point-index-width", pointWidth + "px");
     for (const section of sections) {
-      const width = Math.max(fixed + section.columnCount * dataMinWidth, canvasWidth);
+      const width = Math.max(fixed + (section.columnWidths.length ? section.columnWidths.reduce((sum, width) => sum + width, 0)
+        : section.columnCount * dataMinWidth), canvasWidth);
       const regularWidth = section.columnCount ? (width - fixed) / section.columnCount : 0;
-      const dataWidths = section.columnCount === 3 ? [regularWidth * .9, regularWidth * 1.14, regularWidth * .96]
+      const dataWidths = section.columnWidths.length ? section.columnWidths : section.columnCount === 3 ? [regularWidth * .9, regularWidth * 1.14, regularWidth * .96]
         : Array(section.columnCount).fill(regularWidth);
       const table = section.table;
       table.style.width = width + "px";
       let group = table.querySelector("colgroup");
       if (!group) { group = element("colgroup"); table.prepend(group); }
-      const widths = [pointWidth + (section.columnCount ? 0 : width - fixed), ...dataWidths,
+      const spacerWidth = section.columnCount ? Math.max(0, width - fixed - dataWidths.reduce((sum, value) => sum + value, 0)) : 0;
+      const widths = [pointWidth + (section.columnCount ? 0 : width - fixed), ...dataWidths, spacerWidth,
         ...trailing.filter(column => column.width).map(column => column.width)];
       group.replaceChildren(...widths.map(width => {
         const col = element("col");
@@ -413,7 +415,7 @@
     }
     const desktop = matchMedia("(min-width: 761px)").matches;
     const key = JSON.stringify([viewportWidth, answerView, desktop, pins.state.qa, pins.state.point,
-      [...selectedStatuses].sort(), sections.map(section => section.element.hidden)]);
+      [...selectedStatuses].sort(), sections.map(section => [section.element.hidden, section.columnWidths])]);
     if (key !== reportLayoutKey) {
       const styles = getComputedStyle(view);
       const width = name => parseFloat(styles.getPropertyValue(name));
@@ -432,7 +434,7 @@
       view.style.setProperty("--pinned-answers-width", `${fixedAnswersWidth}px`);
       const plan = window.QaReportSharedTableLayout.plan({ viewportWidth, pointWidth,
         dataMinWidth: width("--report-data-min-width"), pinnedWidths: [qaWidth, ...answerWidths], pinColumns,
-        sections: sections.map(section => ({ columnCount: section.columnCount, hidden: section.element.hidden })),
+        sections: sections.map(section => ({ columnCount: section.columnCount, columnWidths: section.columnWidths.length ? section.columnWidths : null, hidden: section.element.hidden })),
       });
       const root = document.getElementById("report-sections");
       root.style.width = `${plan.canvasWidth}px`;
@@ -442,7 +444,7 @@
         const layout = sectionLayouts[index];
         section.table.style.width = `${layout.width}px`;
         arrangeTableColumns(section.table, { pointWidth, columnCount: section.columnCount,
-          columnWidth: layout.columnWidth,
+          columnWidth: layout.columnWidth, columnWidths: layout.columnWidths,
           spacerWidth: layout.spacerWidth, qaWidth, answerWidths, qaPinned: pins.state.qa, pinAnswers });
       });
       reportLayoutKey = key;
@@ -2543,6 +2545,7 @@
         head.querySelector(".qa-status").before(spacer);
       }
       pins.attach(table);
+      const columnWidths = createColumnResizers(table, labels.length, syncReportLayout);
       root.append(node);
       layoutObserver.observe(table);
       const active = workflow?.handoff?.corrections;
@@ -2556,7 +2559,14 @@
         const key = answerKey(section.id, row.id), status = row.status;
         return { element: point, status: statusKey(status), rank: statusMeta(status).rank, key };
       });
-      sections.push({ element: node, points, rows, table, columnCount: labels.length });
+      if (workflow) {
+        for (const row of table.rows) {
+          const spacer = element(row.parentElement === table.tHead ? "th" : "td", "report-scroll-spacer");
+          spacer.setAttribute("aria-hidden", "true");
+          row.querySelector(".qa-status").before(spacer);
+        }
+      }
+      sections.push({ element: node, points, rows, table, columnCount: labels.length, columnWidths });
     }
     configureStatusFilter(loadReportView(report.defaultStatuses || []));
     const focusPoint = new URL(location.href).searchParams.get("focusPoint");

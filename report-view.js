@@ -150,6 +150,54 @@
     return { state, attach, reset() { state.qa = true; state.point = false; render(); } };
   }
 
+  // Widths belong to this open view; they never change the report itself.
+  function createColumnResizers(table, count, changed) {
+    const widths = [];
+    const headers = [...table.tHead.rows[0].cells].slice(1, count + 1);
+    function resize(index, next) {
+      if (!widths.length) headers.forEach(header => widths.push(header.getBoundingClientRect().width));
+      widths[index] = Math.max(140, Math.min(1000, next));
+      changed();
+    }
+    headers.forEach((header, index) => {
+      const handle = element("span", "report-column-resizer");
+      handle.tabIndex = 0;
+      handle.setAttribute("role", "separator");
+      handle.setAttribute("aria-orientation", "vertical");
+      handle.setAttribute("aria-label", `Изменить ширину столбца «${header.textContent}»`);
+      handle.title = "Изменить ширину столбца";
+      handle.addEventListener("pointerdown", event => {
+        if (event.button !== 0) return;
+        event.preventDefault();
+        event.stopPropagation();
+        const startX = event.clientX;
+        const startWidth = header.getBoundingClientRect().width;
+        const pointerId = event.pointerId;
+        handle.setPointerCapture(pointerId);
+        const move = event => { if (event.pointerId === pointerId) resize(index, startWidth + event.clientX - startX); };
+        const stop = event => {
+          if (event.pointerId !== pointerId) return;
+          handle.removeEventListener("pointermove", move);
+          handle.removeEventListener("pointerup", stop);
+          handle.removeEventListener("pointercancel", stop);
+          handle.removeEventListener("lostpointercapture", stop);
+        };
+        handle.addEventListener("pointermove", move);
+        handle.addEventListener("pointerup", stop);
+        handle.addEventListener("pointercancel", stop);
+        handle.addEventListener("lostpointercapture", stop);
+      });
+      handle.addEventListener("keydown", event => {
+        if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+        event.preventDefault();
+        event.stopPropagation();
+        resize(index, header.getBoundingClientRect().width + (event.key === "ArrowRight" ? 10 : -10));
+      });
+      header.append(handle);
+    });
+    return widths;
+  }
+
   function arrangeTableColumns(table, settings) {
     const columns = root.QaReportSharedTableLayout.columns(settings);
     const trailingColumns = columns.order.slice(2).reverse();
@@ -502,7 +550,7 @@
       const viewportWidth = scrollport.clientWidth;
       if (!viewportWidth || !groups.length) return;
       const pinColumns = pins.state.qa;
-      const key = JSON.stringify([viewportWidth, pinColumns, [...(selectedStatuses || [])].sort(), groups.map(group => group.section.hidden)]);
+      const key = JSON.stringify([viewportWidth, pinColumns, [...(selectedStatuses || [])].sort(), groups.map(group => [group.section.hidden, group.columnWidths])]);
       if (key !== layoutKey) {
         const styles = getComputedStyle(dialog);
         const width = name => parseFloat(styles.getPropertyValue(name));
@@ -515,7 +563,7 @@
         const pinnedWidths = [width("--qa-status-width")];
         const plan = root.QaReportSharedTableLayout.plan({ viewportWidth, pointWidth,
           dataMinWidth: width("--report-data-min-width"), pinnedWidths, pinColumns,
-          sections: groups.map(group => ({ columnCount: group.columnCount, hidden: group.section.hidden })),
+          sections: groups.map(group => ({ columnCount: group.columnCount, columnWidths: group.columnWidths.length ? group.columnWidths : null, hidden: group.section.hidden })),
         });
         sections.style.width = `${plan.canvasWidth}px`;
         sections.style.setProperty("--report-viewport-width", `${viewportWidth}px`);
@@ -524,7 +572,7 @@
           const layout = layouts[index];
           group.table.style.width = `${layout.width}px`;
           arrangeTableColumns(group.table, { pointWidth, columnCount: group.columnCount,
-            columnWidth: layout.columnWidth, spacerWidth: layout.spacerWidth, qaWidth: pinnedWidths[0],
+            columnWidth: layout.columnWidth, columnWidths: layout.columnWidths, spacerWidth: layout.spacerWidth, qaWidth: pinnedWidths[0],
             answerWidths: [], qaPinned: pinColumns, pinAnswers: false });
         });
         layoutKey = key;
@@ -674,6 +722,7 @@
         const group = createSection(title, columns.map(column => column.title || "Без названия"));
         const table = group.section.querySelector("table");
         pins.attach(table);
+        const columnWidths = createColumnResizers(table, columns.length, syncLayout);
         const spacer = element("th", "report-scroll-spacer");
         spacer.setAttribute("aria-hidden", "true");
         table.tHead.rows[0].querySelector(".qa-status").before(spacer);
@@ -702,7 +751,7 @@
           tr.append(spacer, status);
           return { node: tr, status: statusKey(row.status) };
         });
-        return { ...group, table, columnCount: columns.length, rows: entries };
+        return { ...group, table, columnCount: columns.length, columnWidths, rows: entries };
       });
       configureFilter(selectedStatuses);
       sections.replaceChildren(...groups.map(group => group.section));
@@ -715,5 +764,5 @@
   }
 
   root.QaReportView = { statuses, statusKey, statusMeta, statusTag, externalLink, renderOverview, createSection, appendStatusOptions, createEmptyState,
-    lineCountLabel, formatReportCode, createCodePreview, createPreview, createColumnPins, arrangeTableColumns, createOverviewControl, statusFilterLabel };
+    lineCountLabel, formatReportCode, createCodePreview, createPreview, createColumnPins, createColumnResizers, arrangeTableColumns, createOverviewControl, statusFilterLabel };
 })(window);

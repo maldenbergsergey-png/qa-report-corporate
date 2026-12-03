@@ -461,3 +461,8 @@
   .qa-report-view > .toolbar .toolbar-inner { min-height: 46px; padding-block: 4px; }
   .qa-report-view > .toolbar .report-home { padding-block: 0; }
 }
+
+/* Column widths can be adjusted while reading without editing the report. */
+.qa-report-view .report-column-resizer { position: absolute; z-index: 5; inset-block: 0; inset-inline-end: -4px; width: 9px; cursor: col-resize; touch-action: none; }
+.qa-report-view .report-column-resizer::after { content: ""; position: absolute; inset-block: 20%; inset-inline-start: 4px; width: 1px; background: transparent; }
+.qa-report-view .report-column-resizer:hover::after, .qa-report-view .report-column-resizer:focus-visible::after { background: var(--primary); }

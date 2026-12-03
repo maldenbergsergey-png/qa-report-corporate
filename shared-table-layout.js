@@ -8,8 +8,9 @@
       const retestResultWidth = section.retestResultWidth || 0;
       const columnWidth = section.columnCount
         ? Math.max(dataMinWidth, (availableDataWidth - retestResultWidth) / section.columnCount) : 0;
-      const dataWidth = pointWidth + section.columnCount * columnWidth + retestResultWidth;
-      return { ...section, columnWidth, dataWidth, minimumWidth: dataWidth + pinnedWidth };
+      const columnWidths = section.columnWidths || Array(section.columnCount).fill(columnWidth);
+      const dataWidth = pointWidth + columnWidths.reduce((sum, width) => sum + width, 0) + retestResultWidth;
+      return { ...section, columnWidth, columnWidths, dataWidth, minimumWidth: dataWidth + pinnedWidth };
     });
     const canvasWidth = Math.ceil(Math.max(viewportWidth, ...layouts.filter(section => !section.hidden).map(section => section.minimumWidth)));
     return {
@@ -34,7 +35,7 @@
   }
 
   // Keep the spacer before the first fixed column so different sections align.
-  function columns({ pointWidth, columnCount, columnWidth, retestResultWidth, retestPinned,
+  function columns({ pointWidth, columnCount, columnWidth, columnWidths, retestResultWidth, retestPinned,
     spacerWidth, qaWidth, answerWidths, qaPinned, pinAnswers }) {
     const answersBeforeStatus = answerWidths.length && !pinAnswers && (qaPinned || retestPinned);
     const order = ["point", "data"];
@@ -46,7 +47,7 @@
     if (!qaPinned && !retestPinned) order.push("spacer");
     if (!answersBeforeStatus) order.push("answers");
 
-    const widths = { point: [pointWidth], data: Array(columnCount).fill(columnWidth),
+    const widths = { point: [pointWidth], data: columnWidths || Array(columnCount).fill(columnWidth),
       spacer: [spacerWidth], qa: [qaWidth], previousRetest: [retestResultWidth], answers: answerWidths };
     return { order, widths: order.flatMap(part => widths[part]) };
   }

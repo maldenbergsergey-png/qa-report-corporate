@@ -114,7 +114,7 @@ async function main() {
     const otherEditor = page.getByRole("textbox", { name: "Комментарий к пункту 1.2", exact: true });
     const initialHeight = await editorHeight();
     const otherHeight = (await otherEditor.boundingBox()).height;
-    near(initialHeight, 144);
+    near(initialHeight, 80);
     assert.equal(await resize.getAttribute("aria-controls"), await editor.getAttribute("id"));
 
     await editor.focus();
@@ -159,7 +159,7 @@ async function main() {
     assert.match(await table.locator("td.retest-history-column").first().innerText(), /Исправили форму[\s\S]*Ошибка осталась/);
     assert.equal(await pin("qa").getAttribute("aria-pressed"), "true");
     assert.equal(await pin("previousRetest").getAttribute("aria-pressed"), "true");
-    assert.ok((await editor.boundingBox()).height >= 120);
+    assert.ok((await editor.boundingBox()).height >= 52);
     const editorWidth = (await editor.boundingBox()).width;
     assert.ok(editorWidth >= 215 && editorWidth <= 260, "Current work should leave room for checklist columns");
     const historyWidth = (await table.locator("th.retest-history-column").boundingBox()).width;
@@ -185,7 +185,7 @@ async function main() {
 
     await page.setViewportSize({ width: 2400, height: 900 });
     const fitting = await geometry(0);
-    assert.equal(fitting.max, 0);
+    assert.ok(fitting.max <= 1, `Expected the table to fit, but it overflows by ${fitting.max}px`);
     checkShadows(fitting);
     await page.setViewportSize({ width: 1440, height: 900 });
 

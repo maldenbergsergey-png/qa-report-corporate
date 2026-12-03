@@ -64,7 +64,7 @@
   const counts = document.getElementById("report-count");
   const view = document.getElementById("report");
   const {
-    statuses, statusKey, statusMeta, statusTag, externalLink, renderOverview, createSection,
+    statuses, statusKey, statusMeta, statusTag, externalLink, renderOverview, createSection, createSectionHeadingObserver, syncSectionHeadings,
     lineCountLabel, formatReportCode, createCodePreview, createColumnPins, createColumnResizers, arrangeTableColumns, createOverviewControl, statusFilterLabel,
   } = window.QaReportView;
   const order = window.QaReportView.createOrderControl(document.getElementById("report-order"), updateVisibility);
@@ -169,9 +169,9 @@
     else toolbarSettings.before(toolbarLayout);
     if (narrow) toolbarMenu.append(details, theme, toolbarAi, toolbarHistory);
     else {
-      toolbarIdentity.append(details, theme);
-      toolbarWorkflow.before(toolbarAi);
+      toolbarIdentity.append(details);
       toolbarWorkflow.prepend(toolbarHistory);
+      toolbarWorkflow.after(toolbarAi, theme);
     }
     toolbarSettings.hidden = !compact;
     if (!compact) toolbarSettings.open = false;
@@ -179,16 +179,33 @@
   compactToolbar.addEventListener("change", layoutToolbar);
   narrowToolbar.addEventListener("change", layoutToolbar);
   document.addEventListener("click", event => {
+    if (toolbarHistory.open && !toolbarHistory.contains(event.target)) toolbarHistory.open = false;
     if (!toolbarSettings.contains(event.target) ||
       event.target.closest("button[data-answer-view], button[data-report-theme], #report-overview-toggle")) toolbarSettings.open = false;
   });
+  toolbarHistory.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || !toolbarHistory.open) return;
+    event.preventDefault();
+    event.stopPropagation();
+    toolbarHistory.open = false;
+    toolbarHistory.querySelector("summary").focus();
+  });
   toolbarSettings.addEventListener("keydown", event => {
-    if (event.key === "Escape" && toolbarSettings.open) {
+    if (event.key === "Escape" && !event.defaultPrevented && toolbarSettings.open) {
       toolbarSettings.open = false;
       toolbarSettings.querySelector("summary").focus();
     }
   });
   layoutToolbar();
+  const toolbar = view.querySelector(":scope > .toolbar");
+  const overlayObserver = new ResizeObserver(() => {
+    const margin = parseFloat(getComputedStyle(toolbar).marginTop) || 0;
+    view.style.setProperty("--toolbar-overlap", `${toolbar.offsetHeight + margin}px`);
+    const overviewHeight = document.getElementById("report-overview").offsetHeight;
+    if (overviewHeight) view.style.setProperty("--overview-overlap", `${overviewHeight}px`);
+  });
+  overlayObserver.observe(toolbar);
+  overlayObserver.observe(document.getElementById("report-overview"));
   const contentViewport = document.querySelector(".report-content");
   let selectedAnswerKey;
   let hostedAnswer;
@@ -407,6 +424,7 @@
   function syncReportLayout() {
     const viewportWidth = contentViewport.clientWidth;
     if (!viewportWidth || !sections.length) return;
+    syncSectionHeadings(contentViewport, sections.map(section => section.element));
     if (view.hasAttribute("data-retest-table")) {
       layoutRetestTables(viewportWidth);
       const scrollLeft = Math.max(0, contentViewport.scrollLeft);
@@ -465,6 +483,7 @@
     if (!intro.hidden) introToggle.hidden = introContent.scrollHeight <= parseFloat(getComputedStyle(introContent).lineHeight) * 6 + 1;
   }
   const layoutObserver = new ResizeObserver(syncReportLayout);
+  const sectionHeadingObserver = createSectionHeadingObserver();
   let layoutFrame;
   contentViewport.addEventListener("scroll", () => {
     if (layoutFrame) return;
@@ -2549,7 +2568,7 @@
     window.QaReportMcpSetup.init({ shareUrl: `${location.origin}/shared-report/${reportId}#${token}`, canReply: report.canReply });
     const title = report.title?.trim() || window.QaReportTrackerLinks.parse(report.issueUrl)?.key || "Отчёт о тестировании";
     const titleNode = document.getElementById("report-title");
-    titleNode.textContent = title;
+    titleNode.textContent = window.QaReportTrackerLinks.parse(report.issueUrl)?.key || title;
     titleNode.title = title;
     saveIndicator.hidden = !(report.canReply || canRetest());
     if (report.canReply && report.uploadsPaused) {
@@ -2599,6 +2618,7 @@
       const columnWidths = createColumnResizers(table, labels.length, syncReportLayout);
       root.append(node);
       layoutObserver.observe(table);
+      sectionHeadingObserver.observe(node.querySelector("h2"));
       const active = workflow?.handoff?.corrections;
       const allowed = active && new Set(active.map(ids => answerKey(...ids)));
       const rows = section.rows.flatMap((row, rowIndex) => {

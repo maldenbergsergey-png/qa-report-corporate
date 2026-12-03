@@ -11,7 +11,11 @@
 }
 .qa-report-view [hidden] { display: none !important; }
 .qa-report-view .container { width: calc(100% - clamp(24px, 4vw, 64px)); margin-inline: auto; }
-.qa-report-view .report-overview { margin-bottom: 16px; border: 1px solid var(--line); border-radius: 9px; background: var(--surface); }
+.qa-report-view .report-overview {
+  margin-bottom: 16px; border: 1px solid color-mix(in srgb, var(--line) 40%, transparent); border-radius: 9px;
+  background: color-mix(in srgb, var(--canvas) 68%, transparent);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
+}
 .qa-report-view .metadata {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 130px), 1fr));
@@ -25,7 +29,7 @@
 .qa-report-view .metadata dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
 .qa-report-view .metadata a { text-underline-offset: .15em; }
 .qa-report-view .intro { font-size: .87rem; }
-.qa-report-view .metadata:not([hidden]) + .intro { border-top: 1px solid var(--line); }
+.qa-report-view .metadata:not([hidden]) + .intro { border-top: 1px solid color-mix(in srgb, var(--line) 40%, transparent); }
 .qa-report-view .intro summary { padding: 7px 14px; color: var(--reading-accent); }
 .qa-report-view .intro summary:focus-visible { outline-offset: -3px; }
 .qa-report-view .intro-content { padding: 0 14px 11px; }
@@ -317,7 +321,7 @@
 .report-preview .toolbar-info { margin-inline-start: 0; }
 .report-preview .report-document { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; padding: 12px 16px 16px; }
 .report-preview .report-overview { position: relative; flex: none; max-height: 40%; overflow: auto; margin: 0; }
-.report-preview .intro-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px 4px; }
+.report-preview .intro-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px 4px; border: 0; border-radius: 0; background: transparent; }
 .report-preview .intro-heading h2 { margin: 0; font-size: .78rem; font-weight: 500; color: var(--muted); }
 .report-preview .intro-heading button { min-height: 24px; padding: 0 4px; border: 0; background: none; color: var(--reading-accent); font-size: .78rem; }
 .report-preview .intro-content { line-height: 1.5; max-height: 9em; overflow: hidden; }
@@ -365,7 +369,6 @@
   .report-preview .toolbar-select { width: 100%; }
   .report-preview .toolbar-identity h1 { flex: 1; }
   .report-preview :is(.toolbar-caption, .report-status-filter summary, .toolbar-order-trigger) { font-size: .78rem; }
-  .report-preview .toolbar-order-trigger .toolbar-caption { display: none; }
   .report-preview .toolbar-info { margin-inline-start: auto; }
 }
 
@@ -440,6 +443,195 @@
 @media (min-width: 1191px) {
   .qa-report-view > .toolbar .toolbar-inner { min-height: 46px; padding-block: 4px; }
   .qa-report-view > .toolbar .report-home { padding-block: 0; }
+}
+
+/* The editor preview follows the compact shared-report header. */
+.report-preview { --preview-panel-gap: 12px; --report-toolbar-inset: 16px; --report-header-overlap: var(--preview-toolbar-overlap, 0px); }
+.report-preview > .toolbar, :root[data-theme] .report-preview > .toolbar {
+  width: calc(100% - 32px);
+  margin: 8px 16px 0;
+  background: rgba(255, 255, 255, .96);
+  box-shadow: none;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  z-index: 10;
+}
+:root[data-theme="dark"] :is(#report, .report-preview) > .toolbar {
+  background: rgba(29, 38, 53, .96);
+  box-shadow: none;
+}
+:root[data-theme="graphite"] :is(#report, .report-preview) > .toolbar {
+  border-color: rgba(255, 255, 255, .08);
+  background: radial-gradient(ellipse 220px 100% at 50% 0, rgba(31, 35, 41, .98) 0, rgba(31, 35, 41, .96) 52%, transparent 100%),
+    linear-gradient(to bottom, rgba(31, 35, 41, .98) 0, rgba(31, 35, 41, .92) 58%, rgba(23, 25, 29, .82) 100%);
+  box-shadow: 0 14px 36px rgba(0, 0, 0, .22);
+}
+.report-preview > .toolbar .toolbar-inner { width: 100%; min-height: 46px; padding: 5px 10px; }
+.report-preview .toolbar-identity { flex: 0 1 auto; min-width: 0; gap: 10px; }
+.report-preview .toolbar-identity h1 { font-size: .95rem; }
+.report-preview .report-home { padding: 0 8px 0 0; }
+.report-preview .report-home .brand-mark { width: 47px; height: 31px; }
+.report-preview .toolbar-filters { flex: none; margin-inline-start: auto; gap: 8px; }
+.report-preview .toolbar-select { width: auto; }
+.report-preview .report-status-filter summary {
+  min-height: 34px; padding: 4px 28px 4px 9px; border: 0; background: transparent;
+}
+.report-preview .report-status-filter summary:hover,
+.report-preview .preview-toolbar-settings > summary:hover { background: var(--reading-subtle); }
+.report-preview .toolbar-order-trigger { min-height: 34px; border: 0; background: transparent; }
+.report-preview .toolbar-order-trigger:is(:hover, [aria-expanded="true"]) { background: var(--reading-subtle); }
+.report-preview > .report-document { margin-inline: 16px; gap: var(--preview-panel-gap); padding: var(--preview-panel-gap) 0 16px; }
+.report-preview .preview-toolbar-settings { position: relative; flex: none; margin-inline-start: auto; }
+.report-preview .preview-toolbar-settings > summary {
+  display: grid; width: 34px; height: 34px; place-items: center; list-style: none;
+  cursor: pointer; border-radius: 8px;
+}
+.report-preview .preview-toolbar-settings > summary::-webkit-details-marker { display: none; }
+.report-preview .preview-toolbar-settings > summary svg {
+  width: 17px; height: 17px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round;
+}
+.report-preview .preview-toolbar-menu {
+  position: absolute; z-index: 12; inset: calc(100% + 8px) 0 auto auto;
+  width: 246px; max-width: calc(100vw - 24px); max-height: min(68vh, 480px);
+  overflow: auto; padding: 9px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--surface); box-shadow: 0 10px 24px #0004;
+}
+.report-preview .preview-toolbar-settings:not([open]) .preview-toolbar-menu { display: none; }
+.report-preview .preview-toolbar-menu .toolbar-filters { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; }
+.report-preview .preview-toolbar-menu .toolbar-control { display: flex; align-items: stretch; flex-direction: column; }
+.report-preview .preview-toolbar-menu .toolbar-select { width: 100%; }
+.report-preview .preview-toolbar-menu .toolbar-popover { position: static; width: auto; max-width: 100%; box-shadow: none; }
+
+.report-preview:has(#previewOverview[hidden]) > .report-document {
+  margin-block-start: calc(-1 * var(--preview-toolbar-overlap, 0px));
+  padding-block-start: 0;
+}
+.report-preview:has(#previewOverview[hidden]) .report-content::before {
+  display: block; flex: none; height: calc(var(--preview-toolbar-overlap, 0px) + var(--preview-panel-gap)); content: "";
+}
+.report-preview:has(#previewOverview[hidden]) {
+  --report-sticky-top: calc(var(--preview-toolbar-overlap, 0px) + 8px);
+}
+.report-preview:is(:has(#previewOverview[hidden]), :has(#previewOverview .overview-pin[aria-pressed="true"]))::before {
+  content: ""; position: absolute; z-index: 8; inset: 0 0 auto; height: calc(var(--preview-toolbar-overlap, 0px) + 13.5px);
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--canvas) 90%, transparent) 0 8px,
+    color-mix(in srgb, var(--canvas) 94%, transparent) 8px 100%);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); pointer-events: none;
+}
+/* Leave the rounded header clear while protecting its corners, side gutters and both gaps. */
+.report-preview:is(:has(#previewOverview[hidden]), :has(#previewOverview .overview-pin[aria-pressed="true"]))::before,
+#report:is(:has(#report-overview[hidden]), :has(#report-overview-pin[aria-pressed="true"]))::before {
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 var(--report-toolbar-inset), #000 calc(100% - var(--report-toolbar-inset)), transparent),
+    linear-gradient(to bottom, #000 0 8px, transparent 8px var(--report-header-overlap), #000 var(--report-header-overlap)),
+    linear-gradient(to right, #000 0 var(--report-toolbar-inset), transparent var(--report-toolbar-inset) calc(100% - var(--report-toolbar-inset)), #000 calc(100% - var(--report-toolbar-inset))),
+    radial-gradient(circle at 100% 100%, transparent calc(var(--radius-floating, 14px) - 1px), #000 var(--radius-floating, 14px)),
+    radial-gradient(circle at 0 100%, transparent calc(var(--radius-floating, 14px) - 1px), #000 var(--radius-floating, 14px)),
+    radial-gradient(circle at 100% 0, transparent calc(var(--radius-floating, 14px) - 1px), #000 var(--radius-floating, 14px)),
+    radial-gradient(circle at 0 0, transparent calc(var(--radius-floating, 14px) - 1px), #000 var(--radius-floating, 14px));
+  mask-image: linear-gradient(to right, transparent, #000 var(--report-toolbar-inset), #000 calc(100% - var(--report-toolbar-inset)), transparent),
+    linear-gradient(to bottom, #000 0 8px, transparent 8px var(--report-header-overlap), #000 var(--report-header-overlap)),
+    linear-gradient(to right, #000 0 var(--report-toolbar-inset), transparent var(--report-toolbar-inset) calc(100% - var(--report-toolbar-inset)), #000 calc(100% - var(--report-toolbar-inset))),
+    radial-gradient(circle at 100% 100%, transparent calc(var(--radius-floating, 14px) - 1px), #000 var(--radius-floating, 14px)),
+    radial-gradient(circle at 0 100%, transparent calc(var(--radius-floating, 14px) - 1px), #000 var(--radius-floating, 14px)),
+    radial-gradient(circle at 100% 0, transparent calc(var(--radius-floating, 14px) - 1px), #000 var(--radius-floating, 14px)),
+    radial-gradient(circle at 0 0, transparent calc(var(--radius-floating, 14px) - 1px), #000 var(--radius-floating, 14px));
+  -webkit-mask-repeat: no-repeat; mask-repeat: no-repeat;
+  -webkit-mask-size: 100% 100%, 100% 100%, 100% 100%, var(--radius-floating, 14px) var(--radius-floating, 14px), var(--radius-floating, 14px) var(--radius-floating, 14px), var(--radius-floating, 14px) var(--radius-floating, 14px), var(--radius-floating, 14px) var(--radius-floating, 14px);
+  mask-size: 100% 100%, 100% 100%, 100% 100%, var(--radius-floating, 14px) var(--radius-floating, 14px), var(--radius-floating, 14px) var(--radius-floating, 14px), var(--radius-floating, 14px) var(--radius-floating, 14px), var(--radius-floating, 14px) var(--radius-floating, 14px);
+  -webkit-mask-position: 0 0, 0 0, 0 0, left var(--report-toolbar-inset) top 8px, right var(--report-toolbar-inset) top 8px, left var(--report-toolbar-inset) top calc(var(--report-header-overlap) - var(--radius-floating, 14px)), right var(--report-toolbar-inset) top calc(var(--report-header-overlap) - var(--radius-floating, 14px));
+  mask-position: 0 0, 0 0, 0 0, left var(--report-toolbar-inset) top 8px, right var(--report-toolbar-inset) top 8px, left var(--report-toolbar-inset) top calc(var(--report-header-overlap) - var(--radius-floating, 14px)), right var(--report-toolbar-inset) top calc(var(--report-header-overlap) - var(--radius-floating, 14px));
+  -webkit-mask-composite: source-in, source-over, source-over, source-over, source-over, source-over;
+  mask-composite: intersect, add, add, add, add, add;
+}
+.report-preview:has(#previewOverview .overview-pin[aria-pressed="true"]) > .report-document {
+  position: relative; margin-block-start: calc(-1 * var(--preview-toolbar-overlap, 0px));
+  padding-block-start: calc(var(--preview-toolbar-overlap, 0px) + var(--preview-panel-gap));
+}
+.report-preview:has(#previewOverview .overview-pin[aria-pressed="true"]) > .report-document::before {
+  content: ""; position: absolute; z-index: 8; inset-inline: -12px;
+  top: calc(var(--preview-toolbar-overlap, 0px) + 1px);
+  height: calc(var(--preview-overview-overlap, 0px) + var(--preview-panel-gap) + 9px);
+  background: color-mix(in srgb, var(--canvas) 20%, transparent);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); pointer-events: none;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 12px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 12px), transparent);
+}
+.report-preview:has(#previewOverview .overview-pin[aria-pressed="true"]) .report-overview {
+  z-index: 9;
+}
+.report-preview:has(#previewOverview .overview-pin[aria-pressed="true"]) .report-scroll-frame {
+  margin-block-start: calc(-1 * (var(--preview-toolbar-overlap, 0px) + var(--preview-overview-overlap, 0px) + 2 * var(--preview-panel-gap)));
+}
+.report-preview:is(:has(#previewOverview[hidden]), :has(#previewOverview .overview-pin[aria-pressed="true"])) .report-scroll-frame {
+  border-color: transparent; background: var(--canvas);
+}
+.report-preview:has(#previewOverview .overview-pin[aria-pressed="true"]) .report-content::before {
+  display: block; flex: none; content: "";
+  height: calc(var(--preview-toolbar-overlap, 0px) + var(--preview-overview-overlap, 0px) + 2 * var(--preview-panel-gap));
+}
+.report-preview:has(#previewOverview .overview-pin[aria-pressed="true"]) {
+  --report-sticky-top: calc(var(--preview-toolbar-overlap, 0px) + var(--preview-overview-overlap, 0px) + var(--preview-panel-gap) + 8px);
+}
+.report-preview .report-section > h2 {
+  top: var(--report-sticky-top, 0px); z-index: 5;
+  width: min(100%, var(--report-viewport-width, 100%)); background: var(--surface);
+}
+.report-preview .report-table thead {
+  top: calc(var(--report-sticky-top, 0px) + var(--report-section-heading-height, 0px));
+}
+.qa-report-view .report-section > h2 {
+  border-radius: var(--radius-surface, 12px) var(--radius-surface, 12px) 0 0;
+  box-shadow: 0 -8px 12px color-mix(in srgb, var(--canvas) 52%, transparent);
+}
+.qa-report-view .report-section > h2::before,
+.qa-report-view .report-section > h2::after {
+  content: ""; position: absolute; top: -1px; width: calc(var(--radius-surface, 12px) + 1px);
+  height: calc(var(--radius-surface, 12px) + 1px); pointer-events: none;
+}
+.qa-report-view .report-section > h2::before {
+  left: -1px;
+  background: radial-gradient(circle at 100% 100%, transparent calc(var(--radius-surface, 12px) - 1px), var(--canvas) var(--radius-surface, 12px));
+}
+.qa-report-view .report-section > h2::after {
+  right: -1px;
+  background: radial-gradient(circle at 0 100%, transparent calc(var(--radius-surface, 12px) - 1px), var(--canvas) var(--radius-surface, 12px));
+}
+.report-preview:is(:has(#previewOverview[hidden]), :has(#previewOverview .overview-pin[aria-pressed="true"])) .report-section > h2.is-stuck::after,
+#report:is(:has(#report-overview[hidden]), :has(#report-overview-pin[aria-pressed="true"])) .report-section > h2.is-stuck::after { display: none; }
+.report-preview:is(:has(#previewOverview[hidden]), :has(#previewOverview .overview-pin[aria-pressed="true"])) .report-scroll-frame:has(h2.is-stuck)::before,
+#report:is(:has(#report-overview[hidden]), :has(#report-overview-pin[aria-pressed="true"])) .report-scroll-frame:has(h2.is-stuck)::before {
+  content: ""; position: absolute; z-index: 6; inset-inline: -1px; bottom: -1px;
+  top: calc(var(--report-sticky-top, 0px) + var(--radius-surface, 12px));
+  border: 1px solid var(--line); border-top: 0; border-radius: 0 0 var(--radius-surface, 12px) var(--radius-surface, 12px);
+  pointer-events: none;
+}
+.report-preview:is(:has(#previewOverview[hidden]), :has(#previewOverview .overview-pin[aria-pressed="true"])) .report-scroll-frame:has(h2.is-stuck)::after,
+#report:is(:has(#report-overview[hidden]), :has(#report-overview-pin[aria-pressed="true"])) .report-scroll-frame:has(h2.is-stuck)::after {
+  content: ""; position: absolute; z-index: 6; top: calc(var(--report-sticky-top, 0px) + 1px); right: -1px;
+  width: calc(var(--radius-surface, 12px) + 1px); height: calc(var(--radius-surface, 12px) + 1px);
+  background: radial-gradient(circle at 0 100%, transparent calc(var(--radius-surface, 12px) - 1px), var(--canvas) var(--radius-surface, 12px));
+  pointer-events: none;
+}
+.qa-report-view .report-content {
+  background: var(--surface);
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--muted) 55%, var(--surface)) var(--surface);
+}
+.qa-report-view .report-content::-webkit-scrollbar { width: 8px; height: 8px; }
+.qa-report-view .report-content::-webkit-scrollbar-track { background: var(--surface); }
+.qa-report-view .report-content::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--muted) 55%, var(--surface)); border-radius: 8px;
+}
+.report-preview .report-table thead th { padding-block: 6px; line-height: 1.3; }
+@media (max-width: 779px) {
+  .report-preview { --preview-panel-gap: 10px; --report-toolbar-inset: 10px; }
+  .report-preview > .toolbar, :root[data-theme] .report-preview > .toolbar { width: calc(100% - 20px); margin-inline: 10px; }
+  .report-preview > .toolbar .toolbar-inner { flex-wrap: nowrap; width: 100%; padding: 4px 7px; min-height: 44px; }
+  .report-preview .toolbar-identity { flex: 1 1 auto; gap: 6px; }
+  .report-preview .toolbar-identity h1 { flex: 0 1 auto; font-size: .9rem; }
+  .report-preview .report-home .brand-mark { width: 34px; height: 28px; }
+  .report-preview > .report-document { margin-inline: 10px; padding-block: var(--preview-panel-gap); }
+  .report-preview:has(#previewOverview[hidden]) > .report-document { padding-block-start: 0; }
 }
 
 /* Column widths can be adjusted while reading without editing the report. */

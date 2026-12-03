@@ -100,6 +100,32 @@
     return { section, body };
   }
 
+  function createSectionHeadingObserver() {
+    return new ResizeObserver(entries => {
+      for (const entry of entries) {
+        const height = entry.target.getBoundingClientRect().height;
+        if (height) entry.target.parentElement.style.setProperty("--report-section-heading-height", `${height}px`);
+      }
+    });
+  }
+
+  function syncSectionHeadings(scrollport, sections) {
+    const viewportTop = scrollport.getBoundingClientRect().top + scrollport.clientTop;
+    for (const section of sections) {
+      const heading = section.querySelector(":scope > h2");
+      const head = section.querySelector(".report-table thead");
+      if (!heading || !head || section.hidden) continue;
+      const bounds = section.getBoundingClientRect();
+      const top = viewportTop + (parseFloat(getComputedStyle(heading).top) || 0);
+      const headingHeight = heading.offsetHeight, headHeight = head.offsetHeight;
+      heading.classList.toggle("is-stuck", bounds.top <= top && bounds.bottom > top + headingHeight);
+      const natural = Math.min(Math.max(bounds.top, top), bounds.bottom - headingHeight);
+      const shift = Math.min(0, bounds.bottom - headingHeight - headHeight - natural);
+      const transform = shift ? `translateY(${shift}px)` : "";
+      if (heading.style.transform !== transform) heading.style.transform = transform;
+    }
+  }
+
   function createColumnPins(view, changed, additional = {}) {
     const state = { qa: true, point: false, ...Object.fromEntries(Object.keys(additional).map(key => [key, true])) };
     const definitions = { point: [".point-index", "№"], qa: [".qa-status", "Статус"], ...additional };
@@ -593,6 +619,22 @@
     const filterReset = filter.querySelector("button");
     const order = createOrderControl(dialog.querySelector("#previewOrder"), update);
     const counts = dialog.querySelector(".counts");
+    const toolbar = dialog.querySelector(":scope > .toolbar");
+    const toolbarFilters = dialog.querySelector(".toolbar-filters");
+    const toolbarSettings = dialog.querySelector(".preview-toolbar-settings");
+    const toolbarMenu = dialog.querySelector(".preview-toolbar-menu");
+    const compactToolbar = matchMedia("(max-width: 779px)");
+    function layoutToolbar() {
+      order.close();
+      if (compactToolbar.matches) toolbarMenu.append(toolbarFilters);
+      else {
+        toolbarSettings.before(toolbarFilters);
+        toolbarSettings.open = false;
+      }
+      toolbarSettings.hidden = !compactToolbar.matches;
+    }
+    compactToolbar.addEventListener("change", layoutToolbar);
+    layoutToolbar();
     const overview = dialog.querySelector(".report-overview");
     const sections = dialog.querySelector(".report-view-sections");
     const empty = dialog.querySelector(".report-view-empty");
@@ -661,14 +703,23 @@
         group.table.parentElement.classList.toggle("has-hidden-left", state.hiddenLeft);
         group.table.classList.toggle("has-pinned-overlap", state.hiddenRight);
       });
+      syncSectionHeadings(scrollport, groups.map(group => group.section));
     }
     function scheduleLayout() {
       if (layoutFrame) return;
       layoutFrame = requestAnimationFrame(() => { layoutFrame = undefined; syncLayout(); });
     }
     const layoutObserver = new ResizeObserver(scheduleLayout);
+    const sectionHeadingObserver = createSectionHeadingObserver();
     layoutObserver.observe(scrollport);
     layoutObserver.observe(introContent);
+    const toolbarObserver = new ResizeObserver(() => {
+      const height = toolbar.offsetHeight + (parseFloat(getComputedStyle(toolbar).marginTop) || 0);
+      if (height) dialog.style.setProperty("--preview-toolbar-overlap", `${height}px`);
+      if (overview.offsetHeight) dialog.style.setProperty("--preview-overview-overlap", `${overview.offsetHeight}px`);
+    });
+    toolbarObserver.observe(toolbar);
+    toolbarObserver.observe(overview);
     scrollport.addEventListener("scroll", scheduleLayout, { passive: true });
     introToggle.addEventListener("click", () => {
       const expanded = intro.dataset.expanded !== "true";
@@ -685,7 +736,16 @@
     }
     filterReset.addEventListener("click", resetFilter);
     emptyReset.addEventListener("click", resetFilter);
-    dialog.addEventListener("click", event => { if (!filter.contains(event.target)) filter.open = false; });
+    dialog.addEventListener("click", event => {
+      if (!filter.contains(event.target)) filter.open = false;
+      if (!toolbarSettings.contains(event.target)) toolbarSettings.open = false;
+    });
+    toolbarSettings.addEventListener("keydown", event => {
+      if (event.key !== "Escape" || event.defaultPrevented || !toolbarSettings.open) return;
+      event.preventDefault();
+      toolbarSettings.open = false;
+      toolbarSettings.querySelector("summary").focus();
+    });
     filter.addEventListener("keydown", event => {
       // A label click briefly moves focus outside before activating its checkbox.
       // Closing <details> during that native activation can crash Chromium.
@@ -742,7 +802,11 @@
       if (dialog.open) return;
       order.close();
       filter.open = false;
-      for (const group of groups) layoutObserver.unobserve(group.table);
+      toolbarSettings.open = false;
+      for (const group of groups) {
+        layoutObserver.unobserve(group.table);
+        sectionHeadingObserver.unobserve(group.section.querySelector("h2"));
+      }
       sections.replaceChildren();
       sections.removeAttribute("style");
       introContent.replaceChildren();
@@ -772,6 +836,7 @@
       counts.setAttribute("aria-label", `Показано ${visible} из ${total}`);
       filterValue.textContent = statusFilterLabel(availableStatuses, selectedStatuses);
       filterValue.title = [...(selectedStatuses || [])].join(", ");
+      filter.querySelector("summary").title = [...(selectedStatuses || [])].join(", ");
       filterReset.disabled = selectedStatuses === null;
       for (const input of filterOptions.querySelectorAll("input")) input.checked = Boolean(selectedStatuses?.has(input.value));
       empty.hidden = visible > 0;
@@ -789,13 +854,14 @@
       introToggle.textContent = "Развернуть";
       introToggle.hidden = true;
       const title = report.title?.trim() || root.QaReportTrackerLinks.parse(report.issueUrl)?.key || "Отчёт о тестировании";
-      dialog.querySelector("h1").textContent = title;
+      dialog.querySelector("h1").textContent = root.QaReportTrackerLinks.parse(report.issueUrl)?.key || title;
       dialog.querySelector("h1").title = title;
       const append = (target, html) => readContent(target, html, openImage, openFile, openCode, extractCode);
       renderOverview(overview, report, target => append(target, report.intro));
       groups = report.sections.map(({ title, columns, rows }) => {
         const group = createSection(title, columns.map(column => column.title || "Без названия"));
         const table = group.section.querySelector("table");
+        sectionHeadingObserver.observe(group.section.querySelector("h2"));
         pins.attach(table);
         const columnWidths = createColumnResizers(table, columns.length, syncLayout);
         const spacer = element("th", "report-scroll-spacer");
@@ -838,6 +904,6 @@
     };
   }
 
-  root.QaReportView = { statuses, statusKey, statusMeta, statusTag, externalLink, renderOverview, createSection, appendStatusOptions, createEmptyState,
+  root.QaReportView = { statuses, statusKey, statusMeta, statusTag, externalLink, renderOverview, createSection, createSectionHeadingObserver, syncSectionHeadings, appendStatusOptions, createEmptyState,
     lineCountLabel, formatReportCode, createCodePreview, createPreview, createColumnPins, createColumnResizers, arrangeTableColumns, createOverviewControl, statusFilterLabel, createOrderControl };
 })(window);

@@ -120,6 +120,7 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 #shared-theme-menu button[aria-pressed="true"] { background: var(--surface-subtle); color: var(--accent); font-weight: 650; }
 
 .access-label { color: var(--muted); font-size: .79rem; }
+#shared-mcp-open { white-space: nowrap; font-size: .8rem; }
 .toolbar .save-state { position: relative; display: grid; flex: 0 0 20px; height: 20px; place-items: center; border-radius: 50%; }
 .toolbar .save-dot {
   width: 12px;
@@ -762,8 +763,6 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
   .qa-report-view[data-answer-view="table"] .has-pinned-overlap :is(th, td).qa-status { box-shadow: none; }
 }
 
-#shared-mcp-open { white-space: nowrap; font-size: .8rem; }
-
 #workflow[hidden], #workflow [hidden], .workflow-actions [hidden] { display: none; }
 .workflow-menu { position: relative; font-size: .82rem; }
 .workflow-menu summary { list-style: none; cursor: pointer; font-weight: 650; }
@@ -1006,7 +1005,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .retest-current-column .retest-fields:not(.is-editable) .answer-comment-view { padding: 0; border: 0; min-height: auto; }
 #report .retest-current-column :is(.correction-status, .correction-comment) { background: transparent; }
 #report .retest-current-column .correction-comment.is-editable { height: auto; }
-#report .retest-current-column .answer-comment-input { --answer-comment-min-height: 9rem; }
+#report .retest-current-column .answer-comment-input { --answer-comment-min-height: 5rem; }
 #report[data-retest-table] .column-pin:disabled { opacity: .45; }
 #report .retest-current-column .retest-comment { display: block; resize: vertical; }
 #report .retest-current-column .correction-comment:focus-within { outline: 0; }
@@ -1078,3 +1077,130 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 #report .retest-current-column .correction-status[data-tone="informative"] { --current-status-background: var(--informative-bg); }
 #report .retest-current-column .correction-status[data-tone="clarification"] { --current-status-background: var(--clarification-bg); }
 #report .retest-current-column .correction-status.is-editable[data-tone] select { background: var(--current-status-background, var(--surface)); }
+
+/* Compact shared-report toolbar; only the checklist scrolls beneath its glass. */
+#report { --report-panel-gap: 12px; --report-toolbar-inset: 16px; --report-header-overlap: var(--toolbar-overlap, 0px); }
+#report > .toolbar {
+  width: calc(100% - 32px);
+  margin: 8px 16px 0;
+  border-radius: var(--radius-floating, 14px);
+  background: rgba(255, 255, 255, .96);
+  box-shadow: none;
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  z-index: 10;
+}
+#report .shared-workspace { margin-inline: 16px; }
+#report .report-document { gap: var(--report-panel-gap); padding-block: var(--report-panel-gap); }
+#report .answer-panel { margin-block: var(--report-panel-gap); }
+#report .shared-workspace:has(.answer-panel:not([hidden])) { gap: var(--report-panel-gap); }
+#report .toolbar-identity { flex: 0 1 auto; }
+#report .toolbar-identity h1 { flex: 0 1 auto; font-size: .95rem; }
+#report .toolbar-layout { flex: 0 0 auto; margin-inline-end: auto; }
+#report .workflow-actions { margin-inline-start: auto; }
+#report .toolbar-order-trigger { border: 0; background: transparent; }
+#report :is(#report-filter summary, .answer-view-control,
+  #shared-theme-toggle, #shared-mcp-open, .toolbar-settings > summary) {
+  border: 0;
+  background: transparent;
+}
+#report #report-filter summary:hover,
+#report :is(#shared-theme-toggle, #shared-mcp-open, .toolbar-settings > summary):hover,
+#report .toolbar-order-trigger:is(:hover, [aria-expanded="true"]) { background: var(--surface-subtle); }
+#report .toolbar-select-order .toolbar-caption { display: inline; }
+#report .answer-view-control { gap: 6px; padding-inline: 8px 0; }
+#report .answer-view-options button { border-radius: 6px; }
+#report .workflow-stage-caption { display: none; }
+#report #workflow-action { border-color: transparent; }
+#report #shared-mcp-open { margin-inline-start: 2px; }
+#report #workflow-controls[hidden] ~ #shared-mcp-open { margin-inline-start: auto; }
+#report .shared-theme { margin-inline-start: -7px; }
+#report .toolbar-settings-panel .toolbar-layout { display: grid; }
+#report .toolbar-settings-panel .toolbar-layout { margin: 0; }
+#report .toolbar-settings-panel .shared-theme { margin: 0; }
+
+/* Preserve the separate overview; once it is collapsed, the scrollport
+   extends behind the toolbar and the column headings stop just below it. */
+#report:has(#report-overview[hidden]) .shared-workspace {
+  margin-block-start: calc(-1 * var(--toolbar-overlap, 0px));
+}
+#report:has(#report-overview[hidden]) .report-document { padding-block-start: 0; }
+#report:has(#report-overview[hidden]) .report-content::before {
+  display: block;
+  flex: none;
+  height: calc(var(--toolbar-overlap, 0px) + var(--report-panel-gap));
+  content: "";
+}
+#report:has(#report-overview[hidden]) {
+  --report-sticky-top: calc(var(--toolbar-overlap, 0px) + 8px);
+}
+#report:is(:has(#report-overview[hidden]), :has(#report-overview-pin[aria-pressed="true"]))::before {
+  content: "";
+  position: absolute;
+  z-index: 8;
+  inset: 0 0 auto;
+  height: calc(var(--toolbar-overlap, 0px) + 9.5px);
+  background: linear-gradient(to bottom, color-mix(in srgb, var(--canvas) 90%, transparent) 0 8px,
+    color-mix(in srgb, var(--canvas) 94%, transparent) 8px 100%);
+  -webkit-backdrop-filter: blur(14px);
+  backdrop-filter: blur(14px);
+  pointer-events: none;
+}
+#report:has(#report-overview-pin[aria-pressed="true"]) .shared-workspace {
+  margin-block-start: calc(-1 * var(--toolbar-overlap, 0px));
+}
+#report:has(#report-overview-pin[aria-pressed="true"]) .report-document {
+  position: relative;
+  padding-block-start: calc(var(--toolbar-overlap, 0px) + var(--report-panel-gap));
+}
+#report:has(#report-overview-pin[aria-pressed="true"]) .report-document::before {
+  content: ""; position: absolute; z-index: 8; inset-inline: -12px;
+  top: calc(var(--toolbar-overlap, 0px) + 1px);
+  height: calc(var(--overview-overlap, 0px) + var(--report-panel-gap) + 9px);
+  background: color-mix(in srgb, var(--canvas) 20%, transparent);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); pointer-events: none;
+  -webkit-mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 12px), transparent);
+  mask-image: linear-gradient(to right, transparent, #000 12px, #000 calc(100% - 12px), transparent);
+}
+#report:has(#report-overview-pin[aria-pressed="true"]) .report-overview {
+  z-index: 9;
+}
+#report:has(#report-overview-pin[aria-pressed="true"]) .report-scroll-frame {
+  margin-block-start: calc(-1 * (var(--toolbar-overlap, 0px) + var(--overview-overlap, 0px) + 2 * var(--report-panel-gap)));
+}
+#report:is(:has(#report-overview[hidden]), :has(#report-overview-pin[aria-pressed="true"])) .report-scroll-frame {
+  border-color: transparent; background: var(--canvas);
+}
+#report:has(#report-overview-pin[aria-pressed="true"]) .report-content::before {
+  display: block; flex: none; content: "";
+  height: calc(var(--toolbar-overlap, 0px) + var(--overview-overlap, 0px) + 2 * var(--report-panel-gap));
+}
+#report:has(#report-overview-pin[aria-pressed="true"]) {
+  --report-sticky-top: calc(var(--toolbar-overlap, 0px) + var(--overview-overlap, 0px) + var(--report-panel-gap) + 8px);
+}
+#report .report-section > h2 {
+  top: var(--report-sticky-top, 0px); z-index: 5;
+  width: min(100%, var(--report-viewport-width, 100%)); background: var(--surface);
+}
+#report .report-table thead {
+  top: calc(var(--report-sticky-top, 0px) + var(--report-section-heading-height, 0px));
+}
+#report .report-table thead th { padding-block: 6px; line-height: 1.3; }
+@media (min-width: 761px) {
+  #report:is(:has(#report-overview[hidden]), :has(#report-overview-pin[aria-pressed="true"])) .answer-panel {
+    margin-block-start: calc(var(--toolbar-overlap, 0px) + var(--report-panel-gap));
+  }
+}
+@media (max-width: 779px) {
+  #report { --report-panel-gap: 10px; --report-toolbar-inset: 10px; }
+  #report > .toolbar { width: calc(100% - 20px); margin: 8px 10px 0; }
+  #report .shared-workspace { margin-inline: 10px; }
+  #report .toolbar-identity { flex: 1 1 auto; }
+  #report .workflow-actions { margin-inline-start: 0; }
+  #report .report-document { padding-block: var(--report-panel-gap); }
+  #report:has(#report-overview[hidden]) .report-document { padding-block-start: 0; }
+}
+@media (max-width: 760px) {
+  #report .answer-panel { margin-block: 0 var(--report-panel-gap); }
+  #report .shared-workspace:has(.answer-panel:not([hidden])) { gap: 0; }
+}

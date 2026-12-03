@@ -200,10 +200,12 @@ async function main() {
     page.setDefaultTimeout(10000);
     await page.goto(`${origin}/preview-test`);
     await page.evaluate(report => QaReportView.createPreview(document.querySelector('#previewModal'), () => {}, node => node.textContent)(report), report);
-    await verifyOrder(page, { viewId: '#previewModal', orderId: '#previewOrder', headingId: '#previewTitle' });
+    await verifyOrder(page, { viewId: '#previewModal', orderId: '#previewOrder', headingId: '#previewTitle', compactId: '#previewModal .preview-toolbar-settings' });
     await page.setViewportSize({ width: 390, height: 844 });
-    await verifyOrder(page, { viewId: '#previewModal', orderId: '#previewOrder', headingId: '#previewTitle' });
+    await page.waitForFunction(() => !document.querySelector('#previewModal .preview-toolbar-settings').hidden);
+    await verifyOrder(page, { viewId: '#previewModal', orderId: '#previewOrder', headingId: '#previewTitle', compactId: '#previewModal .preview-toolbar-settings' });
     await page.setViewportSize({ width: 1460, height: 900 });
+    await page.waitForFunction(() => document.querySelector('#previewModal .preview-toolbar-settings').hidden);
     await verifyFilter(page, { filterId: '#previewFilter', countId: '#previewModal .counts', headingId: '#previewTitle' });
     await page.goto(`${origin}/shared-report/${reportId}#${'A'.repeat(43)}`);
     await page.locator('#report').waitFor({ state: 'visible' });

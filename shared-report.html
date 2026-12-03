@@ -10,9 +10,9 @@
     <!-- Shared report assets use the server even under an older editor service worker. -->
     <link rel="icon" href="/favicon.svg?v=2&amp;view=shared" type="image/svg+xml" />
     <link rel="stylesheet" href="/checklist-tags.css?v=19&amp;view=shared" />
-    <link rel="stylesheet" href="/report-view.css?v=14&amp;view=shared" />
+    <link rel="stylesheet" href="/report-view.css?v=15&amp;view=shared" />
     <link rel="stylesheet" href="/status-palette.css?v=2&amp;view=shared" />
-    <link rel="stylesheet" href="/shared-report.css?v=47&amp;view=shared" />
+    <link rel="stylesheet" href="/shared-report.css?v=48&amp;view=shared" />
     <link rel="stylesheet" href="/dialog-controls.css?v=1&amp;view=shared" />
     <link rel="stylesheet" href="/mcp-settings.css?v=6&amp;view=shared" />
     <link rel="stylesheet" href="/ui-radius.css?v=1&amp;view=shared" />
@@ -23,11 +23,11 @@
     <script src="/task-context.js?v=1&amp;view=shared" defer></script>
     <script src="/checklist-tags.js?v=14&amp;view=shared" defer></script>
     <script src="/report-text-format.js?v=1&amp;view=shared" defer></script>
-    <script src="/report-view.js?v=22&amp;view=shared" defer></script>
+    <script src="/report-view.js?v=23&amp;view=shared" defer></script>
     <script src="/shared-table-layout.js?v=7&amp;view=shared" defer></script>
     <script src="/shared-mcp-setup.js?v=8&amp;view=shared" defer></script>
     <script src="/retest.js?v=4&amp;view=shared" defer></script>
-    <script src="/shared-report.js?v=58&amp;view=shared" defer></script>
+    <script src="/shared-report.js?v=59&amp;view=shared" defer></script>
   </head>
   <body>
     <main>
@@ -109,6 +109,7 @@
                   </div>
                 </div>
                 <div class="answer-view-control" role="group" aria-label="Расположение ответов">
+                  <span aria-hidden="true">Ответы:</span>
                   <div class="answer-view-options">
                     <button type="button" data-answer-view="table" aria-pressed="false">В таблице</button>
                     <button type="button" data-answer-view="side" aria-pressed="true">Справа</button>

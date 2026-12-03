@@ -5886,7 +5886,7 @@ function createHistoryPublications(report) {
       open = createSmallButton("Открыть", () => {
         if (type !== "link") return;
         const latest = sharedPublications(report.id).find(value => value.id === publication.id);
-        if (latest) window.open(sharedReportUrl(latest.id, latest.replyToken), "_blank", "noopener,noreferrer");
+        if (latest) location.assign(sharedReportUrl(latest.id, latest.replyToken));
         else showToast("Эта публикация больше не доступна");
       }, false, "external");
       if (type === "tracker" && urls.length > 1) {

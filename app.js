@@ -5886,7 +5886,7 @@ function createHistoryPublications(report) {
       open = createSmallButton("Открыть", () => {
         if (type !== "link") return;
         const latest = sharedPublications(report.id).find(value => value.id === publication.id);
-        if (latest) location.assign(sharedReportUrl(latest.id, latest.replyToken));
+        if (latest) window.QaReportView.openReportPage(sharedReportUrl(latest.id, latest.replyToken));
         else showToast("Эта публикация больше не доступна");
       }, false, "external");
       if (type === "tracker" && urls.length > 1) {
@@ -9919,6 +9919,8 @@ shareReport.LinkSelect.addEventListener("change", () => {
   updateShareReportControls();
 });
 shareReport.Close.addEventListener("click", closeShareReport);
+shareReport.Open.addEventListener("click", window.QaReportView.followReportPage);
+document.getElementById("shareReportOpenLink").addEventListener("click", window.QaReportView.followReportPage);
 shareReport.Minimize.addEventListener("click", minimizeShareReport);
 shareReport.Background.addEventListener("click", minimizeShareReport);
 shareReport.Restore.addEventListener("click", restoreShareReport);

@@ -33,6 +33,12 @@ async function main() {
   });
   browser = await chromium.launch({ headless: true, ...(process.env.QA_REPORT_CHROMIUM && { executablePath: process.env.QA_REPORT_CHROMIUM }) });
   const context = await browser.newContext({ viewport: { width: 1280, height: 900 }, serviceWorkers: 'block' });
+  const standalone = process.env.QA_REPORT_TEST_PWA === '1';
+  if (standalone) await context.addInitScript(() => {
+    const matchMedia = window.matchMedia.bind(window);
+    window.matchMedia = query => query === '(display-mode: standalone)'
+      ? { matches: true } : matchMedia(query);
+  });
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
   if (fs.existsSync(path.join(root, 'auth.js'))) {
     const { createSessionToken } = require(path.join(root, 'auth'));
@@ -173,34 +179,48 @@ async function main() {
   assert.equal(await page.evaluate(() => sharePublicationState(sharedPublications(draft.reportId)[0]).state), 'current');
   const publishedUrl = await page.locator('#shareReportOpen').getAttribute('href');
   const editorUrl = page.url();
-  const openInCurrentPage = async (action, url) => {
-    await Promise.all([page.waitForURL(url), action.click()]);
-    await page.locator('#report').waitFor();
-    assert.deepEqual(context.pages(), [page]);
+  const openPublishedReport = async action => {
+    let reportPage;
+    if (standalone) {
+      await Promise.all([page.waitForURL(publishedUrl), action.click()]);
+      assert.deepEqual(context.pages(), [page]);
+      reportPage = page;
+    } else {
+      [reportPage] = await Promise.all([context.waitForEvent('page'), action.click()]);
+      reportPage.on('pageerror', error => errors.push(error.message));
+      await reportPage.waitForURL(publishedUrl);
+      assert.equal(page.url(), editorUrl);
+      assert.equal(await reportPage.evaluate(() => window.opener), null);
+      assert.equal(await reportPage.evaluate(() => document.referrer), '');
+    }
+    await reportPage.locator('#report').waitFor();
+    return reportPage;
   };
-  const backToEditor = async () => {
+  const backToEditor = async reportPage => {
+    if (!standalone) {
+      await reportPage.close();
+      return;
+    }
     await page.goBack();
     await page.waitForURL(editorUrl);
     await page.waitForSelector('#settingsButton');
   };
-  await openInCurrentPage(page.locator('#shareReportOpen'), publishedUrl);
-  await backToEditor();
+  await backToEditor(await openPublishedReport(page.locator('#shareReportOpen')));
   if (await page.locator('#shareReportClose').isVisible()) await page.click('#shareReportClose');
   await page.click('#publicationMenuButton');
   assert.equal(await openReport.getAttribute('href'), publishedUrl);
-  await openInCurrentPage(openReport, publishedUrl);
-  await page.setViewportSize({ width: 1440, height: 900 });
-  await page.locator('#report-filter summary').click();
-  await page.click('#report-filter-reset');
-  assert.equal(await page.locator('#report-count').textContent(), '3 из 3');
-  assert.ok(!(await page.locator('#report').textContent()).includes('Серверная проверка'));
-  assert.ok(!(await page.locator('#report').textContent()).includes('Служебная проверка'));
-  await page.setViewportSize({ width: 1280, height: 900 });
-  await backToEditor();
+  const reportPage = await openPublishedReport(openReport);
+  await reportPage.setViewportSize({ width: 1440, height: 900 });
+  await reportPage.locator('#report-filter summary').click();
+  await reportPage.click('#report-filter-reset');
+  assert.equal(await reportPage.locator('#report-count').textContent(), '3 из 3');
+  assert.ok(!(await reportPage.locator('#report').textContent()).includes('Серверная проверка'));
+  assert.ok(!(await reportPage.locator('#report').textContent()).includes('Служебная проверка'));
+  await reportPage.setViewportSize({ width: 1280, height: 900 });
+  await backToEditor(reportPage);
   assert.equal(await page.locator('#publicationMenu').isVisible(), false);
   await page.click('#historyButton');
-  await openInCurrentPage(page.locator('.history-publication-shared').getByRole('button', { name: 'Открыть', exact: true }), publishedUrl);
-  await backToEditor();
+  await backToEditor(await openPublishedReport(page.locator('.history-publication-shared').getByRole('button', { name: 'Открыть', exact: true })));
   await page.reload();
   await page.waitForSelector('#settingsButton');
   await page.evaluate(() => {
@@ -290,7 +310,7 @@ async function main() {
   await page.click('#publicationMenuButton');
   assert.equal(await openReport.isVisible(), false);
   assert.deepEqual(errors, []);
-  console.log('PASS: scoped exclusions, payload and attachment omission, shared view, persistence, renumbering, updates, reset, empty guard, Jira clipboard formats, mobile layout and same-page publication navigation');
+  console.log('PASS: publication navigation in ' + (standalone ? 'the PWA window' : 'a new browser tab') + ' and publication scope regressions');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   await browser?.close();

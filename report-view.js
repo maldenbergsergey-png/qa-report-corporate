@@ -423,9 +423,9 @@
     };
   }
 
-  function statusFilterLabel(selected) {
-    if (!selected?.size) return "Все";
-    return selected.size === 1 ? [...selected][0] : `Выбрано ${selected.size}`;
+  function statusFilterLabel(available, selected) {
+    const count = selected == null ? available.size : [...available].filter(status => selected.has(status)).length;
+    return `${count} из ${available.size}`;
   }
 
   function createOverviewControl({ view, overview, toggle, pin, scrollport, onLayout }) {
@@ -532,6 +532,7 @@
     const imageTitle = imageDialog.querySelector("h2");
     let groups = [];
     let selectedStatuses = null;
+    let availableStatuses;
     const scrollport = dialog.querySelector(".report-content");
     const intro = overview.querySelector(".intro");
     const introContent = intro.querySelector(".intro-content");
@@ -628,7 +629,8 @@
       selectedStatuses = defaults == null ? null : new Set([...defaults].map(statusKey));
       const statusCounts = new Map();
       for (const row of groups.flatMap(group => group.rows)) statusCounts.set(row.status, (statusCounts.get(row.status) || 0) + 1);
-      const choices = new Set([...statuses.keys(), ...statusCounts.keys(), ...(selectedStatuses || [])]);
+      availableStatuses = new Set(statusCounts.keys());
+      const choices = new Set([...statuses.keys(), ...availableStatuses, ...(selectedStatuses || [])]);
       const available = element("div");
       const unavailable = element("div", "preview-filter-unavailable");
       unavailable.append(element("p", "preview-filter-heading", "Нет в отчёте"));
@@ -693,8 +695,7 @@
       }
       counts.textContent = `${visible} из ${total}`;
       counts.setAttribute("aria-label", `Показано ${visible} из ${total}`);
-      filterValue.textContent = statusFilterLabel(selectedStatuses);
-      filter.dataset.multiple = String((selectedStatuses?.size || 0) > 1);
+      filterValue.textContent = statusFilterLabel(availableStatuses, selectedStatuses);
       filterValue.title = [...(selectedStatuses || [])].join(", ");
       filterReset.disabled = selectedStatuses === null;
       for (const input of filterOptions.querySelectorAll("input")) input.checked = Boolean(selectedStatuses?.has(input.value));

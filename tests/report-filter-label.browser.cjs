@@ -36,23 +36,40 @@ async function verifyFilter(page, { filterId, countId, headingId, expectedTotal 
   const filter = page.locator(filterId);
   const summary = filter.locator('summary');
   const options = filter.locator('fieldset');
+  const readSurface = () => summary.evaluate(node => {
+    const { backgroundColor, borderColor } = getComputedStyle(node);
+    return { backgroundColor, borderColor };
+  });
+  const settings = page.locator(filterId === '#previewFilter' ? '#previewModal .preview-toolbar-settings' : '#report-toolbar-settings');
+  const ensureAvailable = async () => {
+    if (await settings.isVisible() && await settings.getAttribute('open') === null)
+      await settings.locator(':scope > summary').click();
+  };
+  await ensureAvailable();
   const expectCount = async count => {
     await page.waitForFunction(({ countId, count, expectedTotal }) => document.querySelector(countId).textContent === `${count} из ${expectedTotal}`,
       { countId, count, expectedTotal });
   };
+  assert.match(await summary.textContent(), /Статусы:\s*4 из 4/);
+  await page.mouse.move(0, 0);
+  const defaultSurface = await readSurface();
   for (let iteration = 0; iteration < 6; iteration++) {
     await summary.click();
     // Clicking the label blurs the summary before the browser focuses the input.
     await options.getByText(clarification, { exact: true }).click();
     await expectCount(1);
+    assert.match(await summary.textContent(), /Статусы:\s*1 из 4/);
+    assert.deepEqual(await readSurface(), defaultSurface);
     assert.notEqual(await filter.getAttribute('open'), null, 'Label activation keeps the menu open');
     assert.equal(await options.locator(`input[value="${clarification}"]`).isChecked(), true);
     await options.getByText('НЕ ОК', { exact: true }).click();
     await expectCount(3);
+    assert.match(await summary.textContent(), /Статусы:\s*2 из 4/);
     await options.getByText(clarification, { exact: true }).click();
     await expectCount(2);
     await filter.getByRole('button', { name: 'Все пункты', exact: true }).click();
     await expectCount(expectedTotal);
+    assert.match(await summary.textContent(), /Статусы:\s*4 из 4/);
     assert.equal(await filter.getAttribute('open'), null);
     assert.equal(await summary.evaluate(node => node === document.activeElement), true);
   }
@@ -62,10 +79,14 @@ async function verifyFilter(page, { filterId, countId, headingId, expectedTotal 
   await expectCount(1);
   await options.locator(`input[value="${clarification}"]`).press('Escape');
   assert.equal(await filter.getAttribute('open'), null);
-  assert.equal(await summary.evaluate(node => node === document.activeElement), true);
+  const focusTarget = await settings.isVisible() && await settings.getAttribute('open') === null
+    ? settings.locator(':scope > summary') : summary;
+  assert.equal(await focusTarget.evaluate(node => node === document.activeElement), true);
+  await ensureAvailable();
   await summary.click();
   await page.locator(headingId).click();
   assert.equal(await filter.getAttribute('open'), null);
+  await ensureAvailable();
   await summary.click();
   // Tab between controls must stay usable; leaving the menu closes it.
   await summary.press('Tab');

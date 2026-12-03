@@ -242,7 +242,7 @@ async function main() {
   assert.equal(await preview.getByText('Пунктов с выбранными статусами нет', { exact: true }).isVisible(), true);
   assert.match(await preview.locator('.counts').textContent(), /0 из 9/);
   await previewReset.click();
-  assert.equal(await page.locator('#previewFilterValue').textContent(), 'Все');
+  assert.equal(await page.locator('#previewFilterValue').textContent(), '7 из 7');
   assert.equal(await page.locator('#previewFilter summary').evaluate(node => node === document.activeElement), true);
   assert.match(await preview.locator('.counts').textContent(), /9 из 9/);
   assert.equal(await previewReset.isHidden(), true);

@@ -98,7 +98,6 @@
   outline: none;
 }
 .qa-report-view .toolbar label { color: var(--muted); font-weight: 650; font-size: .84rem; }
-.qa-report-view .counts { font-size: .82rem; color: var(--muted); white-space: nowrap; }
 /* Both axes share a scrollport so the table header stays aligned with its columns. */
 .qa-report-view .report-content {
   overflow: auto;
@@ -327,8 +326,7 @@
 .report-preview .toolbar-select-order select { min-width: 0; min-height: 34px; padding: 5px 27px 5px 0; border: 0; background: transparent; font-size: .84rem; }
 .report-preview .toolbar-select-order:focus-within { outline: 2px solid var(--reading-accent); outline-offset: 2px; }
 .report-preview .toolbar-select-order select:focus-visible { background: transparent; }
-#previewFilterValue { min-width: 0; flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#previewCount { flex: none; margin-inline-start: 3px; padding-inline-start: 8px; border-inline-start: 1px solid var(--line); font-variant-numeric: tabular-nums; }
+#previewFilterValue { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .report-preview .toolbar-info { margin-inline-start: 0; }
 .report-preview .report-document { display: flex; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; padding: 12px 16px 16px; }
 .report-preview .report-overview { position: relative; flex: none; max-height: 40%; overflow: auto; margin: 0; }
@@ -381,7 +379,6 @@
   .report-preview .toolbar-select, .report-preview .toolbar-select-order { width: 100%; }
   .report-preview .toolbar-identity h1 { flex: 1; }
   .report-preview .toolbar-caption, .report-preview .report-status-filter summary, .report-preview .toolbar-select-order select { font-size: .78rem; }
-  #previewCount { padding-inline-start: 5px; font-size: .75rem; }
   .report-preview .toolbar-info { margin-inline-start: auto; }
 }
 
@@ -418,10 +415,6 @@
 .qa-report-view .report-overview .metadata { padding-inline-end: 43px; }
 .qa-report-view .overview-pin { position: absolute; z-index: 1; inset-block-start: 8px; inset-inline-end: 8px; }
 .report-scroll-frame { overflow-anchor: none; }
-
-@media (max-width: 760px) {
-  .qa-report-view .toolbar-filters:has([data-multiple="true"]) { grid-template-columns: minmax(0, 1fr); }
-}
 
 .qa-report-view .metadata dd { min-width: 0; }
 .qa-report-view .metadata dd > a { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

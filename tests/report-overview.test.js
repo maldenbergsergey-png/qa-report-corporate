@@ -29,11 +29,14 @@ function harness() {
   return { api, control, view, overview, toggle, pin, scrollport, document, scroll };
 }
 
-test('status filter uses All, the selected name or a short count without repeating Status', () => {
+test('status filter counts only statuses present in the report', () => {
   const { api } = harness();
-  for (const value of [null, new Set()]) assert.equal(api.statusFilterLabel(value), 'Все');
-  assert.equal(api.statusFilterLabel(new Set(['НЕ ОК'])), 'НЕ ОК');
-  assert.equal(api.statusFilterLabel(new Set(['OK', 'НЕ ОК', 'НЕ ПРОВЕРЕНО'])), 'Выбрано 3');
+  const available = new Set(['OK', 'НЕ ОК', 'НЕ ПРОВЕРЕНО']);
+  assert.equal(api.statusFilterLabel(available, null), '3 из 3');
+  assert.equal(api.statusFilterLabel(available, new Set()), '0 из 3');
+  assert.equal(api.statusFilterLabel(available, new Set(['НЕ ОК', 'ЗАБЛОКИРОВАНО'])), '1 из 3');
+  assert.equal(api.statusFilterLabel(available, new Set(['OK', 'НЕ ОК'])), '2 из 3');
+  assert.equal(api.statusFilterLabel(new Set(), null), '0 из 0');
 });
 
 test('scrolling collapses the overview while keeping a checklist point at the same screen position', () => {

@@ -60,6 +60,7 @@
   const noMatchesMessage = document.getElementById("no-matches-message");
   const noMatchesReset = document.getElementById("no-matches-reset");
   const selectedStatuses = new Set();
+  let availableStatuses;
   const order = document.getElementById("report-order");
   const counts = document.getElementById("report-count");
   const view = document.getElementById("report");
@@ -2408,8 +2409,7 @@
     }
     counts.textContent = `${visible} из ${total}`;
     counts.setAttribute("aria-label", `Показано ${visible} из ${total}`);
-    filterValue.textContent = statusFilterLabel(selectedStatuses);
-    filter.dataset.filtered = String(selectedStatuses.size > 0);
+    filterValue.textContent = statusFilterLabel(availableStatuses, selectedStatuses.size ? selectedStatuses : null);
     filterValue.title = [...selectedStatuses].join(", ");
     filterReset.disabled = !selectedStatuses.size;
     for (const input of filterOptions.querySelectorAll("input")) input.checked = selectedStatuses.has(input.value);
@@ -2467,8 +2467,8 @@
     for (const status of defaults) selectedStatuses.add(statusKey(status));
     const statusCounts = new Map();
     for (const row of sections.flatMap(section => section.rows)) statusCounts.set(row.status, (statusCounts.get(row.status) || 0) + 1);
-    const available = new Set([...statusCounts.keys()].filter(Boolean));
-    const choices = new Set([...statuses.keys(), ...available, ...selectedStatuses]);
+    availableStatuses = new Set([...statusCounts.keys()].filter(Boolean));
+    const choices = new Set([...statuses.keys(), ...availableStatuses, ...selectedStatuses]);
     const active = element("div", "report-filter-available");
     const unavailable = element("div", "report-filter-unavailable");
     unavailable.append(element("p", "report-filter-heading", "Нет в отчёте"));
@@ -2477,7 +2477,7 @@
       const input = element("input");
       input.type = "checkbox";
       input.value = status;
-      input.disabled = !available.has(status) && !selectedStatuses.has(status);
+      input.disabled = !availableStatuses.has(status) && !selectedStatuses.has(status);
       input.addEventListener("change", () => {
         if (input.checked) selectedStatuses.add(status);
         else selectedStatuses.delete(status);

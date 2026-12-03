@@ -95,6 +95,32 @@ async function main() {
       await table.locator('button[data-pin-column="qa"]').click();
       assert.ok(Math.abs((await head.boundingBox()).width - (after - 10)) < 3, 'width survives pin changes');
     }
+    async function verifyNarrowingWithoutGap(rootSelector) {
+      const rootNode = page.locator(rootSelector);
+      const table = rootNode.locator('.report-table').first();
+      const handle = table.locator('thead .report-column-resizer').last();
+      const header = handle.locator('..');
+      await handle.waitFor();
+      const before = await header.boundingBox();
+      const other = table.locator('thead th.report-cell').first();
+      const otherBefore = await other.boundingBox();
+      const box = await handle.boundingBox();
+      const x = box.x + 2, y = box.y + box.height / 2;
+      await page.mouse.move(x, y);
+      await page.mouse.down();
+      await page.mouse.move(x - 50, y, { steps: 5 });
+      await page.mouse.up();
+      const after = await header.boundingBox();
+      assert.ok(Math.abs(after.width - before.width + 50) < 2, 'the dragged column becomes narrower');
+      assert.ok(Math.abs((await other.boundingBox()).width - otherBefore.width) < 2, 'other columns keep their widths');
+      const status = await table.locator('thead th.qa-status').boundingBox();
+      assert.ok(Math.abs(status.x - after.x - after.width) < 2, 'status touches the last data header after narrowing');
+      const bodyRow = table.locator('tbody tr').first();
+      const index = await header.evaluate(node => node.cellIndex);
+      const lastData = await bodyRow.locator(':scope > :is(th, td)').nth(index).boundingBox();
+      const bodyStatus = await bodyRow.locator('td.qa-status').boundingBox();
+      assert.ok(Math.abs(bodyStatus.x - lastData.x - lastData.width) < 2, 'there is no phantom column in the body');
+    }
     await page.goto(`${origin}/preview-test`);
     await page.evaluate(report => QaReportView.createPreview(document.querySelector('#previewModal'), () => {}, node => node.textContent)(report), report);
     await verify('#previewModal');
@@ -104,8 +130,31 @@ async function main() {
     await page.reload();
     await page.locator('#report[data-retest-table]').waitFor();
     await verify('#report');
-    await page.setViewportSize({ width: 390, height: 844 });
+
+    const shortTable = page.locator('#report .report-table').nth(1);
+    const shortHandle = shortTable.locator('thead .report-column-resizer').last();
+    await shortHandle.press('ArrowLeft');
+    await shortHandle.press('ArrowLeft');
+    const viewport = page.locator('#report .report-content');
+    await viewport.evaluate(node => { node.scrollLeft = node.scrollWidth; });
+    const lastData = await shortHandle.locator('..').boundingBox();
+    const pinnedStatus = await shortTable.locator('thead th.qa-status').boundingBox();
+    assert.ok(Math.abs(pinnedStatus.x - lastData.x - lastData.width) < 2, 'the narrower section stays contiguous at the shared scroll limit');
+    const pinnedWork = await shortTable.locator('thead th.retest-current-column').boundingBox();
+    const scrollEdge = await viewport.evaluate(node => node.getBoundingClientRect().left + node.clientWidth);
+    assert.ok(Math.abs(pinnedWork.x + pinnedWork.width - scrollEdge) < 2, 'the shorter section remains aligned when it overflows');
+
+    await page.setViewportSize({ width: 2200, height: 900 });
     await page.reload();
+    await verifyNarrowingWithoutGap('#report');
+    workflow = false;
+    await page.reload();
+    await verifyNarrowingWithoutGap('#report');
+    await page.goto(`${origin}/preview-test`);
+    await page.evaluate(report => QaReportView.createPreview(document.querySelector('#previewModal'), () => {}, node => node.textContent)(report), report);
+    await verifyNarrowingWithoutGap('#previewModal');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(`${origin}/shared-report/${reportId}#${'A'.repeat(43)}`);
     await verifyHeading(page.locator('#report'));
     const scrollport = page.locator('#report .report-content');
     assert.equal(await scrollport.evaluate(node => node.scrollWidth > node.clientWidth), true);

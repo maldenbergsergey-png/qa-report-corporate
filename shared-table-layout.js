@@ -26,8 +26,9 @@
     const canvasWidth = Math.ceil(Math.max(viewportWidth, ...layouts.filter(section => !section.hidden).map(section => section.minimumWidth)));
     return {
       canvasWidth,
-      sections: layouts.map(section => {
-        const width = pinColumns ? Math.max(canvasWidth, section.minimumWidth) : Math.max(viewportWidth, section.minimumWidth);
+      sections: layouts.map((section, index) => {
+        const fitWidth = pinColumns ? canvasWidth : viewportWidth;
+        const width = sections[index].columnWidths?.length ? section.minimumWidth : Math.max(fitWidth, section.minimumWidth);
         return { ...section, width, spacerWidth: width - section.minimumWidth,
           overflow: Math.max(0, section.minimumWidth - viewportWidth), pinColumns };
       }),

@@ -743,9 +743,11 @@
       const scrollLeft = scrollport.scrollLeft;
       sections.style.setProperty("--report-scroll-left", `${scrollLeft}px`);
       groups.forEach((group, index) => {
-        const state = root.QaReportSharedTableLayout.scrollState(layouts[index], scrollLeft);
-        group.section.style.setProperty("--data-shift", `${pinColumns ? state.offset : 0}px`);
-        group.section.style.setProperty("--table-shift", `${pinColumns ? 0 : state.offset}px`);
+        const layout = layouts[index];
+        const state = root.QaReportSharedTableLayout.scrollState(layout, scrollLeft);
+        const shiftData = pinColumns && layout.spacerWidth > 0;
+        group.section.style.setProperty("--data-shift", `${shiftData ? state.offset : 0}px`);
+        group.section.style.setProperty("--table-shift", `${shiftData ? 0 : state.offset}px`);
         group.table.parentElement.classList.toggle("has-hidden-left", state.hiddenLeft);
         group.table.classList.toggle("has-pinned-overlap", state.hiddenRight);
       });

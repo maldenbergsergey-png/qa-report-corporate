@@ -69,7 +69,11 @@ test('initial widths fit the headings and keep manually resized widths', () => {
   assert.equal(overflow.canvasWidth, 660);
   assert.deepEqual(overflow.sections[0].columnWidths, [220, 140, 140]);
   const resized = [{ ...sections[0], columnWidths: [150, 175, 165] }];
-  assert.deepEqual(layout({ ...options, sections: resized }).sections[0].columnWidths, [150, 175, 165]);
+  const custom = layout({ ...options, sections: [{ columnCount: 5 }, ...resized] });
+  assert.deepEqual(custom.sections[1].columnWidths, [150, 175, 165]);
+  assert.equal(custom.canvasWidth, 860);
+  assert.equal(custom.sections[1].width, 650);
+  assert.equal(custom.sections[1].spacerWidth, 0);
 });
 
 

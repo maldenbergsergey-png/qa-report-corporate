@@ -375,8 +375,9 @@
     root.style.setProperty("--report-viewport-width", viewportWidth + "px");
     root.style.setProperty("--point-index-width", pointWidth + "px");
     for (const [index, section] of sections.entries()) {
-      const width = Math.max(minimumWidths[index], canvasWidth);
       const { columnCount, columnSizing } = section;
+      const width = columnSizing.widths.length ? minimumWidths[index] : Math.max(minimumWidths[index], canvasWidth);
+      section.retestLayout = { overflow: Math.max(0, width - viewportWidth), pinColumns: Boolean(firstPinned) };
       const dataWidths = columnSizing.widths.length ? columnSizing.widths : defaultColumnWidths(columnCount,
         width - fixed, dataMinWidth, columnSizing.measureHeadings(), columnCount === 3 ? [.9, 1.14, .96] : undefined);
       const table = section.table;
@@ -433,8 +434,12 @@
       layoutRetestTables(viewportWidth);
       const scrollLeft = Math.max(0, contentViewport.scrollLeft);
       view.style.setProperty("--report-scroll-left", `${scrollLeft}px`);
-      view.toggleAttribute("data-retest-overlap-left", scrollLeft > 1.5);
-      view.toggleAttribute("data-retest-overlap-right", contentViewport.scrollWidth - viewportWidth - scrollLeft > 1.5);
+      for (const section of sections) {
+        const state = window.QaReportSharedTableLayout.scrollState(section.retestLayout, scrollLeft);
+        section.element.style.setProperty("--table-shift", `${state.offset}px`);
+        section.element.toggleAttribute("data-retest-overlap-left", state.hiddenLeft);
+        section.element.toggleAttribute("data-retest-overlap-right", state.hiddenRight);
+      }
       return;
     }
     const desktop = matchMedia("(min-width: 761px)").matches;
@@ -480,8 +485,9 @@
       const layout = sectionLayouts[index];
       // Shorter sections stop at their own last column while sharing the report scrollbar.
       const state = window.QaReportSharedTableLayout.scrollState(layout, scrollLeft);
-      section.element.style.setProperty("--data-shift", `${layout.pinColumns ? state.offset : 0}px`);
-      section.element.style.setProperty("--table-shift", `${layout.pinColumns ? 0 : state.offset}px`);
+      const shiftData = layout.pinColumns && layout.spacerWidth > 0;
+      section.element.style.setProperty("--data-shift", `${shiftData ? state.offset : 0}px`);
+      section.element.style.setProperty("--table-shift", `${shiftData ? 0 : state.offset}px`);
       section.table.parentElement.classList.toggle("has-hidden-left", state.hiddenLeft);
       section.table.classList.toggle("has-pinned-overlap", state.hiddenRight);
     });

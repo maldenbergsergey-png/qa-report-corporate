@@ -50,12 +50,14 @@
     return tag;
   }
 
-  function renderOverview(overview, { issueUrl, taskInfo, environment, overallStatus, published, updated }, renderIntro) {
+  function renderOverview(overview, { issueUrl, taskInfo, environment, overallStatus, published, updated, sourceReportUrl }, renderIntro) {
     const meta = overview.querySelector(".metadata");
     const intro = overview.querySelector(".intro");
     const introContent = intro.querySelector(".intro-content");
     const issueKey = root.QaReportTrackerLinks.parse(issueUrl)?.key;
     const info = root.QaReportTaskContext?.normalize(taskInfo, issueUrl);
+    const sourceReportLink = sourceReportUrl && externalLink(sourceReportUrl, "Открыть в редакторе");
+    if (sourceReportLink) sourceReportLink.classList.add("report-source-link");
     const fields = [
       ["Задача", externalLink(issueUrl, root.QaReportTaskContext?.label(info) || issueKey || "Открыть задачу")],
       ["Родительская задача", info?.parent && externalLink(info.parent.issueUrl, root.QaReportTaskContext.label(info.parent))],
@@ -63,6 +65,7 @@
       ["Итог проверки", overallStatus && statusTag(overallStatus)],
       ["Опубликовано", published],
       ["Обновлено", updated],
+      ["Связанный отчёт", sourceReportLink],
     ];
     meta.replaceChildren();
     for (const [label, content] of fields) {

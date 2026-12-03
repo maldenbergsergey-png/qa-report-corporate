@@ -408,6 +408,7 @@
 
 .qa-report-view .metadata dd { min-width: 0; }
 .qa-report-view .metadata dd > a { display: block; max-width: 100%; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.qa-report-view .metadata dd > .report-source-link { width: fit-content; white-space: normal; }
 
 
 /* The reading views use the same floating, translucent header as the editor. */

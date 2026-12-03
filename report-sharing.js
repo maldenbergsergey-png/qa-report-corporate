@@ -1220,7 +1220,8 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       retest_required=NULL,retest_started_at=NULL,retest_outcome=NULL,retest_handoff=? WHERE id=?`).run(handoff, row.id);
   }
 
-  function readArchivedRound(id, round, fileKind, fileId, response, currentRound) {
+  async function readArchivedRound(request, response, row, round, fileKind, fileId) {
+    const { id, round_no: currentRound } = row;
     if (!Number.isSafeInteger(round) || round <= 0 || round >= currentRound) fail(404, "Раунд недоступен.");
     if (fileId) {
       const file = db().prepare(`SELECT name,size,bucket_id AS bucketId,object_key AS key FROM shared_retest_round_files
@@ -1229,9 +1230,13 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     }
     const item = db().prepare("SELECT report_json FROM shared_retest_rounds WHERE publication_id=? AND round=?").get(id, round);
     if (!item) fail(404, "Раунд недоступен.");
+    const account = await workflowAccount(request, row);
+    const latest = publication(id);
+    if (latest.revoked_at) fail(404, "Публикация недоступна");
     const report = JSON.parse(item.report_json);
-    report.workflow.rounds = roundNumbers(currentRound);
-    report.workflow.currentRound = currentRound;
+    Object.assign(report.workflow, workflowSource(latest, account));
+    report.workflow.rounds = roundNumbers(latest.round_no);
+    report.workflow.currentRound = latest.round_no;
     if (round > 1) report.workflow.history = workflowHistory({ id, round_no: round }, report.sections);
     sendJson(response, 200, { ok: true, report });
   }
@@ -1283,20 +1288,25 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     });
   }
 
+  function workflowSource(row, account) {
+    if (!row.author_id || row.author_id !== account) return {};
+    const sourceId = row.storage_prefix?.split("/").at(-2);
+    const publicId = /^[a-f0-9]{7,8}$/.test(sourceId) ? sourceId : undefined;
+    const editorPath = row.source_cloud_id ? "/cloud-report/" + row.source_cloud_id : publicId && "/report/" + publicId;
+    return editorPath ? { publicId, editorPath } : {};
+  }
+
   function workflowState(row, account, canReply, sections) {
     if (!row.author_id) return null;
     const author = row.author_id === account;
     const results = row.corrections_closed_at ? db().prepare(`SELECT section_id AS sectionId,row_id AS rowId,status,comment,
       revision,updated_at AS updatedAt FROM shared_retest_results WHERE publication_id=? ORDER BY section_id,row_id`).all(row.id) : [];
-    const sourceId = row.storage_prefix?.split("/").at(-2);
-    const publicId = /^[a-f0-9]{7,8}$/.test(sourceId) ? sourceId : undefined;
-    const editorPath = row.source_cloud_id ? "/cloud-report/" + row.source_cloud_id : publicId && "/report/" + publicId;
     return { handoff: currentHandoff(row), round: row.round_no, rounds: roundNumbers(row.round_no), phase: workflowPhase(row),
       outcome: row.retest_outcome, ...(sections && row.round_no > 1 && { history: workflowHistory(row, sections) }),
       closedAt: row.corrections_closed_at, finishedAt: row.retest_finished_at, author,
       canClose: !row.corrections_closed_at && Boolean(row.ready_at) && (author || canReply),
       required: JSON.parse(row.retest_required || "[]"), results,
-      ...(author && editorPath && { publicId, editorPath }) };
+      ...workflowSource(row, account) };
   }
 
   async function changeWorkflow(request, id, action) {
@@ -1862,7 +1872,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     }
     const pinnedRound = new URL(request.url, requestOrigin(request)).searchParams.get("round");
     if (method === "GET" && !action && pinnedRound !== null && Number(pinnedRound) !== row.round_no) {
-      await readArchivedRound(id, Number(pinnedRound), fileKind, fileId, response, row.round_no);
+      await readArchivedRound(request, response, row, Number(pinnedRound), fileKind, fileId);
       return true;
     }
     if (method === "GET" && action === "author") {

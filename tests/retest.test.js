@@ -82,6 +82,12 @@ test("one publication keeps each round, rejects stale edits and only accepts ret
   const history = await read("?round=1");
   assert.equal(history.canReply, false);
   assert.equal(history.workflow.archived, true);
+  assert.equal(history.workflow.editorPath, undefined);
+  assert.equal((await read("?round=1", p.ownerToken, outsider)).workflow.editorPath, undefined);
+  const ownerHistory = await read("?round=1", p.readToken, owner);
+  assert.equal(ownerHistory.workflow.editorPath, "/report/" + input.reportId);
+  assert.equal(ownerHistory.workflow.author, false);
+  assert.equal(ownerHistory.workflow.canClose, false);
   assert.equal(history.answers[0].comment, "Dev note");
   assert.equal(history.workflow.results.length, 2);
   assert.deepEqual(current.workflow.history.find(point => point.rowId === "issue").rounds.map(round => round.round), [1]);
@@ -136,6 +142,7 @@ test("only the author receives the original checklist path, with cloud preferred
   const local = await publish({ reportId: localId });
   assert.equal((await workflow(local, author)).editorPath, "/report/" + localId);
   assert.equal((await workflow(local, "another-account")).editorPath, undefined);
+  assert.equal((await workflow(local)).editorPath, undefined);
   assert.equal((await workflow(local)).publicId, undefined);
 
   const cloud = await publish({ sourceCloudId: cloudId });

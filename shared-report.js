@@ -2577,9 +2577,11 @@
     for (const file of report.files || []) files.set(file.id, file);
     for (const answer of report.answers || []) answers.set(answerKey(answer.sectionId, answer.rowId), answer);
     for (const file of report.answerFiles || []) rememberAnswerFile(file);
+    const editorPath = report.workflow?.editorPath;
     renderOverview(document.getElementById("report-overview"), {
       ...report, published: report.createdAt && formatDate(report.createdAt),
       updated: formatDate(report.updatedAt || "") || "—",
+      sourceReportUrl: editorPath && location.origin + editorPath,
     }, target => {
       const content = report.intro;
       const hasText = content?.text?.trim() || content?.fragments?.some(fragment => fragment.text?.trim() || fragment.type === "link");

@@ -158,6 +158,39 @@ async function main() {
     await verifyHeading(page.locator('#report'));
     const scrollport = page.locator('#report .report-content');
     assert.equal(await scrollport.evaluate(node => node.scrollWidth > node.clientWidth), true);
+    const issueUrl = 'https://jira.example.test/browse/QA-247';
+    const details = {
+      issueUrl, taskInfo: { issueUrl, summary: 'Повторная оплата заказа',
+        parent: { issueUrl: 'https://jira.example.test/browse/QA-118', summary: 'Оформление заказа' } },
+      environment: 'DEV', overallStatus: 'НЕ ОК', published: '1 дек. 2026 г., 15:36', updated: '3 дек. 2026 г., 11:05',
+      sourceReportUrl: origin + '/report/abcd1234',
+    };
+    await page.locator('#answer-panel').evaluate(panel => { panel.hidden = true; });
+    for (const width of [390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      const measurements = await page.evaluate(details => {
+        const overview = document.querySelector('#report-overview');
+        QaReportView.renderOverview(overview, details, () => false);
+        const metadata = overview.querySelector('.metadata');
+        const groups = [...metadata.children];
+        const widths = groups.map(node => node.getBoundingClientRect().width);
+        const rows = new Set(groups.map(node => node.offsetTop)).size;
+        const height = metadata.offsetHeight;
+        const overflow = metadata.scrollWidth > metadata.clientWidth;
+        metadata.style.display = 'grid';
+        const baseline = metadata.offsetHeight;
+        metadata.style.removeProperty('display');
+        return { widths, rows, height, baseline, overflow, labels: groups.map(node => node.querySelector('dt').textContent) };
+      }, details);
+      assert.ok(measurements.height <= measurements.baseline, 'details do not grow in height');
+      assert.equal(measurements.overflow, false);
+      assert.deepEqual(measurements.labels, ['Задача', 'Родительская задача', 'Окружение', 'Итог проверки', 'Опубликовано', 'Обновлено', 'Связанный отчёт']);
+      if (width === 1440) {
+        assert.equal(measurements.rows, 1);
+        assert.ok(measurements.widths[0] > measurements.widths[4] && measurements.widths[1] > measurements.widths[6]);
+        assert.ok(Math.abs(measurements.widths[4] - measurements.widths[5]) < 1, 'dates get equal space');
+      }
+    }
     assert.deepEqual(errors, []);
     await context.close();
     console.log('Column resizing works in preview, shared report and retest.');

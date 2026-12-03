@@ -648,6 +648,17 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .qa-report-view .report-content { width: 100%; height: 100%; min-width: 0; min-height: 0; scrollbar-gutter: stable; padding: 0; }
 .qa-report-view .report-content::before { display: none; }
 .qa-report-view .report-overview { position: relative; flex: none; max-height: 40%; overflow: auto; margin: 0; }
+@container report-overview (min-width: 1080px) {
+  #report .metadata { display: flex; }
+  #report .metadata > div { flex: var(--metadata-weight) 1 0; min-width: var(--metadata-min-width, 0px); }
+  #report .metadata-task { --metadata-weight: 1.16; }
+  #report .metadata-parent { --metadata-weight: 1; }
+  #report .metadata-environment { --metadata-weight: .42; --metadata-min-width: 5.25rem; }
+  #report .metadata-result { --metadata-weight: .47; --metadata-min-width: 5.5rem; }
+  #report .metadata-date { --metadata-weight: .7; --metadata-min-width: 10rem; }
+  #report .metadata-source { --metadata-weight: .54; --metadata-min-width: 6.7rem; }
+}
+#report .report-overview { container: report-overview / inline-size; }
 .qa-report-view .intro-heading { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 14px 4px; }
 .qa-report-view .intro-heading h2 { margin: 0; font-size: .78rem; font-weight: 500; color: var(--muted); }
 .qa-report-view .intro-heading button { min-height: 24px; padding: 0 4px; border: 0; background: none; color: var(--accent); font-size: .78rem; }

@@ -86,18 +86,18 @@
       sourceReportLink.addEventListener("click", followReportPage);
     }
     const fields = [
-      ["Задача", externalLink(issueUrl, root.QaReportTaskContext?.label(info) || issueKey || "Открыть задачу")],
-      ["Родительская задача", info?.parent && externalLink(info.parent.issueUrl, root.QaReportTaskContext.label(info.parent))],
-      ["Окружение", environment?.trim() && element("span", "report-tag", environment.trim())],
-      ["Итог проверки", overallStatus && statusTag(overallStatus)],
-      ["Опубликовано", published],
-      ["Обновлено", updated],
-      ["Связанный отчёт", sourceReportLink],
+      ["Задача", externalLink(issueUrl, root.QaReportTaskContext?.label(info) || issueKey || "Открыть задачу"), "metadata-task"],
+      ["Родительская задача", info?.parent && externalLink(info.parent.issueUrl, root.QaReportTaskContext.label(info.parent)), "metadata-parent"],
+      ["Окружение", environment?.trim() && element("span", "report-tag", environment.trim()), "metadata-environment"],
+      ["Итог проверки", overallStatus && statusTag(overallStatus), "metadata-result"],
+      ["Опубликовано", published, "metadata-date"],
+      ["Обновлено", updated, "metadata-date"],
+      ["Связанный отчёт", sourceReportLink, "metadata-source"],
     ];
     meta.replaceChildren();
-    for (const [label, content] of fields) {
+    for (const [label, content, className] of fields) {
       if (!content) continue;
-      const group = element("div");
+      const group = element("div", className);
       const value = element("dd");
       value.append(content);
       group.append(element("dt", "", label), value);

@@ -9131,6 +9131,10 @@ function renderSharePublicationState() {
   const state = sharePublicationState(publication);
   const icons = { fresh: "link", current: "copy", unknown: "copy", dirty: "upload", partial: "history", busy: "upload" };
   renderPublicationChannel(document.getElementById("linkPublication"), state, icons[state.state], Boolean(publication));
+  const openLink = document.getElementById("shareReportOpenLink");
+  openLink.hidden = !publication;
+  if (publication) openLink.href = sharedReportUrl(publication.id, publication.replyToken);
+  else openLink.removeAttribute("href");
   document.querySelector("#shareReportExportButton span").textContent = publication ? "Отчёт по ссылке" : "Поделиться по ссылке";
 }
 

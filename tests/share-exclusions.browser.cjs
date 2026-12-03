@@ -58,6 +58,9 @@ async function main() {
       return route.fulfill({ json: { ok: true, publication } });
     }
     if (/^\/api\/shared-reports\/[a-f0-9]{32}\/author$/.test(url.pathname)) return route.fulfill({ json: { ok: true, email: 'qa@example.test' } });
+    if (route.request().method() === 'DELETE' && /^\/api\/shared-reports\/[a-f0-9]{32}$/.test(url.pathname)) {
+      return route.fulfill({ json: { ok: true } });
+    }
     if (/^\/api\/shared-reports\/[a-f0-9]{32}$/.test(url.pathname)) return route.fulfill({ json: { ok: true, report: {
       ...snapshots.get(url.pathname.split('/').at(-1)), canReply: true, answers: [],
     } } });
@@ -122,6 +125,11 @@ async function main() {
     assert.ok(formatted.text.includes(detail));
   };
   const exclude = (section, row) => page.locator(`#shareReportExclusionList input[data-section-id="${section}"][data-row-id="${row}"]`);
+  const openReport = page.locator('#shareReportOpenLink');
+  await page.click('#publicationMenuButton');
+  assert.equal(await openReport.isVisible(), false);
+  assert.equal(await openReport.getAttribute('href'), null);
+  await page.click('#publicationMenuButton');
   await open();
   await page.click('#shareReportExclusionSummary');
   assert.match(await exclude('ios', 'backend').getAttribute('aria-label'), /1\. iOS · пункт 1\./);
@@ -163,17 +171,23 @@ async function main() {
   assert.deepEqual(stored.excludedRows, [{ sectionId: 'ios', rowId: 'backend' }, { sectionId: 'service', rowId: 'service-first' }]);
   assert.equal(await page.evaluate(() => draft.sections.reduce((n, section) => n + section.rows.length, 0)), 5);
   assert.equal(await page.evaluate(() => sharePublicationState(sharedPublications(draft.reportId)[0]).state), 'current');
-  const shared = await context.newPage();
+  const publishedUrl = await page.locator('#shareReportOpen').getAttribute('href');
+  await page.click('#shareReportClose');
+  await page.click('#publicationMenuButton');
+  assert.equal(await openReport.getAttribute('href'), publishedUrl);
+  const [shared] = await Promise.all([page.waitForEvent('popup'), openReport.click()]);
   shared.on('pageerror', error => errors.push(error.message));
-  await shared.goto(`${origin}/shared-report/${publication.id}#${publication.replyToken}`);
+  shared.setDefaultTimeout(10000);
+  await shared.setViewportSize({ width: 1440, height: 900 });
   await shared.locator('#report').waitFor();
   await shared.locator('#report-filter summary').click();
   await shared.click('#report-filter-reset');
   assert.equal(await shared.locator('#report-count').textContent(), '3 из 3');
   assert.ok(!(await shared.locator('#report').textContent()).includes('Серверная проверка'));
   assert.ok(!(await shared.locator('#report').textContent()).includes('Служебная проверка'));
+  assert.equal(shared.url(), publishedUrl);
+  assert.equal(await page.locator('#publicationMenu').isVisible(), false);
   await shared.close();
-  await page.click('#shareReportClose');
   await page.reload();
   await page.waitForSelector('#settingsButton');
   await page.evaluate(() => {
@@ -249,8 +263,21 @@ async function main() {
   });
   assert.deepEqual(changes.hidden, []);
   assert.ok(changes.visible.length > 0);
+  await page.click('#publicationMenuButton');
+  assert.equal(await openReport.getAttribute('href'), `${origin}/shared-report/${current.id}#${current.replyToken}`);
+  await page.click('#shareReportManageLink');
+  await page.waitForFunction(() => shareReportContext?.enabled);
+  for (const link of [current, publication]) {
+    await page.click('#shareReportRevoke');
+    await page.click('#acceptConfirmButton');
+    await page.waitForFunction(id => !shareReportBusy && !sharedPublications(draft.reportId).some(value => value.id === id), link.id);
+    assert.equal(await openReport.getAttribute('href'), link === current ? publishedUrl : null);
+  }
+  await page.click('#shareReportClose');
+  await page.click('#publicationMenuButton');
+  assert.equal(await openReport.isVisible(), false);
   assert.deepEqual(errors, []);
-  console.log('PASS: scoped exclusions, payload and attachment omission, shared view, persistence, renumbering, updates, reset, empty guard, Jira clipboard formats and mobile layout');
+  console.log('PASS: scoped exclusions, payload and attachment omission, shared view, persistence, renumbering, updates, reset, empty guard, Jira clipboard formats, mobile layout and opening the latest active publication');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   await browser?.close();

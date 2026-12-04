@@ -44,6 +44,7 @@ async function main() {
     const { createSessionToken } = require(path.join(root, 'auth'));
     await context.addCookies([{ name: 'query-port-session', value: createSessionToken('qa@example.com', { env: { AUTH_SECRET: secret } }), url: origin, httpOnly: true, sameSite: 'Lax' }]);
   }
+  let phase = 'corrections';
   const requests = [], publications = new Map(), snapshots = new Map(), errors = [];
   await context.route('**/*', route => {
     const url = new URL(route.request().url());
@@ -63,7 +64,7 @@ async function main() {
       snapshots.set(publication.id, body.snapshot);
       return route.fulfill({ json: { ok: true, publication } });
     }
-    if (/^\/api\/shared-reports\/[a-f0-9]{32}\/author$/.test(url.pathname)) return route.fulfill({ json: { ok: true, email: 'qa@example.test' } });
+    if (/^\/api\/shared-reports\/[a-f0-9]{32}\/author$/.test(url.pathname)) return route.fulfill({ json: { ok: true, email: 'qa@example.test', phase, round: 1 } });
     if (route.request().method() === 'DELETE' && /^\/api\/shared-reports\/[a-f0-9]{32}$/.test(url.pathname)) {
       return route.fulfill({ json: { ok: true } });
     }
@@ -244,6 +245,7 @@ async function main() {
   await submit();
   assert.equal(requests.length, 2);
   assert.equal(requests[1].update.id, publication.id);
+  assert.equal(requests[1].update.nextRound, undefined);
   assert.equal(publications.size, 1);
   assert.ok(requests[1].snapshot.sections.some(section => section.id === 'service'));
   assert.ok(!JSON.stringify(requests[1].snapshot).includes('Серверная проверка'));
@@ -298,8 +300,16 @@ async function main() {
   assert.ok(changes.visible.length > 0);
   await page.click('#publicationMenuButton');
   assert.equal(await openReport.getAttribute('href'), `${origin}/shared-report/${current.id}#${current.replyToken}`);
+  phase = 'finished';
   await page.click('#shareReportManageLink');
-  await page.waitForFunction(() => shareReportContext?.enabled);
+  await page.getByRole('button', { name: 'Отправить на новую доработку' }).click();
+  assert.equal(await page.locator('#shareReportPublish').textContent(), 'Начать доработку 2');
+  // A replacement of an interrupted update must announce the same round it will submit.
+  await page.evaluate(() => editSharedSnapshot('replacement'));
+  assert.equal(await page.locator('#shareReportPublish').textContent(), 'Начать доработку 2');
+  await submit();
+  assert.equal(requests.at(-1).update.nextRound, 2);
+  assert.equal(requests.at(-1).update.round, 1);
   for (const link of [current, publication]) {
     await page.click('#shareReportRevoke');
     await page.click('#acceptConfirmButton');

@@ -9168,7 +9168,7 @@ function renderSharedAuthor(context, publication) {
       .then(({ email, phase, round }) => {
         if (round) context.publicationRounds.set(id, round);
         if (phase) context.publicationPhases.set(id, phase);
-        if (shareReportContext === context && context.latest?.id === id && ["ready", "retest"].includes(phase) && context.editingSnapshot === "update" && !shareReportBusy) {
+        if (shareReportContext === context && context.latest?.id === id && ["ready", "retest", "finished"].includes(phase) && context.editingSnapshot === "update" && !shareReportBusy) {
           context.editingSnapshot = "";
           setShareReportStatus();
         }
@@ -9330,6 +9330,13 @@ function setShareReportStatus(stage = "", detail = "", progress = null) {
   syncShareReportDock();
 }
 
+function nextShareReportRound(context) {
+  const target = context?.latest;
+  if (!target || target.attachmentsPending || !["update", "replacement"].includes(context.editingSnapshot)) return null;
+  const round = context.publicationRounds.get(target.id);
+  return context.publicationPhases.get(target.id) === "finished" && Number.isSafeInteger(round) ? round + 1 : null;
+}
+
 function updateShareReportControls() {
   const context = shareReportContext;
   const waiting = shareReportBusy || Boolean(context?.accountBusy);
@@ -9337,7 +9344,7 @@ function updateShareReportControls() {
   const editing = Boolean(context?.editingSnapshot);
   const hasLatest = Boolean(context?.latest);
   const creatingNew = context?.editingSnapshot === "new";
-  const nextRound = context?.editingSnapshot === "update" && context.publicationPhases.get(context.latest?.id) === "finished";
+  const nextRound = nextShareReportRound(context);
   const recovering = pending && !creatingNew && context.editingSnapshot !== "replacement";
   const publishing = !recovering && (editing || !hasLatest);
   const hasAction = Boolean(recovering || publishing);
@@ -9378,7 +9385,7 @@ function updateShareReportControls() {
   shareReport.Publish.hidden = !hasAction || shareReportBusy;
   shareReport.Publish.textContent = context?.paused ? "Продолжить загрузку" : recovering
     ? sharedAttemptScope(context.reportId, pending) && !context.archivedPending ? "Продолжить загрузку" : "Восстановить ссылку"
-    : creatingNew ? "Создать ссылку" : nextRound ? "Начать новый раунд" : updating ? "Обновить отчёт" : "Опубликовать отчёт";
+    : creatingNew ? "Создать ссылку" : nextRound ? "Начать доработку " + nextRound : updating ? "Обновить отчёт" : "Опубликовать отчёт";
   shareReport.Publish.disabled = shareReportBusy || context?.accountBusy || !context?.enabled || (publishing && context?.tagRowCount === 0) || context.publicationDenied || (context.publicationPaused && !recovering);
   shareReport.SignOut.hidden = shareReportBusy || !context?.accountSignedIn;
   shareReport.SignOut.disabled = Boolean(context?.accountBusy);
@@ -9682,8 +9689,10 @@ async function publishSharedReport({ startNew = false, recoverKey = "" } = {}) {
     setShareReportError("Дождитесь завершения текущей операции с отчётом.");
     return;
   }
+  const mode = context.editingSnapshot;
+  const nextRound = nextShareReportRound(context);
   if (!await checkSharedPublisher(context, !startNew && Boolean(recoverKey || sharedReportPending(context.reportId))) ||
-      shareReportContext !== context || shareReportBusy) return;
+      shareReportContext !== context || shareReportBusy || mode !== context.editingSnapshot || nextRound !== nextShareReportRound(context)) return;
   const previousPending = sharedReportPending(context.reportId);
   let publishKey = startNew ? "" : recoverKey || previousPending;
   const attemptedScope = sharedAttemptScope(context.reportId, publishKey);
@@ -9697,7 +9706,7 @@ async function publishSharedReport({ startNew = false, recoverKey = "" } = {}) {
     tagFilter: window.QaReportTags.scope(tagScopes.share),
     excludedRows: selectedSharedExclusions(),
     ...(updateId && { updateId, round: context.publicationRounds.get(updateId) || 1 }),
-    ...(updateId && context.publicationPhases.get(updateId) === "finished" && { nextRound: context.publicationRounds.get(updateId) + 1 }),
+    ...(updateId && nextRound && { nextRound }),
   };
   let contentSnapshot = attemptedScope?.contentSnapshot;
   const retry = Boolean(publishKey);

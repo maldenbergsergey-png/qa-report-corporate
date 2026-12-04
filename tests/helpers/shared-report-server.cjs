@@ -8,10 +8,10 @@ const { createReportSharing } = require("../../report-sharing");
 const { createMcpDownload } = require("../../mcp-download");
 const { connectMcp } = require("./qa-report-mcp-client.cjs");
 
-async function fixture(t, { legacy = false, intercept } = {}) {
+async function fixture(t, { legacy = false, intercept, publisherIdentity } = {}) {
   const db = new DatabaseSync(":memory:"), objects = new Map();
   let origin, concurrentWrite;
-  const service = createReportSharing({ getDb: () => db, allowLocal: true, configPath: "synthetic.json", requestOrigin: () => origin,
+  const service = createReportSharing({ getDb: () => db, publisherIdentity, allowLocal: true, configPath: "synthetic.json", requestOrigin: () => origin,
     readJson: async request => { const chunks = []; for await (const chunk of request) chunks.push(chunk); return JSON.parse(Buffer.concat(chunks)); },
     sendJson: (response, status, body) => { response.writeHead(status, { "Content-Type": "application/json" }); response.end(JSON.stringify(body)); },
     storageLoader: () => ({ activeBucketId: "primary", hasBucket: id => id === "primary", uploadUrl: () => "https://storage.example.test/file",

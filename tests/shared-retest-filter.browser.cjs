@@ -1,0 +1,122 @@
+const assert = require("node:assert/strict");
+const { randomBytes } = require("node:crypto");
+const { chromium } = require(process.env.QA_REPORT_PLAYWRIGHT || "playwright");
+const { fixture, chooseAnswerView } = require("./helpers/shared-report-server.cjs");
+
+async function main() {
+  const cleanup = [];
+  const f = await fixture({ after: fn => cleanup.push(fn) }, { publisherIdentity: () => ({ id: "author" }) });
+  const browser = await chromium.launch({ headless: true });
+  try {
+    const rows = ["passed", "pending", "explicit-pending", "new-issue"].map((id, i) => ({
+      id, number: "1." + (i + 1), status: id === "new-issue" ? "OK" : "НЕ ОК", cells: { check: { text: id } },
+    }));
+    const { data: { publication } } = await f.json("", { method: "POST", body: {
+      publishKey: randomBytes(32).toString("base64url"), files: [],
+      snapshot: { defaultStatuses: ["НЕ ОК"], sections: [{ id: "s", columns: [{ id: "check", label: "Проверка" }], rows }] },
+    } });
+    const path = "/" + publication.id;
+    const post = (action, body = {}) => f.json(path + "/" + action, { method: "POST", token: publication.replyToken, body });
+    const read = async () => (await f.json(path, { token: publication.replyToken })).data.report;
+    for (const action of ["close-corrections", "start-retest"]) assert.equal((await post(action)).status, 200);
+    for (const [rowId, status] of [["explicit-pending", "НЕ ПРОВЕРЕНО"], ["new-issue", "НЕ ОК"]]) {
+      assert.equal((await post("retest-result", { sectionId: "s", rowId, status, revision: 0, comment: "" })).status, 200);
+    }
+
+    const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, serviceWorkers: "block" });
+    page.setDefaultTimeout(7000);
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "fixture" } }));
+    await page.goto(`${f.origin}/shared-report/${publication.id}#${publication.replyToken}`);
+    const waitStage = text => page.waitForFunction(expected => document.getElementById("workflow-stage")?.textContent === expected, text);
+    const filter = page.locator("#report-filter");
+    const source = page.locator("#report-filter-source");
+    const option = status => page.locator(`#report-filter-options input[value="${status}"]`);
+    const visible = () => page.locator("tbody tr:visible .point-index").allTextContents();
+    const action = page.locator("#workflow-action");
+    const openFilter = async () => {
+      if (await filter.getAttribute("open") === null) await filter.locator("summary").click();
+    };
+    await waitStage("Ретест · 1");
+    assert.deepEqual(await visible(), ["1.1", "1.2", "1.3"]);
+    await openFilter();
+    await page.locator("#hide-retest-ok").check();
+    await filter.locator("summary").click();
+    await chooseAnswerView(page, "side");
+    const result = page.getByRole("combobox", { name: "Результат ретеста пункта 1.1", exact: true });
+    const comment = page.getByRole("textbox", { name: "Комментарий ретеста пункта 1.1", exact: true });
+    const save = () => page.waitForResponse(res => res.url().endsWith("/retest-result") && res.ok());
+    const firstSave = save();
+    await result.selectOption("OK");
+    await comment.fill("Первый комментарий");
+    await firstSave;
+    const nextSave = save();
+    await comment.fill("Уточнение к тому же ретесту");
+    await nextSave;
+    const savedReport = await read();
+    assert.equal(savedReport.workflow.round, 1);
+    assert.equal(savedReport.workflow.results.find(item => item.rowId === "passed").comment, "Уточнение к тому же ретесту");
+    await openFilter();
+    await page.locator("tbody tr").first().waitFor({ state: "hidden" });
+    assert.deepEqual(await visible(), ["1.2", "1.3"]);
+    await source.selectOption("retest");
+    await option("НЕ ОК").check();
+    assert.deepEqual(await visible(), ["1.4"]);
+    await option("НЕ ПРОВЕРЕНО").check();
+    assert.deepEqual(await visible(), ["1.2", "1.3", "1.4"]);
+    await option("НЕ ОК").uncheck();
+    assert.deepEqual(await visible(), ["1.2", "1.3"]);
+    await page.reload();
+    await waitStage("Ретест · 1");
+    assert.deepEqual(await visible(), ["1.2", "1.3"]);
+    await openFilter();
+    await source.selectOption("original");
+    assert.equal(await option("НЕ ОК").isChecked(), true);
+    await filter.locator("summary").click();
+    await action.click();
+    const decision = page.locator("#decision");
+    assert.equal(await decision.locator(".decision-stats").textContent(), "1 без замечаний · 1 с замечаниями · 2 без результата");
+    await decision.getByRole("button", { name: "Открыть доработку 2" }).click();
+    await waitStage("Доработка · 2");
+    assert.deepEqual(await visible(), ["1.2", "1.3", "1.4"]);
+    assert.equal((await post("return-to-corrections", { revision: 4 })).status, 409);
+    assert.deepEqual((await read()).workflow.rounds, [1, 2]);
+    await openFilter();
+    await source.selectOption("retest");
+    assert.equal(await source.locator("option:checked").textContent(), "Результат прошлого ретеста");
+    await option("НЕ ОК").check();
+    assert.deepEqual(await visible(), ["1.4"]);
+    await filter.locator("summary").click();
+    await action.click();
+    await page.locator("#workflow-dialog [value=accept]").click();
+    await waitStage("Готов к ретесту · 2");
+    const required = [["s", "pending"], ["s", "explicit-pending"], ["s", "new-issue"]];
+    const stored = f.db.prepare("SELECT retest_required FROM shared_publications WHERE id=?").get(publication.id);
+    assert.deepEqual(JSON.parse(stored.retest_required), required);
+    // A retest already opened by an older build may have lost the originally OK point.
+    f.db.prepare("UPDATE shared_publications SET retest_required=? WHERE id=?").run(JSON.stringify(required.slice(0, 2)), publication.id);
+    assert.deepEqual((await read()).workflow.required, required);
+    await action.click();
+    await waitStage("Ретест · 2");
+    assert.deepEqual(await visible(), ["1.2", "1.3", "1.4"]);
+    await openFilter();
+    await source.selectOption("retest");
+    assert.equal(await option("НЕ ОК").isDisabled(), true);
+    await option("НЕ ПРОВЕРЕНО").check();
+    assert.deepEqual(await visible(), ["1.2", "1.3", "1.4"]);
+    await filter.locator("summary").click();
+    const history = page.locator("#workflow");
+    await history.locator("summary").click();
+    await page.locator("#workflow-round").selectOption("1");
+    await waitStage("Ретест · 1 · архив");
+    assert.equal(await page.locator('#workflow-round option[value="2"]').textContent(), "Доработка 2 · сейчас");
+    assert.deepEqual(errors, []);
+    console.log("Retest filtering, comments, return and archive passed.");
+  } finally {
+    await browser.close();
+    for (const close of cleanup.reverse()) await close();
+  }
+}
+
+main().catch(error => { console.error(error); process.exitCode = 1; });

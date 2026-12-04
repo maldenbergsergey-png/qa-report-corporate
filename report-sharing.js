@@ -1301,11 +1301,16 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     const author = row.author_id === account;
     const results = row.corrections_closed_at ? db().prepare(`SELECT section_id AS sectionId,row_id AS rowId,status,comment,
       revision,updated_at AS updatedAt FROM shared_retest_results WHERE publication_id=? ORDER BY section_id,row_id`).all(row.id) : [];
-    return { handoff: currentHandoff(row), round: row.round_no, rounds: roundNumbers(row.round_no), phase: workflowPhase(row),
+    const handoff = currentHandoff(row);
+    // Earlier versions could omit returned points when freezing the required list.
+    const required = row.corrections_closed_at && handoff?.corrections
+      ? Retest.scopedPoints(sections || JSON.parse(row.snapshot_json).sections, [], handoff)
+      : JSON.parse(row.retest_required || "[]");
+    return { handoff, round: row.round_no, rounds: roundNumbers(row.round_no), phase: workflowPhase(row),
       outcome: row.retest_outcome, ...(sections && row.round_no > 1 && { history: workflowHistory(row, sections) }),
       closedAt: row.corrections_closed_at, finishedAt: row.retest_finished_at, author,
       canClose: !row.corrections_closed_at && Boolean(row.ready_at) && (author || canReply),
-      required: JSON.parse(row.retest_required || "[]"), results,
+      required, results,
       ...workflowSource(row, account) };
   }
 

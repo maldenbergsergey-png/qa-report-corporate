@@ -60,6 +60,11 @@
   const noMatchesMessage = document.getElementById("no-matches-message");
   const noMatchesReset = document.getElementById("no-matches-reset");
   const selectedStatuses = new Set();
+  const selectedResults = new Set();
+  const filterSource = document.getElementById("report-filter-source");
+  const hidePassed = document.getElementById("hide-retest-ok");
+  const filteringResults = () => filterSource.value === "retest";
+  const activeStatuses = () => filteringResults() ? selectedResults : selectedStatuses;
   let availableStatuses;
   const counts = document.getElementById("report-count");
   const view = document.getElementById("report");
@@ -2189,6 +2194,7 @@
   async function chooseRetestOutcome(report) {
     const review = window.QaReportRetest.review({ ...workflow, results: [...retests.values()] });
     const dialog = document.getElementById("decision");
+    document.getElementById("decision-title").textContent = "Итог ретеста " + workflow.round;
     const success = dialog.querySelector('[value="success"]');
     const rework = dialog.querySelector('[value="rework"]');
     const accept = dialog.querySelector('[value="accept"]');
@@ -2206,7 +2212,7 @@
       : "Пункты текущей доработки снова откроются для ответов.";
     const update = () => {
       accept.disabled = !rework.checked && !success.checked;
-      accept.textContent = rework.checked ? "Открыть доработку" :
+      accept.textContent = rework.checked ? "Открыть доработку " + (workflow.round + 1) :
         success.checked ? "Завершить успешно" : "Подтвердить";
     };
     dialog.onchange = update;
@@ -2229,7 +2235,7 @@
       document.getElementById("workflow-round-label").hidden = false;
       for (const number of rounds) {
         const latest = number === (workflow.currentRound || rounds.at(-1));
-        const title = latest && !workflow.archived
+        const title = latest
           ? correctionLabel(number) + " · сейчас"
           : correctionLabel(number) + " · архив";
         selector.add(new Option(title, number));
@@ -2242,7 +2248,7 @@
       };
     }
     const phase = workflow.outcome === "qualified" ? "Принято с замечаниями" : workflowLabels[workflow.phase];
-    document.getElementById("workflow-stage").textContent = (phase || "") + (workflow.archived ? " · архив" : "");
+    document.getElementById("workflow-stage").textContent = phase + " · " + workflow.round + (workflow.archived ? " · архив" : "");
     for (const item of workflow.history || []) archivedTimeline.set(answerKey(item.sectionId, item.rowId), item.rounds);
     for (const result of workflow.results) retests.set(answerKey(result.sectionId, result.rowId), result);
     view.setAttribute("data-retest-table", "");
@@ -2402,13 +2408,19 @@
         try {
           const response = await request("/retest-result", { method: "POST", accountToken: await getSessionToken(),
             body: { sectionId, rowId, status: select.value, comment: comment.value, revision: saved?.revision || 0 } });
+          const previousStatus = saved?.status;
           saved = (await response.json()).result;
           retests.set(key, saved);
           statusCell.dataset.tone = statusMeta(saved.status).tone;
           busy = false;
-          progress();
-          showSelectedAnswer();
           queue();
+          if (saved.status !== previousStatus) {
+            if (filteringResults()) configureStatusFilter();
+            updateVisibility();
+          } else {
+            progress();
+            showSelectedAnswer();
+          }
         } catch (error) {
           busy = false;
           message.textContent = error.message;
@@ -2419,6 +2431,9 @@
       retry.onclick = save;
       select.addEventListener("change", queue);
       comment.addEventListener("input", queue);
+      comment.addEventListener("blur", () => {
+        if (filteringResults() || hidePassed.checked) requestAnimationFrame(updateVisibility);
+      });
     }
     registerAnswer(tr, key, number, canRetest(), statusCell, commentCell, historyCell);
   }
@@ -2469,8 +2484,14 @@
     return tr;
   }
 
+  function resultStatus(row) {
+    return statusKey(isRetest() ? retests.get(row.key)?.status : row.previousResult) || "НЕ ПРОВЕРЕНО";
+  }
+
   function updateVisibility() {
-    const priority = row => answers.get(row.key)?.status === "needs_clarification" ? 0 : row.rank;
+    const selected = activeStatuses();
+    const priority = row => filteringResults() ? statusMeta(resultStatus(row)).rank
+      : answers.get(row.key)?.status === "needs_clarification" ? 0 : row.rank;
     let visible = 0;
     let total = 0;
     for (const section of sections) {
@@ -2480,7 +2501,11 @@
       total += rows.length;
       let sectionVisible = 0;
       rows.forEach((row, index) => {
-        const matches = !selectedStatuses.size || selectedStatuses.has(row.status);
+        const result = resultStatus(row);
+        const status = filteringResults() ? result : row.status;
+        // A save can finish while the tester is still typing in this point.
+        const editingComment = document.activeElement?.matches(".retest-comment") && selectedAnswerKey === row.key;
+        const matches = editingComment || ((!selected.size || selected.has(status)) && !(hidePassed.checked && result === "OK"));
         row.element.hidden = !matches;
         if (section.points.children[index] !== row.element) section.points.insertBefore(row.element, section.points.children[index] || null);
         if (matches) sectionVisible++;
@@ -2490,13 +2515,13 @@
     }
     counts.textContent = `${visible} из ${total}`;
     counts.setAttribute("aria-label", `Показано ${visible} из ${total}`);
-    filterValue.textContent = statusFilterLabel(availableStatuses, selectedStatuses.size ? selectedStatuses : null);
-    filterValue.title = [...selectedStatuses].join(", ");
-    filterReset.disabled = !selectedStatuses.size;
-    for (const input of filterOptions.querySelectorAll("input")) input.checked = selectedStatuses.has(input.value);
+    filterValue.textContent = statusFilterLabel(availableStatuses, selected.size ? selected : null) + (hidePassed.checked ? " · без OK" : "");
+    filterValue.title = [...selected].join(", ");
+    filterReset.disabled = !selected.size && !hidePassed.checked;
+    for (const input of filterOptions.querySelectorAll("input")) input.checked = selected.has(input.value);
     noMatches.hidden = visible > 0;
     noMatchesMessage.textContent = total ? "Пунктов с выбранными статусами нет" : "В чек-листе пока нет заполненных пунктов";
-    noMatchesReset.hidden = !selectedStatuses.size;
+    noMatchesReset.hidden = filterReset.disabled;
     for (const record of answerRows.values()) refreshTimeline(record);
     ensureSelectedAnswer();
     if (workflow) progress();
@@ -2504,8 +2529,12 @@
   }
 
   const viewStorageKey = () => `qa-report:shared-view:${reportId}:${workflow?.round || 1}`;
+  const resultRound = () => isRetest() ? workflow.round : workflow?.handoff?.corrections ? workflow.round - 1 : null;
   function rememberReportView() {
-    try { sessionStorage.setItem(viewStorageKey(), JSON.stringify({ statuses: [...selectedStatuses], order: order.value, answerView })); } catch {}
+    try {
+      sessionStorage.setItem(viewStorageKey(), JSON.stringify({ statuses: [...selectedStatuses], order: order.value, answerView,
+        resultRound: resultRound(), source: filterSource.value, results: [...selectedResults], hidePassed: hidePassed.checked }));
+    } catch {}
   }
 
   function loadReportView(defaults) {
@@ -2514,6 +2543,11 @@
       if (saved) {
         order.setValue(saved.order);
         if (["side", "table"].includes(saved.answerView)) answerView = saved.answerView;
+        if (resultRound() && saved.resultRound === resultRound()) {
+          filterSource.value = saved.source === "retest" ? "retest" : "original";
+          for (const status of saved.results || []) if (Retest.outcomes.includes(status)) selectedResults.add(status);
+          hidePassed.checked = saved.hidePassed === true;
+        }
         if (Array.isArray(saved.statuses)) return saved.statuses;
       }
     } catch {}
@@ -2521,9 +2555,15 @@
     return defaults;
   }
 
-  function resetStatusFilter() {
-    selectedStatuses.clear();
+  function applyStatusFilter() {
     updateVisibility();
+    if (resultRound()) rememberReportView();
+  }
+
+  function resetStatusFilter() {
+    activeStatuses().clear();
+    hidePassed.checked = false;
+    applyStatusFilter();
     filter.open = false;
     filter.querySelector("summary").focus();
   }
@@ -2544,12 +2584,29 @@
     filter.querySelector("summary").focus();
   });
 
-  function configureStatusFilter(defaults = []) {
-    for (const status of defaults) selectedStatuses.add(statusKey(status));
+  filterSource.addEventListener("change", () => {
+    configureStatusFilter();
+    applyStatusFilter();
+  });
+  hidePassed.addEventListener("change", () => {
+    if (hidePassed.checked) selectedResults.delete("OK");
+    applyStatusFilter();
+  });
+
+  function configureStatusFilter() {
+    const byResult = filteringResults();
+    const selected = activeStatuses();
+    const label = filterSource.selectedOptions[0].textContent;
+    document.getElementById("report-filter-label").textContent = label;
+    filterOptions.setAttribute("aria-label", label);
+    filter.querySelector(".toolbar-caption").textContent = byResult ? "Ретест:" : "Статусы:";
     const statusCounts = new Map();
-    for (const row of sections.flatMap(section => section.rows)) statusCounts.set(row.status, (statusCounts.get(row.status) || 0) + 1);
+    for (const row of sections.flatMap(section => section.rows)) {
+      const status = byResult ? resultStatus(row) : row.status;
+      statusCounts.set(status, (statusCounts.get(status) || 0) + 1);
+    }
     availableStatuses = new Set([...statusCounts.keys()].filter(Boolean));
-    const choices = new Set([...statuses.keys(), ...availableStatuses, ...selectedStatuses]);
+    const choices = new Set([...(byResult ? Retest.outcomes : statuses.keys()), ...availableStatuses, ...selected]);
     const active = element("div", "report-filter-available");
     const unavailable = element("div", "report-filter-unavailable");
     unavailable.append(element("p", "report-filter-heading", "Нет в отчёте"));
@@ -2558,11 +2615,12 @@
       const input = element("input");
       input.type = "checkbox";
       input.value = status;
-      input.disabled = !availableStatuses.has(status) && !selectedStatuses.has(status);
+      input.disabled = !availableStatuses.has(status) && !selected.has(status);
       input.addEventListener("change", () => {
-        if (input.checked) selectedStatuses.add(status);
-        else selectedStatuses.delete(status);
-        updateVisibility();
+        if (input.checked) selected.add(status);
+        else selected.delete(status);
+        if (byResult && status === "OK" && input.checked) hidePassed.checked = false;
+        applyStatusFilter();
       });
       label.append(input, element("span", "", status), element("span", "report-filter-count", String(statusCounts.get(status) || 0)));
       (input.disabled ? unavailable : active).append(label);
@@ -2641,7 +2699,10 @@
           report.canReply, report.uploadsPaused, sectionNumber);
         points.append(point);
         const key = answerKey(section.id, row.id), status = row.status;
-        return { element: point, status: statusKey(status), rank: statusMeta(status).rank, key };
+        const previousResult = !isRetest() && active
+          ? archivedTimeline.get(key)?.find(item => item.round === workflow.round - 1)?.entries.find(entry => entry.role === "tester")?.status
+          : undefined;
+        return { element: point, status: statusKey(status), rank: statusMeta(status).rank, key, previousResult };
       });
       if (workflow) {
         for (const row of table.rows) {
@@ -2652,9 +2713,16 @@
       }
       sections.push({ element: node, points, rows, table, columnCount: labels.length, columnSizing });
     }
-    configureStatusFilter(loadReportView(report.defaultStatuses || []));
+    document.getElementById("retest-filter-controls").hidden = !resultRound();
+    if (!isRetest() && resultRound()) filterSource.options[1].textContent = "Результат прошлого ретеста";
+    const defaults = workflow?.handoff?.corrections ? [] : report.defaultStatuses || [];
+    for (const status of loadReportView(defaults)) selectedStatuses.add(statusKey(status));
     const focusPoint = new URL(location.href).searchParams.get("focusPoint");
-    if (focusPoint) selectedStatuses.clear();
+    if (focusPoint) {
+      activeStatuses().clear();
+      hidePassed.checked = false;
+    }
+    configureStatusFilter();
     updateVisibility();
     setAnswerView(answerView);
     view.hidden = false;

@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="/checklist-tags.css?v=19&amp;view=shared" />
     <link rel="stylesheet" href="/report-view.css?v=16&amp;view=shared" />
     <link rel="stylesheet" href="/status-palette.css?v=2&amp;view=shared" />
-    <link rel="stylesheet" href="/shared-report.css?v=50&amp;view=shared" />
+    <link rel="stylesheet" href="/shared-report.css?v=51&amp;view=shared" />
     <link rel="stylesheet" href="/dialog-controls.css?v=1&amp;view=shared" />
     <link rel="stylesheet" href="/mcp-settings.css?v=6&amp;view=shared" />
     <link rel="stylesheet" href="/ui-radius.css?v=1&amp;view=shared" />
@@ -26,8 +26,8 @@
     <script src="/report-view.js?v=29&amp;view=shared" defer></script>
     <script src="/shared-table-layout.js?v=9&amp;view=shared" defer></script>
     <script src="/shared-mcp-setup.js?v=8&amp;view=shared" defer></script>
-    <script src="/retest.js?v=4&amp;view=shared" defer></script>
-    <script src="/shared-report.js?v=62&amp;view=shared" defer></script>
+    <script src="/retest.js?v=5&amp;view=shared" defer></script>
+    <script src="/shared-report.js?v=63&amp;view=shared" defer></script>
   </head>
   <body>
     <main>
@@ -82,6 +82,13 @@
                         <svg class="toolbar-chevron" aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>
                       </summary>
                       <div class="toolbar-popover report-filter-panel">
+                        <div id="retest-filter-controls" hidden>
+                          <select id="report-filter-source" aria-label="Отбирать пункты по">
+                            <option value="original">Исходный статус</option>
+                            <option value="retest">Результат ретеста</option>
+                          </select>
+                          <label><input type="checkbox" id="hide-retest-ok"> Скрыть OK ретеста</label>
+                        </div>
                         <button type="button" id="report-filter-reset">Все пункты</button>
                         <fieldset id="report-filter-options" aria-label="Статусы проверки"></fieldset>
                       </div>

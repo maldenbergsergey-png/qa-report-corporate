@@ -10,13 +10,16 @@
     const statuses = new Set(defaults.map(status => status.trim().toUpperCase().replace(/[ОК]/g, letter => letter === "О" ? "O" : "K")));
     const corrections = handoff.corrections && new Set(handoff.corrections.map(ids => key(...ids)));
     return sections.flatMap(section => section.rows.filter(row => {
+      if (corrections) return corrections.has(key(section.id, row.id));
       const status = row.status.trim().toUpperCase().replace(/[ОК]/g, letter => letter === "О" ? "O" : "K");
-      return (!corrections || corrections.has(key(section.id, row.id))) && (!statuses.size || statuses.has(status));
+      return !statuses.size || statuses.has(status);
     }).map(row => [section.id, row.id]));
   }
 
   function requiredPoints(sections, answers, files, handoff = {}, defaults = []) {
-    const visible = new Set(scopedPoints(sections, defaults, handoff).map(ids => key(...ids)));
+    const scoped = scopedPoints(sections, defaults, handoff);
+    if (handoff.corrections) return scoped;
+    const visible = new Set(scoped.map(ids => key(...ids)));
     const earlier = new Map((handoff.points || []).map(item => [key(item.sectionId, item.rowId), item.status]));
     const responded = new Set(files.map(file => key(file.sectionId, file.rowId)));
     for (const ids of handoff.pending || []) responded.add(key(...ids));
@@ -113,8 +116,7 @@
         const status = entry.role === "developer" ? (replies[entry.status] || entry.status) : entry.status;
         return `<div class="retest-event retest-event-${entry.role === "developer" ? "developer" : "tester"} retest-tone-${tone(entry)}"><div class="retest-event-meta"><strong>${role}</strong>${entry.updatedAt ? `<span class="retest-event-date">${html(date(entry.updatedAt))}</span>` : ""}</div>${status ? `<span class="retest-status-chip retest-tone-${tone(entry)}">${html(status)}</span>` : ""}${entry.comment ? `<p class="retest-event-comment">${html(entry.comment)}</p>` : ""}</div>`;
       }).join("");
-      const label = populated.length > 1 || entries.some(entry => entry.role === "developer")
-        ? `<div class="retest-round-label">Доработка ${html(round)}</div>` : "";
+      const label = `<div class="retest-round-label">Доработка ${html(round)}</div>`;
       return `<div class="retest-round${marker}">${label}${events}</div>`;
     }).join("");
   }

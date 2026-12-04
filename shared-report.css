@@ -94,6 +94,10 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 .report-filter-panel { inset-inline-start: 0; }
 #report-filter-reset { width: 100%; text-align: start; font-size: .875rem; }
 #report-filter-reset:disabled { cursor: default; }
+#retest-filter-controls:not([hidden]) { display: grid; gap: 8px; margin: 0 0 8px; }
+#report-filter-source { width: 100%; padding: 6px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--text); }
+#retest-filter-controls label { display: flex; align-items: center; gap: 6px; font-size: .82rem; cursor: pointer; }
+#retest-filter-controls input { accent-color: var(--accent); }
 #report-filter-options { min-width: 0; margin: 4px 0 0; padding: 0; border: 0; }
 #report-filter-options label { display: flex; align-items: center; gap: 8px; padding: 5px; color: var(--text); cursor: pointer; }
 #report-filter-options label:has(:disabled) { color: var(--muted); cursor: default; }

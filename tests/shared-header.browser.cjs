@@ -50,7 +50,7 @@ async function main() {
   assert.equal(await page.locator("#report-title").textContent(), "QA-123");
   assert.equal(await page.locator("#report-title").getAttribute("title"), "Полное название отчёта");
   assert.equal(await page.locator("#report-order-value").textContent(), "Как в отчёте");
-  assert.equal(await page.locator("#workflow-stage").textContent(), "Доработка");
+  assert.equal(await page.locator("#workflow-stage").textContent(), "Доработка · 1");
   assert.equal(await page.locator("#workflow-action").textContent(), "Завершить доработку");
   const history = page.locator("#workflow");
   const historyTrigger = history.locator(":scope > summary");

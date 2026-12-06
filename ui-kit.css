@@ -411,6 +411,7 @@
 }
 
 :root .qa-ui :is(.import-source-tab, .settings-tab, .qa-tag-tabs button) {
+  --ui-button-hover-line: transparent;
   position: relative;
   border: 0;
   border-block-end: 2px solid transparent;
@@ -425,7 +426,7 @@
 
 .qa-ui :is(.import-source-tab, .settings-tab, .qa-tag-tabs button):is(.active, [aria-selected="true"], [aria-pressed="true"])::after {
   position: absolute;
-  inset-inline: 0;
+  inset-inline: var(--radius-control);
   inset-block-end: -2px;
   height: 2px;
   border-radius: 1px;

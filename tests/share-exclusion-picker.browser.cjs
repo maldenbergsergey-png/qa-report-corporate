@@ -65,6 +65,21 @@ async function main() {
   assert.equal(await picker.evaluate(node => getComputedStyle(node, '::backdrop').backgroundColor), 'rgba(0, 0, 0, 0)');
   assert.equal(await shareDialog.evaluate(node => getComputedStyle(node).visibility), 'hidden');
   assert.equal(await page.locator('#shareReportModal').evaluate(node => getComputedStyle(node).backgroundColor), backdropColor);
+  const activeMode = picker.locator('.exclusion-picker-modes button[aria-pressed="true"]');
+  await activeMode.hover();
+  assert.ok(await activeMode.evaluate(tab => {
+    const control = getComputedStyle(tab);
+    const indicator = getComputedStyle(tab, '::after');
+    return control.borderBottomColor === 'rgba(0, 0, 0, 0)' &&
+      indicator.insetInlineStart === control.borderBottomLeftRadius &&
+      indicator.insetInlineEnd === control.borderBottomRightRadius &&
+      indicator.height === '2px';
+  }));
+  const inactiveMode = picker.locator('.exclusion-picker-modes button[aria-pressed="false"]');
+  await inactiveMode.hover();
+  assert.ok(await inactiveMode.evaluate(tab => getComputedStyle(tab).borderBottomColor === 'rgba(0, 0, 0, 0)' &&
+    getComputedStyle(tab, '::after').content === 'none'));
+  assert.equal(await activeMode.evaluate(tab => getComputedStyle(tab, '::after').height), '2px');
   assert.equal(await picker.locator('.exclusion-picker-row').count(), 30);
   assert.match(await picker.locator('.exclusion-picker-pager').textContent(), /1–30 из 3000/);
   const previous = picker.getByRole('button', { name: 'Предыдущая страница пунктов' });

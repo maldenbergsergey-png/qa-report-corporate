@@ -75,10 +75,10 @@ async function main() {
   await codeDialog.getByLabel('Читаемый текст').uncheck();
   assert.equal(await codeDialog.locator('pre').textContent(), source);
   await page.keyboard.press('Escape');
-  assert.equal(await codeDialog.isHidden(), true);
+  await codeDialog.waitFor({ state: 'hidden' });
   assert.equal(await card.evaluate(node => node === document.activeElement), true);
   await page.keyboard.press('Escape');
-  assert.equal(await page.locator('#previewModal').isHidden(), true);
+  await page.locator('#previewModal').waitFor({ state: 'hidden' });
   const text = page.locator('#codeEditorTextarea');
   const toggle = page.locator('#codeEditorReadable');
   const save = page.locator('#saveCodeButton');

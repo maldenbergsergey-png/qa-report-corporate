@@ -652,7 +652,9 @@
       const minimumHeight = bulk ? 355 : 310;
       panel.style.setProperty("--tag-picker-space", `${Math.max(minimumHeight, above, below)}px`);
       const height = panel.offsetHeight;
-      const top = below >= height || below >= above ? rect.bottom + gap : rect.top - gap - height;
+      const placeBelow = below >= height || below >= above;
+      const top = placeBelow ? rect.bottom + gap : rect.top - gap - height;
+      panel.dataset.popupSide = placeBelow ? "below" : "above";
       panel.style.left = `${left}px`;
       panel.style.top = `${Math.max(margin, Math.min(top, innerHeight - height - margin))}px`;
     }

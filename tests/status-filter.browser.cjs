@@ -284,11 +284,14 @@ async function main() {
   await preview.getByRole('button', { name: 'Открыть изображение: Изображение' }).click();
   assert.equal(await preview.locator('.report-image-dialog').isVisible(), true);
   await page.keyboard.press('Escape');
-  assert.equal(await preview.locator('.report-image-dialog').isHidden(), true);
+  const imageDialog = preview.locator('.report-image-dialog');
+  assert.equal(await imageDialog.getAttribute('open'), null);
+  await imageDialog.waitFor({ state: 'hidden' });
   assert.equal(await preview.isVisible(), true);
   await page.keyboard.press('Control+z');
   await page.keyboard.press('Escape');
-  assert.equal(await preview.isHidden(), true);
+  assert.equal(await preview.getAttribute('open'), null);
+  await preview.waitFor({ state: 'hidden' });
   assert.equal(await page.locator('#previewButton').evaluate(node => node === document.activeElement), true);
   assert.equal(await page.evaluate(() => serializeDraft()), beforePreview);
   assert.deepEqual(await rows(), ['row-1', 'row-4', 'second-fail']);

@@ -218,7 +218,7 @@ async function main() {
   assert.equal(await page.locator('[data-selection-row="links-row"]').isChecked(), true);
   assert.deepEqual(await page.evaluate(() => ({ rows: [...selectedRowIds], report: serializeDraft() })), selectedBefore);
   noNavigation();
-  await page.locator('#selectionToggle').click();
+  await page.locator('#selectionExit').click();
 
   // Keyboard creation also works in the introduction; invalid URLs cannot open.
   await page.locator('#introEditor a').evaluate(anchor => {

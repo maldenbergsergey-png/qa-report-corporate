@@ -2810,12 +2810,14 @@ function positionEditorPopover(trigger, panel, { alignEnd = false, sheet = false
   const spaceAbove = anchor.top - gap - viewportTop;
   const placeAbove = fitBeside && Math.min(panel.scrollHeight + 2, maxHeight) > spaceBelow && spaceAbove > spaceBelow;
   panel.style.maxHeight = `${fitBeside ? Math.max(0, Math.min(maxHeight, placeAbove ? spaceAbove : spaceBelow)) : maxHeight}px`;
-  const { width, height } = panel.getBoundingClientRect();
+  const width = panel.offsetWidth, height = panel.offsetHeight;
   const above = anchor.top - height - gap;
   // Prefer the space below the trigger, then above, then fit over the document.
   const top = sheet ? viewportHeight - height - margin
     : placeAbove || (below + height > viewportBottom && above >= viewportTop) ? above : below;
   const left = sheet ? (viewportWidth - width) / 2 : alignEnd ? anchor.right - width : anchor.left;
+  panel.dataset.popupSide = sheet ? "sheet" : top === above ? "above" : "below";
+  panel.dataset.popupAlign = alignEnd ? "end" : "start";
   panel.style.left = `${Math.max(margin, Math.min(left, viewportWidth - width - margin))}px`;
   panel.style.top = `${Math.max(viewportTop, Math.min(top, viewportBottom - height))}px`;
 }
@@ -3773,10 +3775,11 @@ function showFloatingMenu(anchor, items, className) {
   const margin = 8;
   let left = Math.min(anchorRect.right - width, window.innerWidth - width - margin);
   left = Math.max(margin, left);
-  let top = anchorRect.bottom + 6;
-  if (top + height > window.innerHeight - margin) {
-    top = Math.max(margin, anchorRect.top - height - 6);
-  }
+  const below = anchorRect.bottom + 6;
+  const placeAbove = below + height > window.innerHeight - margin;
+  const top = placeAbove ? Math.max(margin, anchorRect.top - height - 6) : below;
+  menu.dataset.popupSide = placeAbove ? "above" : "below";
+  menu.dataset.popupAlign = "end";
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;
 }
@@ -5982,6 +5985,7 @@ function positionHistoryPopover(panel, trigger) {
   const left = panel.matches(".history-filter-popover") ? anchor.left : anchor.right - panel.offsetWidth;
   panel.style.left = `${Math.max(leftLimit, Math.min(rightLimit - panel.offsetWidth, left))}px`;
   panel.style.top = `${openBelow ? anchor.bottom + gap : anchor.top - gap - panel.offsetHeight}px`;
+  panel.dataset.popupSide = openBelow ? "below" : "above";
   panel.__anchorTop = anchor.top;
 }
 
@@ -11188,9 +11192,11 @@ function positionLinkPopover() {
   const left = Math.max(12, Math.min(anchorRect.left, window.innerWidth - popoverWidth - 12));
   elements.linkPopover.style.width = `${popoverWidth}px`;
   elements.linkPopover.style.left = `${left}px`;
-  const height = elements.linkPopover.getBoundingClientRect().height;
+  const height = elements.linkPopover.offsetHeight;
   const below = anchorRect.bottom + 8;
-  const top = below + height <= window.innerHeight - 12 ? below : anchorRect.top - height - 8;
+  const placeAbove = below + height > window.innerHeight - 12;
+  const top = placeAbove ? anchorRect.top - height - 8 : below;
+  elements.linkPopover.dataset.popupSide = placeAbove ? "above" : "below";
   elements.linkPopover.style.top = `${Math.max(12, Math.min(top, window.innerHeight - height - 12))}px`;
 }
 

@@ -110,11 +110,15 @@ async function main() {
   await screenshot('.report-card', 'manual-sections');
   await page.click('#selectionToggle');
   await page.check('#selectionAll');
+  const openCopyOptions = async () => {
+    await page.click('#selectionMoveButton');
+    await page.click('#selectionCopyButton');
+    await page.waitForSelector('#selectionCopyOptionsModal:not([hidden])');
+  };
   // Whole-section copies preserve labels and columns; the flags are independent.
   for (const rows of [false, true]) for (const sections of [false, true]) {
     const previous = await page.evaluate(async () => ({ ids: (await getAllReports()).map(r => r.id), source: JSON.stringify(draftContentSnapshot()) }));
-    await page.click('#selectionCopyButton');
-    await page.waitForSelector('#selectionCopyOptionsModal:not([hidden])');
+    await openCopyOptions();
     await page.locator('#selectionCopyPreserveRowNumbers').setChecked(rows);
     await page.locator('#selectionCopyPreserveSectionNumbers').setChecked(sections);
     if (rows && sections) {
@@ -147,8 +151,7 @@ async function main() {
   await page.uncheck('[data-selection-row="c1"]');
   for (const preserve of [true, false]) {
     const previous = await page.evaluate(async () => (await getAllReports()).map(r => r.id));
-    await page.click('#selectionCopyButton');
-    await page.waitForSelector('#selectionCopyOptionsModal:not([hidden])');
+    await openCopyOptions();
     await page.check('[name="selectionCopyGrouping"][value="rows"]');
     assert.equal(await page.locator('#selectionCopySectionNumbersOption').isHidden(), true);
     await page.fill('#selectionCopyTitle', 'Retest');

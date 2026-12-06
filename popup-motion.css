@@ -1,0 +1,153 @@
+/* Shared motion for the editor and the published report. */
+:root {
+  --popup-ease: cubic-bezier(.18, .82, .22, 1);
+}
+
+:where(dialog, [popover], .modal-backdrop > section, .bug-prompt-overlay > section,
+  .header-dropdown-menu, #headerThemeMenu, .context-popover, .selection-menu,
+  .toolbar-color-menu, .link-popover, .ui-select-list, .floating-context-menu, .bug-rich-extra-menu,
+  .toolbar-popover, .workflow-popover, .preview-toolbar-menu, .toolbar-settings-panel,
+  .task-context-panel, .bug-voice-privacy, .header-update-popover, .answer-image-menu, .intro-quick-panel,
+  #shared-theme-menu, #tagFilterPanel > .qa-tags-filter) {
+  --popup-enter: 155ms;
+  --popup-exit: 110ms;
+  --popup-scale: .98;
+  --popup-offset: 0 -4px;
+  --popup-origin: top left;
+  --popup-duration: var(--popup-enter);
+  transform-origin: var(--popup-origin);
+  transition: opacity var(--popup-enter) var(--popup-ease),
+    scale var(--popup-enter) var(--popup-ease),
+    translate var(--popup-enter) var(--popup-ease);
+}
+
+:where(dialog:not(.profile-menu), .modal-backdrop > section, .bug-prompt-overlay > section) {
+  --popup-enter: 245ms;
+  --popup-exit: 150ms;
+  --popup-scale: .96;
+  --popup-offset: 0 10px;
+  --popup-origin: center;
+}
+
+/* A viewport-sized preview needs less travel than a centered dialog. */
+:where(.report-preview) {
+  --popup-scale: .99;
+  --popup-offset: 0 4px;
+}
+
+:where(.header-dropdown-menu-right, .profile-menu, #headerThemeMenu, .context-choice-panel,
+  .toolbar-popover, .workflow-popover, .preview-toolbar-menu, .toolbar-settings-panel,
+  .header-update-popover, #shared-theme-menu, .answer-image-menu, .floating-context-menu,
+  .history-action-menu, .history-ai-popover,
+  .history-details-popover, [data-popup-align="end"]) {
+  --popup-origin: top right;
+}
+
+:where([data-popup-side="sheet"]) {
+  --popup-origin: bottom center;
+  --popup-offset: 0 8px;
+}
+
+:where([data-popup-side="above"], .qa-tag-color-popover[data-side="above"]) {
+  --popup-offset: 0 4px;
+  --popup-origin: bottom left;
+}
+
+:where([data-popup-side="above"][data-popup-align="end"],
+  .history-action-menu[data-popup-side="above"], .history-ai-popover[data-popup-side="above"],
+  .history-details-popover[data-popup-side="above"]) {
+  --popup-origin: bottom right;
+}
+
+.qa-tag-color-popover[data-side="left"] {
+  --popup-origin: right var(--color-pointer-offset);
+  --popup-offset: 4px 0;
+}
+.qa-tag-color-popover[data-side="right"] {
+  --popup-origin: left var(--color-pointer-offset);
+  --popup-offset: -4px 0;
+}
+.qa-tag-color-popover[data-side="below"] { --popup-origin: var(--color-pointer-offset) top; }
+.qa-tag-color-popover[data-side="above"] { --popup-origin: var(--color-pointer-offset) bottom; }
+
+:where(.modal-backdrop, .bug-prompt-overlay, .report-account-overlay),
+dialog::backdrop {
+  opacity: 1;
+  transition: opacity 245ms var(--popup-ease);
+}
+
+@starting-style {
+  :where(dialog[open], .modal-backdrop:not([hidden]) > section, .bug-prompt-overlay:not([hidden]) > section,
+    .header-dropdown-menu:not([hidden]), #headerThemeMenu:not([hidden]), .context-popover:not([hidden]),
+    .selection-menu:not([hidden]), .toolbar-color-menu:not([hidden]), .link-popover:not([hidden]),
+    .ui-select-list:not([hidden], [data-keyboard]), .floating-context-menu, .bug-rich-extra-menu:not([hidden]),
+    .toolbar-order-menu:not([hidden]), .header-update-popover, #shared-theme-menu:not([hidden]),
+    .intro-quick-panel:not([hidden]),
+    #tagFilterPanel > .qa-tags-filter[open]) {
+    opacity: 0;
+    scale: var(--popup-scale);
+    translate: var(--popup-offset);
+  }
+  :where([popover]:popover-open) {
+    opacity: 0;
+    scale: var(--popup-scale);
+    translate: var(--popup-offset);
+  }
+  :where(.modal-backdrop:not([hidden]), .bug-prompt-overlay:not([hidden]), .report-account-overlay),
+  dialog[open]::backdrop { opacity: 0; }
+}
+
+/* Native details hide their content as a unit. Animate the panel on reveal. */
+:where(details[open] > :is(.toolbar-popover, .workflow-popover, .preview-toolbar-menu,
+  .toolbar-settings-panel, .task-context-panel, .bug-voice-privacy, .answer-image-menu)) {
+  animation: qa-popup-reveal var(--popup-enter) var(--popup-ease);
+}
+
+@keyframes qa-popup-reveal {
+  from { opacity: 0; scale: var(--popup-scale); translate: var(--popup-offset); }
+}
+
+/* Keep a closing native popup in the top layer for its fade where supported. */
+@supports (overlay: auto) and (transition-behavior: allow-discrete) {
+  :where(dialog:not([open]), [popover]:not(:popover-open)) {
+    opacity: 0;
+    scale: var(--popup-scale);
+    translate: var(--popup-offset);
+    pointer-events: none;
+  }
+  :where(dialog, [popover]) {
+    transition: opacity var(--popup-duration, var(--popup-enter)) var(--popup-ease),
+      scale var(--popup-duration, var(--popup-enter)) var(--popup-ease),
+      translate var(--popup-duration, var(--popup-enter)) var(--popup-ease),
+      display var(--popup-exit) allow-discrete, overlay var(--popup-exit) allow-discrete;
+  }
+  :where(dialog:not([open]), [popover]:not(:popover-open)) { --popup-duration: var(--popup-exit); interactivity: inert; }
+  dialog:not([open])::backdrop { opacity: 0; pointer-events: none; transition-duration: 150ms; }
+  dialog::backdrop {
+    transition: opacity 245ms var(--popup-ease), display 150ms allow-discrete, overlay 150ms allow-discrete;
+  }
+}
+
+.qa-ui .toast {
+  transition: opacity 150ms var(--popup-ease), transform 150ms var(--popup-ease);
+}
+.qa-ui .toast.visible { transition-duration: 190ms; }
+
+@media (prefers-reduced-motion: reduce) {
+  :where(dialog, [popover], .modal-backdrop > section, .bug-prompt-overlay > section,
+    .header-dropdown-menu, #headerThemeMenu, .context-popover, .selection-menu,
+    .toolbar-color-menu, .link-popover, .ui-select-list, .floating-context-menu, .bug-rich-extra-menu,
+    .toolbar-popover, .workflow-popover, .preview-toolbar-menu, .toolbar-settings-panel,
+    .task-context-panel, .bug-voice-privacy, .header-update-popover, .answer-image-menu, .intro-quick-panel,
+    #shared-theme-menu, #tagFilterPanel > .qa-tags-filter) {
+    --popup-scale: 1;
+    --popup-offset: 0 0;
+    --popup-enter: 90ms;
+    --popup-exit: 70ms;
+  }
+  :where(.modal-backdrop, .bug-prompt-overlay, .report-account-overlay),
+  dialog::backdrop, dialog:not([open])::backdrop, .qa-ui .toast, .qa-ui .toast.visible {
+    transition-duration: 90ms;
+  }
+  .qa-ui .toast, .qa-ui .toast.visible { transform: none; }
+}

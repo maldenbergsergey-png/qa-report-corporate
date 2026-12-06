@@ -27,6 +27,7 @@
     const below = clientHeight - margin - anchor.bottom - gap;
     const height = Math.min(520, list.scrollHeight + 2);
     const placeAbove = height > below && above > below;
+    list.dataset.popupSide = placeAbove ? "above" : "below";
     list.style.maxHeight = `${Math.max(0, Math.min(height, placeAbove ? above : below))}px`;
     list.style.left = `${Math.max(margin, Math.min(anchor.left, clientWidth - list.offsetWidth - margin))}px`;
     list.style.top = `${placeAbove ? anchor.top - gap - list.offsetHeight : anchor.bottom + gap}px`;

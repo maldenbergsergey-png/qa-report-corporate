@@ -108,7 +108,16 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 
 .shared-theme { position: relative; flex: none; }
 #shared-theme-toggle { display: grid; width: 36px; padding: 0; place-items: center; }
-#shared-theme-toggle svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; }
+:is(#shared-theme-toggle, #shared-theme-menu) svg {
+  width: 18px;
+  height: 18px;
+  flex: none;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.7;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
 #shared-theme-menu {
   position: absolute;
   z-index: 2;
@@ -124,7 +133,14 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
   background: var(--surface);
   box-shadow: var(--glass-shadow);
 }
-#shared-theme-menu button { border-color: transparent; font-size: .875rem; text-align: start; }
+#shared-theme-menu button {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  border-color: transparent;
+  font-size: .875rem;
+  text-align: start;
+}
 #shared-theme-menu button[aria-pressed="true"] { background: var(--surface-subtle); color: var(--accent); font-weight: 650; }
 
 .access-label { color: var(--muted); font-size: .79rem; }

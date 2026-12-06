@@ -39,6 +39,7 @@ async function checkNewPoints(browser, f) {
     const reload = async label => {
       await page.reload();
       await stage(label);
+      await chooseAnswerView(page, "side");
     };
     await post("answers", { sectionId: "s", rowId: "old-issue", status: "unreviewed", revision: 0, comment: "Проверь повторное открытие формы" });
     await post("close-corrections");
@@ -46,6 +47,11 @@ async function checkNewPoints(browser, f) {
     await post("retest-result", { sectionId: "s", rowId: "old-issue", status: "НЕ ОК", revision: 0, comment: "" });
     await page.goto(`${f.origin}/shared-report/${publication.id}#${publication.replyToken}`);
     await stage("Ретест · 1");
+    await chooseAnswerView(page, "side");
+    const panel = page.locator("#answer-panel");
+    const retestSummary = panel.locator("#answer-panel-retest");
+    await retestSummary.waitFor();
+    assert.equal(await retestSummary.locator(".report-tag").textContent(), "НЕ ОК");
     const withoutStatus = page.locator(".retest-event-incoming", { hasText: "Проверь повторное открытие формы" });
     await withoutStatus.waitFor();
     assert.equal(await withoutStatus.locator(".retest-status-chip").count(), 0);
@@ -71,6 +77,10 @@ async function checkNewPoints(browser, f) {
     await append("added-in-second-corrections", 4, false);
     await reload("Доработка · 2");
     assert.deepEqual(await visible(), ["1.1", "1.3", "1.4"]);
+    await panel.waitFor();
+    assert.match(await panel.locator("h2").textContent(), /Пункт 1\.1$/);
+    assert.equal(await retestSummary.isVisible(), false);
+    assert.equal(await panel.locator("#answer-panel-qa-status").textContent(), "НЕ ОК");
     await openFilter();
     await option("НЕ ПРОВЕРЕНО").uncheck();
     assert.deepEqual(await visible(), ["1.1", "1.4"]);
@@ -82,10 +92,19 @@ async function checkNewPoints(browser, f) {
     await post("start-retest");
     await append("added-in-second-retest", 5, true);
     await reload("Ретест · 2");
+    await panel.waitFor();
+    assert.equal(await retestSummary.isVisible(), false);
     await openFilter();
     await chooseSource("retest");
     await option("НЕ ПРОВЕРЕНО").check();
     assert.deepEqual(await visible(), ["1.1", "1.3", "1.4", "1.5"]);
+    await post("retest-result", { sectionId: "s", rowId: "old-issue", status: "НЕ ПРОВЕРЕНО", revision: 0, comment: "" });
+    await post("finish-retest", { revision: 1 });
+    await reload("Ретест пройден · 2");
+    await retestSummary.waitFor();
+    assert.equal(await retestSummary.locator(".report-tag").textContent(), "НЕ ПРОВЕРЕНО");
+    await page.locator("tbody .point-index").filter({ hasText: /^1\.3$/ }).click();
+    assert.equal(await retestSummary.isVisible(), false);
   } finally {
     await page.close();
   }
@@ -211,6 +230,8 @@ async function main() {
     await firstSave;
     await tester.getByText("Первый комментарий", { exact: true }).waitFor();
     assert.equal(await tester.locator(".retest-status-chip").count(), 0);
+    const retestSummary = page.locator("#answer-panel-retest");
+    assert.equal(await retestSummary.isVisible(), false);
     const savedPoint = async () => (await read()).workflow.results.find(item => item.rowId === "passed");
     assert.equal((await savedPoint()).status, "");
     await page.reload();
@@ -232,6 +253,9 @@ async function main() {
     await comment.focus();
     await statusSave;
     await tester.getByText("Комментарий из другой вкладки", { exact: true }).waitFor();
+    await retestSummary.waitFor();
+    assert.equal(await retestSummary.locator(".report-tag").textContent(), "OK");
+    assert.equal(await page.locator("#answer-panel-qa-status").textContent(), "НЕ ОК");
     assert.match(await liveHistory.innerText(), /Тестировщик.*OK.*Доработка завершена/s);
     assert.equal(await result.getAttribute("data-tone"), "positive");
     assert.equal(await result.locator(".report-tag").count(), 0);

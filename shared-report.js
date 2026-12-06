@@ -179,6 +179,8 @@
   try { if (sessionStorage.getItem(timelineOrderKey) === "oldest") timelineOrder = "oldest"; } catch {}
   const panelTimeline = document.getElementById("answer-panel-timeline");
   const answerPanel = document.getElementById("answer-panel");
+  const panelRetest = document.getElementById("answer-panel-retest");
+  const panelRetestStatus = document.getElementById("answer-panel-retest-status");
   const panelStatus = document.getElementById("answer-panel-status");
   const panelComment = document.getElementById("answer-panel-comment");
   const panelCommentActions = document.getElementById("answer-panel-comment-actions");
@@ -333,6 +335,9 @@
     document.getElementById("answer-panel-title").textContent = `Раздел ${record.sectionNumber} · Пункт ${record.number.replace(/[.\s]+$/u, "")}`;
     document.getElementById("answer-panel-check").textContent = record.title;
     document.getElementById("answer-panel-qa-status").replaceChildren(statusTag(record.qaStatus));
+    const retestStatus = retests.get(record.key)?.status;
+    panelRetest.hidden = !retestStatus;
+    panelRetestStatus.replaceChildren(...(retestStatus ? [statusTag(retestStatus)] : []));
     document.getElementById("answer-panel-fields").dataset.tone = record.statusCell.dataset.tone;
     panelStatus.dataset.tone = record.statusCell.dataset.tone;
     document.getElementById("answer-panel-help").hidden = !record.canReply;

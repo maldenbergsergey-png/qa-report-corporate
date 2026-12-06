@@ -851,6 +851,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .answer-panel-heading h2 { margin: 0 0 20px; font-size: 1rem; }
 #answer-panel-check { margin: 0 0 16px; font-size: .92rem; font-weight: 650; overflow-wrap: anywhere; white-space: pre-wrap; }
 .answer-panel-qa { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; font-size: .8rem; color: var(--muted); }
+.answer-panel-qa + .answer-panel-qa { margin-top: 6px; }
 .answer-panel-fields[hidden] { display: none !important; }
 .answer-panel-fields[data-tone] { display: grid; gap: 20px; margin-top: 20px; padding: 0; color: var(--text); background: transparent; }
 .answer-panel-field { min-width: 0; }

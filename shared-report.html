@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="/checklist-tags.css?v=20&amp;view=shared" />
     <link rel="stylesheet" href="/report-view.css?v=22&amp;view=shared" />
     <link rel="stylesheet" href="/status-palette.css?v=2&amp;view=shared" />
-    <link rel="stylesheet" href="/shared-report.css?v=74&amp;view=shared" />
+    <link rel="stylesheet" href="/shared-report.css?v=75&amp;view=shared" />
     <link rel="stylesheet" href="/dialog-controls.css?v=2&amp;view=shared" />
     <link rel="stylesheet" href="/mcp-settings.css?v=7&amp;view=shared" />
     <link rel="stylesheet" href="/ui-radius.css?v=1&amp;view=shared" />
@@ -30,7 +30,7 @@
     <script src="/shared-mcp-setup.js?v=10&amp;view=shared" defer></script>
     <script src="/retest.js?v=8&amp;view=shared" defer></script>
     <script src="/ui-select.js?v=4&amp;view=shared" defer></script>
-    <script src="/shared-report.js?v=86&amp;view=shared" defer></script>
+    <script src="/shared-report.js?v=87&amp;view=shared" defer></script>
   </head>
   <body class="qa-ui">
     <main>
@@ -213,6 +213,9 @@
               <h2 id="answer-panel-title">Ответ к пункту</h2>
               <p id="answer-panel-check"></p>
               <div class="answer-panel-qa"><span>Статус проверки</span><span id="answer-panel-qa-status"></span></div>
+              <div class="answer-panel-qa" id="answer-panel-retest" hidden>
+                <span>Последний ретест</span><span id="answer-panel-retest-status"></span>
+              </div>
             </header>
             <div class="answer-panel-fields" id="answer-panel-fields">
               <div class="answer-panel-field">

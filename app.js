@@ -9953,10 +9953,9 @@ function updateShareReportControls() {
   shareReport.Title.closest('[role="dialog"]').setAttribute("aria-describedby", showLatest ? shareReport.Meta.id : shareReport.Hint.id);
   shareReport.TargetAuthor.hidden = !updating || !hasLatest;
   shareReport.Latest.hidden = !showLatest;
-  shareReport.Meta.hidden = shareReport.Manage.hidden = !showLatest;
+  shareReport.Meta.hidden = !showLatest;
   shareReport.Open.hidden = shareReport.Copy.hidden = !showLatest;
   shareReport.Modal.classList.toggle("is-published", Boolean(showLatest));
-  if (!showLatest) shareReport.Manage.open = false;
   if (showLatest) {
     const { id, updatedAt, createdAt } = context.latest;
     const key = `${id}:${updatedAt || createdAt}`;
@@ -9992,7 +9991,12 @@ function updateShareReportControls() {
   shareReport.Publish.disabled = shareReportBusy || context?.accountBusy || !context?.enabled || (publishing && !addingRetestPoints && context?.tagRowCount === 0) || context.publicationDenied || (context.publicationPaused && !recovering);
   shareReport.SignOut.hidden = shareReportBusy || !context?.accountSignedIn;
   shareReport.SignOut.disabled = Boolean(context?.accountBusy);
-  const signOutInMenu = showLatest && !recovering && !context.publicationAccountMismatch;
+  const signOutInMenu = !shareReport.SignOut.hidden && showLatest && !recovering && !context.publicationAccountMismatch;
+  if (!signOutInMenu) {
+    if (shareReport.Manage.contains(document.activeElement)) shareReport.Close.focus();
+    shareReport.Manage.open = false;
+  }
+  shareReport.Manage.hidden = !signOutInMenu;
   if (signOutInMenu && shareReport.SignOut.parentElement !== shareReport.Management) {
     shareReport.SignOut.className = "header-dropdown-item";
     shareReport.Management.append(shareReport.SignOut);
@@ -10623,7 +10627,7 @@ shareReport.CancelUpdate.addEventListener("click", () => {
   setShareReportStatus();
   setShareReportError();
   updateShareReportControls();
-  (shareReport.Manage.hidden ? shareReport.Close : shareReport.More).focus();
+  (shareReport.Update.hidden ? shareReport.Close : shareReport.Update).focus();
 });
 shareReport.Modal.addEventListener("keydown", event => {
   if (event.key === "Escape") {

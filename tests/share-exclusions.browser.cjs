@@ -202,17 +202,20 @@ async function main() {
   assert.equal(await footer.locator('#shareReportOpen.button-primary').isVisible(), true);
   const revoke = footer.getByRole('button', { name: 'Отозвать ссылку', exact: true });
   assert.equal(await revoke.isVisible(), true);
-  assert.equal(await page.locator('#shareReportManage').getAttribute('open'), null);
+  assert.equal(await page.locator('#shareReportManage').isHidden(), true);
   await revoke.click();
   assert.equal(await page.getByRole('heading', { name: 'Отозвать ссылку?' }).isVisible(), true);
   await page.click('#cancelConfirmButton');
   assert.equal(await revoke.evaluate(button => button === document.activeElement), true);
-  const initialHeight = (await dialog.boundingBox()).height;
-  await page.click('#shareReportMore');
-  await page.locator('#shareReportAuthor').filter({ hasText: 'qa@example.test' }).waitFor();
-  assert.equal((await dialog.boundingBox()).height, initialHeight);
-  await page.keyboard.press('Escape');
-  assert.equal(await page.locator('#shareReportMore').evaluate(node => node === document.activeElement && !node.parentElement.open), true);
+  const author = dialog.locator('#shareReportMeta #shareReportAuthor');
+  await author.filter({ hasText: 'Аккаунт публикации: qa@example.test' }).waitFor();
+  assert.equal(await author.evaluate(node => {
+    const authorStyle = getComputedStyle(node);
+    const dateStyle = getComputedStyle(document.getElementById('shareReportCreatedAt'));
+    return authorStyle.fontSize === dateStyle.fontSize && authorStyle.color === dateStyle.color;
+  }), true);
+  const update = dialog.locator('#shareReportUpdate');
+  await dialog.getByRole('button', { name: 'Изменить состав публикации', exact: true }).waitFor();
   assert.equal(await footer.isVisible(), true);
   const stored = await page.evaluate(() => sharedPublications(draft.reportId)[0]);
   assert.deepEqual(stored.publishedPoints, first.sections.flatMap(section => section.rows.map(row => JSON.stringify([section.id, row.id]))));
@@ -324,6 +327,11 @@ async function main() {
     assert.ok(actions.y + actions.height <= frame.y + frame.height + 1);
     const copyComment = await page.locator('#shareReportCopyJira').boundingBox();
     const previewHeading = await dialog.locator('#shareReportPreviewTitle').boundingBox();
+    const updateBox = await update.boundingBox();
+    const authorBox = await author.boundingBox();
+    assert.ok(authorBox.y + authorBox.height <= updateBox.y);
+    assert.ok(updateBox.y + updateBox.height <= previewHeading.y);
+    assert.ok(updateBox.x >= frame.x && updateBox.x + updateBox.width <= frame.x + frame.width);
     const revokeBox = await revoke.boundingBox();
     const openBox = await footer.locator('#shareReportOpen').boundingBox();
     assert.ok(revokeBox.x >= frame.x && revokeBox.x + revokeBox.width <= frame.x + frame.width);
@@ -335,8 +343,7 @@ async function main() {
     assert.ok(copyComment.y + copyComment.height <= actions.y);
     await dialog.screenshot({ path: path.join(os.tmpdir(), path.basename(root) + '-published-result-' + width + '.png') });
   }
-  await page.click('#shareReportMore');
-  await page.click('#shareReportUpdate');
+  await update.click();
   // Empty publication is rejected without sending a request or changing the draft.
   await page.click('#shareReportExclusionSummary');
   await page.getByRole('button', { name: 'Исключить найденные', exact: true }).click();
@@ -408,10 +415,10 @@ async function main() {
   await copyForJira(publication, 'STAGE', 'НЕ ОК', '#de350b', 'Замечания описаны в отчёте по ссылке ниже.');
   await page.click('#shareReportCopy');
   await checkClipboardText(`${origin}/shared-report/${publication.id}#${publication.replyToken}`);
-  await page.click('#shareReportMore');
-  await page.click('#shareReportUpdate');
+  await update.click();
   assert.equal(await page.evaluate(() => selectedSharedExclusions().length), 0);
   await page.click('#shareReportCancelUpdate');
+  assert.equal(await update.evaluate(button => button === document.activeElement), true);
   await page.click('#shareReportClose');
   // Compare changes only in published points, using exactly the same exclusion scope.
   const changes = await page.evaluate(() => {
@@ -431,7 +438,6 @@ async function main() {
   assert.equal(await openReport.getAttribute('href'), `${origin}/shared-report/${current.id}#${current.replyToken}`);
   phase = 'finished';
   await page.click('#shareReportManageLink');
-  await page.click('#shareReportMore');
   await page.getByRole('button', { name: 'Отправить на новую доработку' }).click();
   assert.equal(await page.locator('#shareReportPublish').textContent(), 'Начать доработку 2');
   // A replacement of an interrupted update must announce the same round it will submit.

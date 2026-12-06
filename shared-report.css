@@ -249,7 +249,8 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
   background: var(--surface);
   box-shadow: var(--glass-shadow);
 }
-.reply-comment-toolbar :is(button, select, input) { min-height: 32px; padding: 3px 8px; font-size: .82rem; }
+.reply-comment-toolbar :is(button, input) { min-height: 32px; padding: 3px 8px; font-size: .82rem; }
+.comment-editor-select { --ui-control-height: 32px; width: 172px; max-width: 100%; }
 .reply-comment-toolbar button[aria-pressed="true"] { color: var(--accent); background: var(--surface-subtle); }
 .comment-editor-tools, .comment-editor-link-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; max-width: 100%; }
 .comment-editor-link-fields input { min-width: 0; width: min(20ch, 100%); }

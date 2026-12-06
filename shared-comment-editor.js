@@ -226,7 +226,7 @@
     return true;
   }
 
-  function bind(toolbar) {
+  function bind(toolbar, selects) {
     let activeEditor;
     let selectFiles;
     let range;
@@ -252,6 +252,13 @@
       const selected = selection.getRangeAt(0);
       if (activeEditor.contains(selected.startContainer) && activeEditor.contains(selected.endContainer)) {
         range = selected.cloneRange();
+        const start = range.startContainer;
+        const block = (start instanceof Element ? start : start.parentElement)?.closest("h2, h3, pre");
+        const format = block?.localName === "pre" ? "" : block?.localName || "p";
+        if (blockFormat.select.value !== format) {
+          blockFormat.select.value = format;
+          blockFormat.sync();
+        }
       }
     }
 
@@ -271,31 +278,37 @@
       return true;
     }
 
-    function addButton(parent, label, caption, callback, { preserveFocus = true } = {}) {
+    function addButton(parent, label, caption, callback) {
       const button = document.createElement("button");
       button.className = "comment-editor-tool";
       button.type = "button";
       button.textContent = caption;
       button.title = label;
       button.setAttribute("aria-label", label);
-      if (preserveFocus) button.addEventListener("mousedown", event => event.preventDefault());
+      button.addEventListener("mousedown", event => event.preventDefault());
       button.addEventListener("click", callback);
       parent.append(button);
       return button;
     }
 
-    function addSelect(label, options, callback) {
+    function addSelect(label, options) {
+      const field = document.createElement("div");
+      field.className = "comment-editor-select";
       const select = document.createElement("select");
-      select.className = "comment-editor-tool";
       select.setAttribute("aria-label", label);
       for (const [value, caption] of options) {
         const option = document.createElement("option");
         option.value = value;
         option.textContent = caption;
+        option.hidden = value === "";
         select.append(option);
       }
-      select.addEventListener("change", () => callback(select));
-      controls.append(select);
+      field.append(select);
+      controls.append(field);
+      const { trigger, sync } = selects.enhance(select, { variant: "field-select-trigger", placeholder: label });
+      // WebKit blurs the editor before clicking a button unless its mouse focus is prevented.
+      trigger.addEventListener("mousedown", event => event.preventDefault());
+      return { select, sync };
     }
 
     function command(name, value) {
@@ -344,23 +357,24 @@
       closeLinkFields();
     }
 
-    addSelect("Стиль текста", [["p", "Обычный текст"], ["h2", "Заголовок 2"], ["h3", "Заголовок 3"]], select => {
-      command("formatBlock", select.value);
-    });
+    const blockFormat = addSelect("Стиль текста", [["p", "Обычный текст"], ["h2", "Заголовок 2"], ["h3", "Заголовок 3"]]);
+    blockFormat.select.addEventListener("change", () => command("formatBlock", blockFormat.select.value));
     for (const [name, label, caption] of [
       ["bold", "Жирный", "B"], ["italic", "Курсив", "I"], ["underline", "Подчёркнутый", "U"],
       ["strikeThrough", "Зачёркнутый", "S"], ["insertUnorderedList", "Маркированный список", "• ≡"],
       ["insertOrderedList", "Нумерованный список", "1. ≡"],
     ]) addButton(controls, label, caption, () => command(name));
     addButton(controls, "Добавить или изменить ссылку", "Ссылка", openLinkFields);
-    addSelect("Цвет текста", [
+    const color = addSelect("Цвет текста", [
       ["", "Цвет текста"], ["#172b4d", "Чёрный"], ["#5e6c84", "Серый"], ["#c1c7d0", "Светло-серый"],
       ["#0052cc", "Синий"], ["#4c9aff", "Голубой"], ["#00875a", "Зелёный"], ["#57d9a3", "Мятный"],
       ["#de350b", "Красный"], ["#ff8b00", "Оранжевый"], ["#ffab00", "Жёлтый"], ["#403294", "Фиолетовый"],
       ["#ffbdad", "Розовый"],
-    ], select => {
-      if (select.value) command("foreColor", select.value);
-      select.value = "";
+    ]);
+    color.select.addEventListener("change", () => {
+      if (color.select.value) command("foreColor", color.select.value);
+      color.select.value = "";
+      color.sync();
     });
     addButton(controls, "Вставить блок кода", "Код", () => command("formatBlock", "pre"));
     addButton(controls, "Отменить", "↶", () => command("undo"));
@@ -370,7 +384,7 @@
       selectFiles?.(range?.cloneRange());
     });
     linkFields.append(linkUrl, linkLabel);
-    addButton(linkFields, "Сохранить ссылку", "Сохранить", saveLink, { preserveFocus: false });
+    addButton(linkFields, "Сохранить ссылку", "Сохранить", saveLink);
     const removeLink = addButton(linkFields, "Удалить ссылку", "Удалить ссылку", () => {
       if (editingAnchor && activeEditor?.contains(editingAnchor)) {
         range = document.createRange();
@@ -378,11 +392,11 @@
         command("unlink");
       }
       closeLinkFields();
-    }, { preserveFocus: false });
+    });
     addButton(linkFields, "Отменить редактирование ссылки", "Отмена", () => {
       restoreSelection();
       closeLinkFields();
-    }, { preserveFocus: false });
+    });
     linkUrl.addEventListener("input", () => linkUrl.setCustomValidity(""));
     linkFields.addEventListener("keydown", event => {
       if (event.key === "Enter") {
@@ -405,7 +419,10 @@
     return (editor, chooseFiles) => {
       if (activeEditor !== editor) {
         range = undefined;
+        selects.close();
         closeLinkFields();
+        blockFormat.select.value = "p";
+        blockFormat.sync();
       }
       activeEditor = editor;
       selectFiles = chooseFiles;

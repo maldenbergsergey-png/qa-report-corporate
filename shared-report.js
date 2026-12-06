@@ -80,7 +80,18 @@
   const saveLabel = saveIndicator.querySelector(".save-state-label");
   const commentTools = window.QaReportSharedComment;
   const commentToolbar = document.getElementById("reply-comment-toolbar");
-  const activateCommentTools = commentTools.bind(commentToolbar);
+  const commentSelect = window.QaReportSelect.create({
+    id: "comment-format-options",
+    isVisible(trigger, bounds) {
+      const clip = (trigger.closest(".answer-panel") || view).getBoundingClientRect();
+      return bounds.bottom > clip.top && bounds.top < clip.bottom;
+    },
+  });
+  const activateCommentTools = commentTools.bind(commentToolbar, commentSelect);
+  window.addEventListener("resize", commentSelect.layout);
+  window.addEventListener("scroll", event => {
+    if (event.target !== commentSelect.list) commentSelect.layout();
+  }, { capture: true, passive: true });
   let activeComment;
   let finishActiveComment;
   function endCommentEdit() {
@@ -93,7 +104,8 @@
   function endCommentEditOutside(target) {
     if (!activeComment) return;
     if (target instanceof Node) {
-      if (activeComment.closest(".answer-comment-field")?.contains(target) || commentToolbar.contains(target)) return;
+      if (activeComment.closest(".answer-comment-field")?.contains(target) ||
+          commentToolbar.contains(target) || commentSelect.list.contains(target)) return;
       if (panelComment.contains(activeComment) && target instanceof Element) {
         if (target.closest(".retest-panel-history-heading, #answer-panel-timeline")) return;
       }
@@ -2103,7 +2115,7 @@
     comment.addEventListener("keydown", event => {
       if (event.altKey && event.key === "F10") {
         event.preventDefault();
-        commentToolbar.querySelector("button, select")?.focus();
+        commentToolbar.querySelector("button")?.focus();
       }
     });
     comment.addEventListener("compositionstart", () => { composing = true; });
@@ -2720,7 +2732,7 @@
       comment.addEventListener("keydown", event => {
         if (event.altKey && event.key === "F10") {
           event.preventDefault();
-          commentToolbar.querySelector("button, select")?.focus();
+          commentToolbar.querySelector("button")?.focus();
         }
       });
       comment.addEventListener("input", event => { if (!event.isComposing) queue(); });

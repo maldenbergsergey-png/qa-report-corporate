@@ -6227,3 +6227,51 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
 .retest-history-revealed :is(.retest-history-cell, .retest-history-header) {
   background: color-mix(in srgb, #82b0ea 10%, var(--surface));
 }
+
+.checklist-run-dialog {
+  width: min(490px, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  padding: 0;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+  color: var(--ink);
+  background: var(--surface);
+  box-shadow: var(--shadow);
+}
+.checklist-run-dialog::backdrop { background: rgb(0 0 0 / 48%); }
+.checklist-run-dialog .modal-header { align-items: flex-start; }
+.checklist-run-dialog .modal-header h2 { margin: 0; font-size: 20px; }
+.checklist-run-dialog .modal-header p { margin: 5px 0 0; color: var(--muted); }
+.checklist-run-dialog .modal-footer { justify-content: flex-end; gap: 8px; }
+.checklist-run-dialog .checklist-run-body { padding: 16px 22px; }
+.checklist-run-body > .field { max-width: none; margin-bottom: 18px; }
+.checklist-run-body fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
+.checklist-run-body legend { font-weight: 650; }
+.checklist-run-body fieldset > p { margin: 6px 0 12px; color: var(--muted); font-size: 13px; }
+.checklist-run-body label:has(input[type="checkbox"]) { display: flex; align-items: flex-start; gap: 9px; padding: 7px 0; overflow-wrap: anywhere; }
+.checklist-run-body input[type="checkbox"] { flex: none; margin: 3px 0 0; accent-color: var(--primary); }
+.checklist-run-body label small { display: block; margin-top: 3px; color: var(--muted); }
+#checklistRunColumns details { border-top: 1px solid var(--line); }
+#checklistRunColumns summary { padding: 10px 0; cursor: pointer; overflow-wrap: anywhere; }
+#checklistRunError:empty { display: none; }
+#checklistRunsList { display: grid; gap: 6px; }
+#checklistRunsList .button { justify-content: flex-start; white-space: normal; overflow-wrap: anywhere; text-align: left; }
+#checklistRunsList [aria-current] { opacity: 1; background: var(--line-soft); }
+.checklist-run-compare { margin: auto 12px auto auto; }
+.checklist-run-compare h3 { margin: 16px 0 5px; font-size: 14px; }
+.checklist-run-previous-value { overflow: auto; overflow-wrap: anywhere; white-space: normal; }
+.checklist-run-previous-value img { max-width: 100%; height: auto; }
+.checklist-run-status-hint {
+  width: 100%;
+  margin-top: 5px;
+  padding: 3px 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  color: var(--ink);
+  background: var(--surface);
+  font: inherit;
+  font-size: 11px;
+  cursor: pointer;
+}
+.checklist-run-status-hint:hover { background: var(--line-soft); }
+.checklist-run-status-hint small { display: block; margin-top: 2px; color: var(--muted); }

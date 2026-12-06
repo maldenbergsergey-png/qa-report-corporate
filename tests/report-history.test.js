@@ -67,7 +67,14 @@ function harness(records = new Map(), preferences = new Map()) {
     updateHistoryStorage() {}, renderRetestEntry() {}, createHistoryPublications: () => element(),
     publicationInfoMarkup: () => "", clone: structuredClone, cleanEditorHtml: () => "", suppressNextServerSave: false,
     getReportRecord: async id => structuredClone(records.get(id)),
-    dbTransaction: async (mode, action) => action({ put: record => records.set(record.id, structuredClone(record)) }),
+    dbTransaction: async (mode, action) => {
+      const request = action({
+        index: () => ({ getKey: () => ({}) }),
+        put: record => records.set(record.id, structuredClone(record)),
+      });
+      request?.onsuccess?.();
+    },
+    checklistRunRange: id => id,
     trimReportHistory: async () => {}, queueServerReportSave() {},
     getAllReports: async () => [...records.values()].map(record => structuredClone(record)),
     getServerReports: async () => [], reportPublicId: report => report.publicId,

@@ -10,7 +10,7 @@
     <script src="/pwa.js?v=7" defer></script>
     <script src="/usage.js?v=2" defer></script>
     <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=202" />
+    <link rel="stylesheet" href="/styles.css?v=203" />
     <link rel="stylesheet" href="/retest-timeline.css?v=1" />
     <link rel="stylesheet" href="/share-exclusions.css?v=5" />
     <link rel="stylesheet" href="/checklist-tags.css?v=21" />
@@ -322,6 +322,7 @@
             </div>
                   </div>
                 </div>
+                <button class="context-trigger" id="checklistRunsButton" type="button" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#icon-history"></use></svg><span id="checklistRunsLabel">Новый прогон</span></button>
                 <div class="report-context-status">
                   <button class="context-trigger" id="reportStatusButton" type="button" aria-expanded="false" aria-haspopup="listbox" aria-controls="overallStatusPanel" aria-describedby="overallStatusError"><span class="context-label">Итог</span><span id="reportContextStatus">Выбрать</span><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
                   <div class="context-popover context-choice-panel" id="overallStatusPanel" role="listbox" aria-label="Итог проверки" hidden>
@@ -930,6 +931,58 @@
       </section>
     </div>
 
+    <dialog class="checklist-run-dialog" id="checklistRunsDialog" aria-labelledby="checklistRunsTitle">
+      <header class="modal-header">
+        <h2 id="checklistRunsTitle">Прогоны чек-листа</h2>
+        <button class="icon-button" type="button" data-close-run aria-label="Закрыть"><svg class="ui-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+      </header>
+      <div class="checklist-run-body" id="checklistRunsList"></div>
+      <footer class="modal-footer">
+        <button class="button button-primary" id="newChecklistRun" type="button">Новый прогон</button>
+      </footer>
+    </dialog>
+
+    <dialog class="checklist-run-dialog" id="checklistRunCreateDialog" aria-labelledby="checklistRunTitle">
+      <form id="checklistRunForm">
+        <header class="modal-header">
+          <div>
+            <h2 id="checklistRunTitle">Новый прогон</h2>
+            <p id="checklistRunSource"></p>
+          </div>
+          <button class="icon-button" type="button" data-close-run aria-label="Закрыть"><svg class="ui-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+        </header>
+        <div class="checklist-run-body">
+          <label class="field">
+            <span>Окружение</span>
+            <input id="checklistRunEnvironment" list="checklistRunEnvironments" placeholder="Выберите или введите" autocomplete="off" required />
+            <datalist id="checklistRunEnvironments"></datalist>
+          </label>
+          <fieldset>
+            <legend>Какие поля заполнить заново?</legend>
+            <p>Отмеченные столбцы откроются пустыми, включая файлы в их ячейках.</p>
+            <label class="checklist-run-status-option">
+              <input id="checklistRunResetStatuses" type="checkbox" checked />
+              <span>Статус <small>Если снять галочку, прежний статус можно подтвердить в строке.</small></span>
+            </label>
+            <div id="checklistRunColumns"></div>
+          </fieldset>
+          <p class="field-error" id="checklistRunError" role="alert"></p>
+        </div>
+        <footer class="modal-footer">
+          <button class="button button-ghost" type="button" data-close-run>Отмена</button>
+          <button class="button button-primary" id="createChecklistRun" type="submit">Начать прогон</button>
+        </footer>
+      </form>
+    </dialog>
+
+    <dialog class="checklist-run-dialog checklist-run-compare" id="checklistRunCompareDialog" aria-labelledby="checklistRunCompareTitle">
+      <header class="modal-header">
+        <h2 id="checklistRunCompareTitle">Результат предыдущего прогона</h2>
+        <button class="icon-button" type="button" data-close-run aria-label="Закрыть"><svg class="ui-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+      </header>
+      <div class="checklist-run-body" id="checklistRunCompareContent"></div>
+    </dialog>
+
     <div class="modal-backdrop" id="selectionCopyOptionsModal" hidden>
       <section class="modal selection-copy-options-modal" role="dialog" aria-modal="true" aria-labelledby="selectionCopyOptionsTitle" aria-describedby="selectionCopyOptionsSummary">
         <header class="modal-header">
@@ -1500,7 +1553,7 @@
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
     <script src="/checklist-numbering.js?v=4"></script>
-    <script src="/release-notes.js?v=209"></script>
+    <script src="/release-notes.js?v=210"></script>
     <script src="/jira-upload-client.js?v=1"></script>
     <script src="/jira-attachment-reuse.js?v=5"></script>
     <script src="/attachment-limits.js?v=1"></script>
@@ -1644,7 +1697,7 @@
     <script src="/task-context-ui.js?v=8"></script>
     <script src="/retest.js?v=6"></script>
     <script src="/ui-select.js?v=3"></script>
-    <script src="/app.js?v=240"></script>
+    <script src="/app.js?v=241"></script>
     <script src="/corporate-profile.js?v=1"></script>
     <script src="/shared-mcp-setup.js?v=8"></script>
     <script src="/local-import-client.js?v=14"></script>

@@ -1050,9 +1050,12 @@ function requestReportDatabase(version) {
     const request = indexedDB.open(DB_NAME, version);
     request.onupgradeneeded = () => {
       const db = request.result;
-      if (!db.objectStoreNames.contains(REPORT_STORE)) {
-        const store = db.createObjectStore(REPORT_STORE, { keyPath: "id" });
-        store.createIndex("updatedAt", "updatedAt");
+      const store = db.objectStoreNames.contains(REPORT_STORE)
+        ? request.transaction.objectStore(REPORT_STORE)
+        : db.createObjectStore(REPORT_STORE, { keyPath: "id" });
+      if (!store.indexNames.contains("updatedAt")) store.createIndex("updatedAt", "updatedAt");
+      if (!store.indexNames.contains("checklistRuns")) {
+        store.createIndex("checklistRuns", ["document.checklistRun.groupId", "document.checklistRun.number", "environment"]);
       }
     };
     request.onsuccess = () => resolve(request.result);
@@ -1070,8 +1073,8 @@ function openDatabase() {
     historyStoreRevision++;
   };
   const opening = requestReportDatabase().then(async (db) => {
-    if (!db.objectStoreNames.contains(REPORT_STORE)) {
-      // Repair an existing database in place without upgrading healthy profiles.
+    if (!db.objectStoreNames.contains(REPORT_STORE) || !db.transaction(REPORT_STORE).objectStore(REPORT_STORE).indexNames.contains("checklistRuns")) {
+      // Repair older history databases and index linked runs in place.
       const version = db.version + 1;
       db.close();
       db = await requestReportDatabase(version);
@@ -1387,7 +1390,17 @@ async function saveReportSnapshot(reason = "manual", candidate = null, { expecte
       };
       return;
     }
-    if (expectedDocument === undefined) return store.put(record);
+    if (expectedDocument === undefined && snapshot.checklistRun) return store.put(record);
+    if (expectedDocument === undefined) {
+      const request = store.index("checklistRuns").getKey(checklistRunRange(record.id, 1));
+      request.onsuccess = () => {
+        if (request.result === record.id) {
+          record.document = { ...snapshot, checklistRun: { groupId: record.id, number: 1 } };
+        }
+        store.put(record);
+      };
+      return request;
+    }
     const request = store.get(record.id);
     request.onsuccess = () => {
       try {
@@ -1395,6 +1408,8 @@ async function saveReportSnapshot(reason = "manual", candidate = null, { expecte
         if (JSON.stringify(request.result?.document) !== expected) {
           throw Object.assign(new Error("Отчёт изменился во время сохранения. Повторяем приём"), { localImportRetryable: true });
         }
+        const run = request.result?.document?.checklistRun;
+        if (run && !snapshot.checklistRun) record.document = { ...snapshot, checklistRun: run };
         store.put({ ...record, historyComment: request.result?.historyComment || "" });
       } catch (error) { conflict = error; }
     };
@@ -1565,6 +1580,7 @@ async function trimReportHistory() {
     count.onsuccess = () => {
       if (count.result <= HISTORY_LIMIT) return;
       const entries = [];
+      const runs = store.index("checklistRuns").getAllKeys();
       const request = store.index("updatedAt").openKeyCursor();
       request.onsuccess = () => {
         const cursor = request.result;
@@ -1575,7 +1591,8 @@ async function trimReportHistory() {
         }
         // A forward cursor keeps the previous primary-key order for equal dates.
         entries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-        entries.slice(HISTORY_LIMIT).forEach(({ id }) => store.delete(id));
+        const linkedRuns = new Set(runs.result);
+        entries.filter(({ id }) => !linkedRuns.has(id)).slice(HISTORY_LIMIT).forEach(({ id }) => store.delete(id));
       };
     };
     return count;
@@ -2041,6 +2058,8 @@ function renderReportContext() {
   title.hidden = !title.textContent;
   environment.textContent = draft.environment || "Не задано";
   environment.title = draft.environment;
+  const runLabel = document.getElementById("checklistRunsLabel");
+  if (runLabel) runLabel.textContent = draft.checklistRun ? `Прогон ${draft.checklistRun.number}` : "Новый прогон";
   status.textContent = draft.overallStatus || "Выбрать";
   status.title = draft.overallStatus;
   setStatusClass(status, draft.overallStatus);
@@ -3326,7 +3345,30 @@ function createRowElement(section, row, number) {
   statusControl.className = "status-select-control";
   statusControl.append(statusSelect);
   const { trigger: statusTrigger } = enhanceReportSelect(statusSelect);
+  const carriedStatus = row.status === "НЕ ПРОВЕРЕНО" && Object.hasOwn(STATUS_META, row.runStatus?.value) ? row.runStatus : null;
+  let carriedButton;
+  if (carriedStatus) {
+    carriedButton = document.createElement("button");
+    carriedButton.className = "checklist-run-status-hint";
+    carriedButton.type = "button";
+    const source = document.createElement("small");
+    source.textContent = carriedStatus.label;
+    carriedButton.append(`Подтвердить ${carriedStatus.value}`, source);
+    carriedButton.setAttribute("aria-label", `Подтвердить ${carriedStatus.value} из ${carriedStatus.label}`);
+    carriedButton.addEventListener("click", () => {
+      statusTrigger.focus({ preventScroll: true });
+      statusSelect.value = carriedStatus.value;
+      statusSelect.dispatchEvent(new Event("change", { bubbles: true }));
+    });
+    statusControl.append(carriedButton);
+  }
   statusSelect.addEventListener("change", () => {
+    if (carriedButton) {
+      const current = draft.sections.find(item => item.id === section.id)?.rows.find(item => item.id === row.id);
+      if (current) delete current.runStatus;
+      delete row.runStatus;
+      carriedButton.remove();
+    }
     row.status = statusSelect.value;
     statusSelect.title = row.status;
     setStatusClass(statusSelect, row.status);
@@ -3356,6 +3398,9 @@ function createRowElement(section, row, number) {
   menuButton.addEventListener("click", (event) => {
     event.stopPropagation();
     showFloatingMenu(menuButton, [
+      ...(draft.checklistRun?.sourceId ? [{
+        label: "Сравнить с предыдущим прогоном", icon: "history", action: () => compareChecklistRunPoint(section, row),
+      }] : []),
       { label: row.pendingBug ? "Проверить создание бага" : row.bugs?.some(b => b.attachmentsPending || b.evidencePending) ? "Завершить создание бага" : "Завести баг-репорт", icon: "bug", action: () => window.QaReportBugUI.open(section.id, row.id, menuButton) },
       { label: "Метки пункта", icon: "tag", action: () => {
         flushDraftFromDom();
@@ -3625,12 +3670,14 @@ function clearSectionColumn(sectionId, columnId = null) {
   const section = draft.sections.find((item) => item.id === sectionId);
   if (!section || (columnId !== null && !section.columns.some((column) => column.id === columnId))) return;
   const isStatus = columnId === null;
-  if (!section.rows.some((row) => isStatus ? row.status !== "НЕ ПРОВЕРЕНО" : Boolean(row.cells[columnId]))) return;
+  if (!section.rows.some((row) => isStatus ? row.status !== "НЕ ПРОВЕРЕНО" || row.runStatus : Boolean(row.cells[columnId]))) return;
   closeFloatingMenu();
   commitSelectionMutation(() => {
     section.rows.forEach((row) => {
-      if (isStatus) row.status = "НЕ ПРОВЕРЕНО";
-      else row.cells[columnId] = "";
+      if (isStatus) {
+        row.status = "НЕ ПРОВЕРЕНО";
+        delete row.runStatus;
+      } else row.cells[columnId] = "";
     });
   });
 }
@@ -6269,6 +6316,11 @@ async function renderHistoryList({ showLoading = false, saveSnapshot = false, re
     const projectStyle = colors[projectKey] ? ` style="--project-color:${colors[projectKey]}"` : "";
     info.innerHTML = `<div class="history-item-heading"><h3>${escapeHtml(issueLabel)}</h3><span class="history-project-label"${projectStyle} title="${escapeHtml(projectKey || "Без проекта")}">${escapeHtml(projectName)}</span></div><div class="history-item-meta"><div class="history-record-identity"><code>${escapeHtml(publicId)}</code><span class="history-storage"><svg class="ui-icon" role="img" aria-label="В этом браузере"><title>Сохранён в этом браузере</title><use href="#icon-monitor"></use></svg></span></div><span class="history-dates">${historyDatesMarkup(report)}</span></div>`;
     window.QaReportTaskUI.decorateHistory(info.querySelector(".history-item-heading"), report);
+    if (report.document?.checklistRun) {
+      const run = document.createElement("span");
+      run.textContent = checklistRunLabel(report.environment, report.document.checklistRun.number);
+      info.querySelector(".history-record-identity").append(run);
+    }
     const cloudButton = createSmallButton("", () => historyReportAction(report, () => personalCloud.open()), false, "cloud-upload");
     cloudButton.className = "icon-button history-cloud-button";
     cloudButton.dataset.historyCloud = report.id;
@@ -6354,6 +6406,7 @@ async function renderHistoryList({ showLoading = false, saveSnapshot = false, re
         const fullReport = await getReportRecord(report.id);
         if (!fullReport?.document) throw new Error("Отчёт больше не доступен в истории");
         draft = normalizeDraft(clone(fullReport.document));
+        delete draft.checklistRun;
         draft.draftId = crypto.randomUUID();
         draft.reportId = crypto.randomUUID();
         draft.jiraPublication = null;
@@ -10717,6 +10770,334 @@ async function resetDraft() {
   updateChecklistUrl(draft.publicId);
   showToast("Создан новый отчёт");
 }
+
+function checklistRunKey(section, column) {
+  return JSON.stringify([section.id, column.id]);
+}
+
+function isChecklistRunResult(column) {
+  if (column.id === "actual") return true;
+  if (["check", "expected", "comment"].includes(column.id)) return false;
+  return /^(фр|факт|фактический результат|фактические результаты|actual|actual results?)$/i.test(column.title.trim());
+}
+
+function checklistRunLabel(environment, number) {
+  return [environment, `Прогон ${number}`].filter(Boolean).join(" · ");
+}
+
+function checklistRunRange(groupId, number) {
+  return IDBKeyRange.bound([groupId, number || 1], [groupId, number || Number.MAX_SAFE_INTEGER, []]);
+}
+
+function checklistRunError() {
+  return new Error("Чек-лист изменился. Откройте окно прогонов ещё раз.");
+}
+
+function recordChecklistRun(source, choices, store, done, failed) {
+  const sourceRequest = store.get(source.reportId);
+  sourceRequest.onsuccess = () => {
+    const existing = sourceRequest.result;
+    if (!existing?.document || existing.document.revision !== source.revision ||
+        existing.document.lastSavedBy !== source.lastSavedBy) {
+      failed(checklistRunError());
+      return;
+    }
+    const run = existing.document.checklistRun || { groupId: source.reportId, number: 1 };
+    const latest = store.index("checklistRuns").openKeyCursor(checklistRunRange(run.groupId), "prev");
+    latest.onsuccess = () => {
+      const number = (latest.result?.key[1] || run.number) + 1;
+      const { environment, resetStatuses, columns } = choices;
+      const next = normalizeDraft({
+        ...source, reportId: crypto.randomUUID(), draftId: crypto.randomUUID(), publicId: createPublicId(),
+        revision: 1, updatedAt: new Date().toISOString(), lastSavedBy: tabId, lastSavedClientId: reportClientId,
+        environment, overallStatus: "", jiraPublication: null,
+        checklistRun: { groupId: run.groupId, number, sourceId: source.reportId, columns: [...columns] },
+      });
+      for (const section of next.sections) {
+        const history = section.columns.find(window.QaReportRetest.isHistoryColumn);
+        const removeHistory = history && section.columns.length > 1;
+        if (removeHistory) section.columns = section.columns.filter(column => column !== history);
+        section.statusSort = false;
+        for (const row of section.rows) {
+          if (removeHistory) delete row.cells[history.id];
+          for (const column of section.columns) {
+            if (column === history || columns.get(checklistRunKey(section, column))) row.cells[column.id] = "";
+          }
+          const previousStatus = row.status;
+          delete row.runStatus;
+          delete row.bugs;
+          delete row.pendingBug;
+          row.status = "НЕ ПРОВЕРЕНО";
+          if (!resetStatuses && previousStatus !== row.status && Object.hasOwn(STATUS_META, previousStatus)) {
+            row.runStatus = { value: previousStatus, label: checklistRunLabel(source.environment, run.number) };
+          }
+        }
+      }
+      if (!existing.document.checklistRun) {
+        store.put({ ...existing, document: { ...existing.document, checklistRun: run } });
+      }
+      store.add(portableHistoryRecord(next, "checklist-run"));
+      done(next);
+    };
+  };
+}
+
+async function saveChecklistRun(source, choices) {
+  const db = await openDatabase();
+  return new Promise((resolve, reject) => {
+    const transaction = db.transaction(REPORT_STORE, "readwrite");
+    let next, failure;
+    recordChecklistRun(source, choices, transaction.objectStore(REPORT_STORE), value => { next = value; }, error => {
+      failure = error;
+      transaction.abort();
+    });
+    transaction.oncomplete = () => {
+      historyReportsCache = null;
+      historyStoreRevision++;
+      resolve(next);
+    };
+    transaction.onabort = () => reject(failure || transaction.error || new Error("Не удалось сохранить прогон в браузере."));
+  });
+}
+
+async function getChecklistRuns(groupId) {
+  const runs = [];
+  await dbTransaction("readonly", store => {
+    // The index supplies labels without reading checkpoint images and files.
+    const request = store.index("checklistRuns").openKeyCursor(checklistRunRange(groupId), "prev");
+    request.onsuccess = () => {
+      const cursor = request.result;
+      if (!cursor) return;
+      const [, number, environment] = cursor.key;
+      runs.push({ id: cursor.primaryKey, number, environment });
+      cursor.continue();
+    };
+    return request;
+  });
+  return runs;
+}
+
+function openChecklistRunInEditor(next) {
+  if (selectionMode) setSelectionMode(false);
+  applyDraftLocally(next);
+  broadcastDraftUpdate();
+  document.getElementById("checklistRunsButton").focus();
+}
+
+function initChecklistRuns() {
+  const button = document.getElementById("checklistRunsButton");
+  const listDialog = document.getElementById("checklistRunsDialog");
+  const list = document.getElementById("checklistRunsList");
+  const form = document.getElementById("checklistRunForm");
+  const createDialog = form.closest("dialog");
+  const environment = document.getElementById("checklistRunEnvironment");
+  const columns = document.getElementById("checklistRunColumns");
+  const error = document.getElementById("checklistRunError");
+  const submit = document.getElementById("createChecklistRun");
+  const resetStatuses = document.getElementById("checklistRunResetStatuses");
+  let sourceId, workspace, busy = false;
+  const current = () => sourceId === draft.reportId && workspace === settingsWorkspaceKey;
+  const blocked = () => publishInProgress || importBusy || reportFileBusy || pwaPendingOperations;
+  const reportError = error => showToast(error.message || "Не удалось открыть прогон.", 9000);
+
+  async function loadRuns() {
+    sourceId = draft.reportId;
+    workspace = settingsWorkspaceKey;
+    const runs = await getChecklistRuns(draft.checklistRun?.groupId || draft.reportId);
+    if (!current()) throw checklistRunError();
+    return runs;
+  }
+
+  async function createForm() {
+    if (busy || blocked()) return;
+    busy = true;
+    try {
+      flushDraftFromDom();
+      const runs = await loadRuns();
+      const latest = runs[0];
+      const reference = !latest ? null : latest.id === draft.reportId ? draft : (await getReportRecord(latest.id))?.document;
+      if (!current()) throw checklistRunError();
+      const savedColumns = new Map(reference?.checklistRun?.columns || []);
+      document.getElementById("checklistRunSource").textContent =
+        `Из ${checklistRunLabel(draft.environment, draft.checklistRun?.number || 1)}`;
+      document.getElementById("checklistRunEnvironments").replaceChildren(...loadEnvironments().map(value => new Option(value)));
+      form.reset();
+      error.textContent = "";
+      environment.setCustomValidity("");
+      columns.replaceChildren();
+      for (const section of draft.sections) {
+        const fields = section.columns.filter(column => column.type !== "tags" && !window.QaReportRetest.isHistoryColumn(column));
+        if (!fields.length) continue;
+        const group = document.createElement("details");
+        const summary = document.createElement("summary");
+        summary.textContent = section.title;
+        group.open = draft.sections.length === 1;
+        group.append(summary);
+        for (const column of fields) {
+          const key = checklistRunKey(section, column);
+          const label = document.createElement("label");
+          const input = document.createElement("input");
+          input.type = "checkbox";
+          input.value = key;
+          input.checked = savedColumns.get(key) ?? isChecklistRunResult(column);
+          const text = document.createElement("span");
+          text.textContent = column.title;
+          if (!["actual", "check", "expected", "comment"].includes(column.id)) {
+            let example = "";
+            for (const row of section.rows) {
+              example = cellText(String(row.cells[column.id] || "").slice(0, 1600));
+              if (example) break;
+            }
+            if (example) {
+              const sample = document.createElement("small");
+              sample.textContent = example.length > 100 ? example.slice(0, 100) + "…" : example;
+              text.append(sample);
+            }
+          }
+          label.append(input, text);
+          group.append(label);
+        }
+        const options = [...group.querySelectorAll("input")];
+        const updateCount = () => { summary.textContent = `${section.title} · ${options.filter(option => option.checked).length} из ${options.length}`; };
+        group.addEventListener("change", updateCount);
+        updateCount();
+        columns.append(group);
+      }
+      if (listDialog.open) listDialog.close();
+      createDialog.showModal();
+      environment.focus();
+    } catch (error) { reportError(error); }
+    finally { busy = false; }
+  }
+
+  button.addEventListener("click", async () => {
+    if (busy || blocked()) return;
+    if (!draft.checklistRun) { await createForm(); return; }
+    busy = true;
+    try {
+      const runs = await loadRuns();
+      list.replaceChildren(...runs.map(record => {
+        const option = createSmallButton(checklistRunLabel(record.environment, record.number), async () => {
+          if (busy || !current() || blocked()) return;
+          busy = true;
+          pwaPendingOperations++;
+          try {
+            clearTimeout(saveTimer);
+            if (await saveDraft() === false || !current()) throw checklistRunError();
+            const next = await getReportRecord(record.id);
+            if (!next?.document || !current()) throw checklistRunError();
+            listDialog.close();
+            openChecklistRunInEditor(next.document);
+          } catch (error) { reportError(error); }
+          finally { busy = false; pwaPendingOperations--; }
+        }, false);
+        if (record.id === sourceId) {
+          option.setAttribute("aria-current", "true");
+          option.disabled = true;
+        }
+        return option;
+      }));
+      listDialog.showModal();
+    } catch (error) { reportError(error); }
+    finally { busy = false; }
+  });
+
+  document.getElementById("newChecklistRun").addEventListener("click", createForm);
+  form.addEventListener("submit", async event => {
+    event.preventDefault();
+    if (busy || blocked()) return;
+    environment.setCustomValidity(environment.value.trim() ? "" : "Укажите окружение.");
+    if (!form.reportValidity()) return;
+    if (!current()) { error.textContent = checklistRunError().message; return; }
+    const choices = { environment: environment.value.trim(), resetStatuses: resetStatuses.checked,
+      columns: new Map([...columns.querySelectorAll("input")].map(input => [input.value, input.checked])) };
+    busy = true;
+    pwaPendingOperations++;
+    submit.disabled = true;
+    error.textContent = "";
+    try {
+      clearTimeout(saveTimer);
+      if (await saveDraft() === false || !current()) throw checklistRunError();
+      const before = serializeDraft();
+      const next = await saveChecklistRun(draft, choices);
+      flushDraftFromDom();
+      createDialog.close();
+      if (!current() || serializeDraft() !== before) {
+        showToast("Прогон создан. Откройте его в истории.");
+        return;
+      }
+      openChecklistRunInEditor(next);
+      showToast(`Открыт ${checklistRunLabel(next.environment, next.checklistRun.number)}`);
+    } catch (failure) { error.textContent = failure.message; }
+    finally { submit.disabled = false; pwaPendingOperations--; busy = false; }
+  });
+  environment.addEventListener("input", () => environment.setCustomValidity(""));
+  document.querySelectorAll(".checklist-run-dialog [data-close-run]").forEach(control => {
+    control.addEventListener("click", () => {
+      if (!busy) control.closest("dialog").close();
+    });
+  });
+  for (const dialog of [listDialog, createDialog]) {
+    dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
+  }
+  createDialog.addEventListener("close", () => { if (current()) button.focus(); });
+}
+
+async function compareChecklistRunPoint(section, row) {
+  const sourceId = draft.checklistRun?.sourceId;
+  if (!sourceId) return;
+  const reportId = draft.reportId;
+  try {
+    const source = (await getReportRecord(sourceId))?.document;
+    if (draft.reportId !== reportId) return;
+    const dialog = document.getElementById("checklistRunCompareDialog");
+    const content = document.getElementById("checklistRunCompareContent");
+    content.replaceChildren();
+    const previousSection = source?.sections.find(item => item.rows.some(point => point.id === row.id));
+    const previousRow = previousSection?.rows.find(point => point.id === row.id);
+    if (!previousRow) {
+      content.textContent = "Исходный прогон или пункт больше недоступен.";
+    } else {
+      const parts = new Map(draft.checklistRun.columns);
+      const subtitle = document.createElement("p");
+      subtitle.textContent = checklistRunLabel(source.environment, source.checklistRun?.number || 1);
+      content.append(subtitle);
+      const add = (title, html) => {
+        const heading = document.createElement("h3");
+        heading.textContent = title;
+        const value = document.createElement("div");
+        value.className = "checklist-run-previous-value";
+        value.innerHTML = html || "Пусто";
+        value.querySelectorAll(".cell-file").forEach(card => {
+          const name = card.dataset.fileName || card.dataset.jiraName || "Файл";
+          if (card.classList.contains("jira-attachment-reference")) {
+            const url = normalizeLinkUrl(card.dataset.jiraUrl);
+            if (!url) return;
+            const link = document.createElement("a");
+            link.href = url;
+            link.target = "_blank";
+            link.rel = "noopener noreferrer";
+            link.textContent = name;
+            card.replaceWith(link);
+          } else {
+            card.replaceWith(createSmallButton(`Скачать ${name}`, () => downloadFileCard(card)));
+          }
+        });
+        highlightCodeBlocks(value);
+        content.append(heading, value);
+      };
+      add("Статус", escapeHtml(previousRow.status));
+      for (const column of previousSection.columns) {
+        if (isChecklistRunResult(column) || parts.get(checklistRunKey(section, column))) {
+          add(column.title, previousRow.cells[column.id]);
+        }
+      }
+    }
+    dialog.showModal();
+  } catch (error) { showToast(error.message, 9000); }
+}
+
+initChecklistRuns();
 
 const contextPanels = ["taskDetailsPanel", "environmentPanel", "overallStatusPanel"];
 function openContextPanel(id) {

@@ -61,9 +61,11 @@ async function executeTaskContext(c, action, payload, jiraFetch) {
     } catch { warnings.push("Не удалось проверить связь с эпиком."); }
   }
   const fields = ["summary", "project", "issuetype", "parent", ...(epicField ? [epicField] : [])];
-  const read = key => jiraFetch(c, `/rest/api/${version}/issue/${encodeURIComponent(key)}?fields=${fields.join(",")}`);
+  const read = (key, requestedFields = fields) => jiraFetch(c, `/rest/api/${version}/issue/${encodeURIComponent(key)}?fields=${requestedFields.join(",")}`);
   if (action === "issue-details") {
-    let raw = await read(input);
+    let raw = await read(input, [...fields, "fixVersions"]);
+    const versions = raw.fields?.fixVersions;
+    const releaseNames = Array.isArray(versions) ? versions.map(version => version?.name).filter(name => typeof name === "string") : [];
     const task = { ...item(c, raw), parent: null, ancestors: [] }, seen = new Set([input]);
     for (let depth = 0; depth < 8; depth++) {
       const reference = raw.fields?.parent?.key || (epicField && raw.fields?.[epicField]);
@@ -74,7 +76,7 @@ async function executeTaskContext(c, action, payload, jiraFetch) {
       const next = item(c, raw);
       if (!task.parent) task.parent = next; else task.ancestors.push(next);
     }
-    return { ok: true, task, warnings };
+    return { ok: true, task, releaseNames, warnings };
   }
   const parent = item(c, await read(input));
   const jql = `parent = ${input}${epicField ? ` OR cf[${epicField.slice(12)}] = ${input}` : ""} ORDER BY key ASC`;

@@ -18,7 +18,7 @@
     <link rel="stylesheet" href="/status-palette.css?v=2" />
     <link rel="stylesheet" href="/bug-wizard.css?v=27" />
     <link rel="stylesheet" href="/mcp-settings.css?v=6" />
-      <link rel="stylesheet" href="/task-context.css?v=11" />
+      <link rel="stylesheet" href="/task-context.css?v=12" />
     <link rel="stylesheet" href="/history-controls.css?v=3" />
     <link rel="stylesheet" href="/ui-radius.css?v=1" />
     <link rel="stylesheet" href="/ui-kit.css?v=4" />
@@ -298,7 +298,11 @@
                     <input id="issueUrl" type="text" placeholder="Вставьте ссылку или ключ задачи" aria-required="true" aria-describedby="issueUrlError" />
                     <p id="issueUrlError" class="field-error" role="alert" hidden></p>
                   </div>
-                  <label class="field release-field" for="reportRelease"><span>Релиз <small>Необязательно</small></span><input id="reportRelease" type="text" maxlength="120" placeholder="Например, 2.14.0" /></label>
+                  <div class="field release-field">
+                    <label for="reportRelease">Релиз <small>Необязательно</small></label>
+                    <input id="reportRelease" type="text" maxlength="120" placeholder="Например, 2.14.0 или Майский релиз" />
+                    <select id="taskReleaseChoices" class="task-release-choices" aria-label="Релизы из задачи" hidden></select>
+                  </div>
                   <button class="button button-primary context-done" type="button" data-close-context>Готово</button>
                 </div>
               </div>
@@ -1462,7 +1466,7 @@
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
     <script src="/checklist-numbering.js?v=4"></script>
-    <script src="/release-notes.js?v=195"></script>
+    <script src="/release-notes.js?v=196"></script>
     <script src="/jira-upload-client.js?v=1"></script>
     <script src="/jira-attachment-reuse.js?v=5"></script>
     <script src="/attachment-limits.js?v=1"></script>
@@ -1590,9 +1594,9 @@
       <a id="corporateProfileAdmin" class="corporate-profile-admin" hidden>Админ-панель · отдельный вход администратора</a>
     </dialog>
     <script src="/personal-cloud-client.js?v=3"></script>
-    <script src="/task-context-ui.js?v=6"></script>
+    <script src="/task-context-ui.js?v=7"></script>
     <script src="/retest.js?v=5"></script>
-    <script src="/app.js?v=223"></script>
+    <script src="/app.js?v=224"></script>
     <script src="/corporate-profile.js?v=1"></script>
     <script src="/shared-mcp-setup.js?v=8"></script>
     <script src="/local-import-client.js?v=14"></script>

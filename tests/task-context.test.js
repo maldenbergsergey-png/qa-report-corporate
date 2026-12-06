@@ -48,10 +48,25 @@ test('Jira resolves closest story before epic and discovers the Epic Link field 
   assert.equal(result.task.parent.key, 'SHOP-100'); assert.equal(result.task.ancestors[0].key, 'SHOP-10');
   assert(calls.every(route => !route.includes('description')));
 });
+test('Jira returns the task’s own fix-version names in Cloud and Data Center', async () => {
+  for (const type of ['cloud', 'server']) {
+    const result = await executeTaskContext({ baseUrl, type }, 'issue-details', { issueKey: 'SHOP-112' }, async (_connection, route) => {
+      if (route.endsWith('/field')) return [];
+      const source = route.includes('/SHOP-112?');
+      const fields = new URL(route, baseUrl).searchParams.get('fields').split(',');
+      assert.equal(fields.includes('fixVersions'), source);
+      const issue = source ? raw('SHOP-112', 'SHOP-100') : raw('SHOP-100');
+      issue.fields.fixVersions = source ? [{ id: '10001', name: 'Летний релиз / RC A' }, { id: '10002', name: '2.14.0' }] : [{ name: 'Релиз родителя' }];
+      return issue;
+    });
+    assert.deepEqual(result.releaseNames, ['Летний релиз / RC A', '2.14.0']);
+  }
+});
 test('Jira standalone task has no parent and unavailable ancestors produce an explicit warning', async () => {
   const request = async (_c, route) => { if (route.endsWith('/field')) return []; return raw('SHOP-112'); };
   const value = await executeTaskContext({ baseUrl }, 'issue-details', { issueKey: 'SHOP-112' }, request);
   assert.equal(value.task.parent, null);
+  assert.deepEqual(value.releaseNames, []);
   const unavailable = await executeTaskContext({ baseUrl, type: 'cloud' }, 'issue-details', { issueKey: 'SHOP-112' }, async (_c, route) => {
     if (route.includes('/SHOP-112?')) return raw('SHOP-112', 'SHOP-100'); throw Object.assign(new Error('Forbidden'), { status: 403 });
   });

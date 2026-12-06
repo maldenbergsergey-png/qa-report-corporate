@@ -7,7 +7,12 @@
   let releaseReports = [], inventoryLoading = null, inventoryRequestId = 0, historyActionsDisabled = false;
   const creating = new Set();
   const field = document.getElementById("issueUrl");
-  const button = node("button", "Получить данные", "button button-secondary task-context-fetch"); button.type = "button";
+  const button = node("button", "", "button button-secondary task-context-fetch");
+  button.type = "button";
+  button.append(node("span", "Загрузить"), node("span", "Загрузка…", "task-context-loading"));
+  const releaseField = document.getElementById("reportRelease");
+  const releaseChoices = document.getElementById("taskReleaseChoices");
+  let releaseEdits = 0, releaseChoicesFor = "";
   const inputWrap = node("div", "", "task-context-input"); field.before(inputWrap); inputWrap.append(field, button);
   const metadata = node("div", "", "task-context-metadata"); inputWrap.after(metadata);
   const feedback = node("p", "", "task-context-feedback"); feedback.setAttribute("role", "status"); feedback.hidden = true; metadata.after(feedback);
@@ -17,11 +22,24 @@
   const selectedRelease = () => releaseFilter.value.startsWith("release:") ? releaseFilter.value.slice(8) : "";
   const reportUrl = report => report.document?.issueUrl ?? report.issueUrl;
   function message(text = "") { feedback.textContent = text; feedback.hidden = !text; }
+  function showReleaseChoices(names = []) {
+    releaseChoices.replaceChildren(new Option("Выбрать из задачи", ""), ...names.map(name => new Option(name, name)));
+    releaseChoices.hidden = !names.length;
+    releaseChoicesFor = names.length ? field.value.trim() : "";
+  }
   function render() {
     if (!api) return;
-    if (lastReport !== api.getDraft().reportId) { message(); lastReport = api.getDraft().reportId; }
-    const saved = Context.forReport(api.getDraft()), info = saved || Context.normalize({ issueUrl: field.value }, field.value);
-    button.disabled = busy || !field.value.trim(); button.textContent = busy ? "Загружаем…" : saved ? "Обновить данные" : "Получить данные";
+    const draft = api.getDraft(), value = field.value.trim();
+    if (lastReport !== draft.reportId) {
+      message();
+      lastReport = draft.reportId;
+      if (releaseChoicesFor) showReleaseChoices();
+    }
+    if (releaseChoicesFor && releaseChoicesFor !== value) showReleaseChoices();
+    const info = Context.forReport(draft) || Context.normalize({ issueUrl: value }, value);
+    button.disabled = !value;
+    button.setAttribute("aria-disabled", String(busy));
+    button.setAttribute("aria-busy", String(busy));
     metadata.replaceChildren(); metadata.hidden = !info;
     if (!info) return;
     if (info.summary) { const title = node("span", info.summary, "task-context-title"); title.title = info.summary; metadata.append(title); }
@@ -72,20 +90,34 @@
     return { ...chosen, issueKey: key };
   }
   async function fetchDetails() {
-    if (busy || !api) return;
-    const reportId = api.getDraft().reportId, value = field.value.trim(); busy = true; message(); render();
+    const value = field.value.trim();
+    if (busy || !api || !value) return;
+    const reportId = api.getDraft().reportId, initialReleaseEdits = releaseEdits;
+    const isCurrent = () => api.getDraft().reportId === reportId && field.value.trim() === value;
+    busy = true;
+    message();
+    render();
     try {
-      const selected = await target(value); if (!selected) return;
+      const selected = await target(value);
+      if (!selected || !isCurrent()) return;
       const result = await api.request("issue-details", selected);
-      if (api.getDraft().reportId !== reportId || field.value.trim() !== value) return;
+      if (!isCurrent()) return;
       let info = Context.normalize(result.task, result.task?.issueUrl);
       if (!info || !Links.parse(info.issueUrl) || Links.parse(info.issueUrl).baseUrl !== selected.baseUrl || info.key.toLowerCase() !== selected.issueKey.toLowerCase()) throw new Error("Трекер не вернул данные выбранной задачи.");
       const old = Context.forReport(api.getDraft());
       if (old?.issueUrl === info.issueUrl && old.parentSource === "manual") info = { ...info, parent: old.parent, ancestors: old.ancestors, parentSource: "manual" };
-      api.apply(info, info.issueUrl);
+      const releaseNames = Array.isArray(result.releaseNames) ? [...new Set(result.releaseNames
+        .filter(name => typeof name === "string")
+        .map(name => name.trim())
+        .filter(name => name && name.length <= releaseField.maxLength && !/[\x00-\x1f\x7f]/.test(name)))] : [];
+      const currentRelease = releaseField.value.trim();
+      const fetchedRelease = releaseNames.length === 1 && !currentRelease && releaseEdits === initialReleaseEdits ? releaseNames[0] : undefined;
+      api.apply(info, info.issueUrl, fetchedRelease);
+      const canChoose = releaseNames.length > 1 || releaseNames.length === 1 && releaseNames[0] !== (fetchedRelease ?? currentRelease);
+      showReleaseChoices(canChoose ? releaseNames : []);
       message(result.warnings?.join(" ") || "");
       if (!result.warnings?.length) api.toast("Данные задачи получены");
-    } catch (error) { if (api.getDraft().reportId === reportId && field.value.trim() === value) message(error.message); }
+    } catch (error) { if (isCurrent()) message(error.message); }
     finally { busy = false; render(); }
   }
   async function manualParent() {
@@ -257,6 +289,13 @@
   }
   button.addEventListener("click", fetchDetails);
   field.addEventListener("input", () => { message(); render(); });
+  releaseField.addEventListener("input", () => { releaseEdits++; });
+  releaseChoices.addEventListener("change", () => {
+    if (!releaseChoices.value) return;
+    releaseField.value = releaseChoices.value;
+    releaseChoices.value = "";
+    releaseField.dispatchEvent(new Event("input", { bubbles: true }));
+  });
   for (const filter of [parentFilter, releaseFilter, projectFilter]) {
     filter.addEventListener("change", () => { inventoryRequestId++; });
   }

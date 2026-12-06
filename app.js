@@ -12713,7 +12713,14 @@ const personalCloud = window.QaReportCloud.create({
 
 window.QaReportTaskUI.init({
   getDraft: () => draft,
-  apply: (info, url) => { flushDraftFromDom(); draft.issueUrl = url; draft.taskInfo = window.QaReportTaskContext.normalize(info, url); render(); scheduleSave({ collect: false }); },
+  apply: (info, url, releaseVersion) => {
+    flushDraftFromDom();
+    draft.issueUrl = url;
+    draft.taskInfo = window.QaReportTaskContext.normalize(info, url);
+    if (releaseVersion !== undefined) draft.releaseVersion = releaseVersion;
+    render();
+    scheduleSave({ collect: false });
+  },
   historyRender: async () => { await flushVisibleHistoryComments(); await renderHistoryList({ reuseReports: true }); }, toast: showToast,
   createChecklist: async (info, releaseVersion) => {
     const snapshot = createBlankChecklist({ issueUrl: info.issueUrl, taskInfo: info, releaseVersion, updatedAt: new Date().toISOString() });

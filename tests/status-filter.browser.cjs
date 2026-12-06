@@ -68,7 +68,7 @@ async function main() {
     await taskTrigger.click();
     const panel = page.locator('#taskDetailsPanel');
     const issue = panel.locator('#issueUrl');
-    const fetch = panel.getByRole('button', { name: 'Получить данные' });
+    const fetch = panel.getByRole('button', { name: 'Загрузить' });
     assert.equal(await fetch.isDisabled(), true);
     assert.equal(await fetch.evaluate(button => getComputedStyle(button).backgroundColor), 'rgba(0, 0, 0, 0)');
     assert.deepEqual(await issue.evaluate(input => {

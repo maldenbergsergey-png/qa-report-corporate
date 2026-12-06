@@ -11399,11 +11399,11 @@ function updateIntroQuickVisibility() {
   // The dock includes the open panel's layout height throughout the opening animation.
   const coverBottom = introQuickPanel.hidden ? toolbarBottom : editorDock.getBoundingClientRect().bottom;
   const inlineIntro = introHome.getBoundingClientRect();
-  const covered = inlineIntro.width > 0 && inlineIntro.top < coverBottom;
+  const backdropDepth = editorDock.classList.contains("is-stuck") ? introCoverOverhang + introScrollFadeDepth : 0;
+  const covered = inlineIntro.width > 0 && inlineIntro.top < coverBottom + backdropDepth;
   const dockCoverBottom = toolbarBottom + introCoverOverhang;
   const hasInlineIntro = introQuickPanel.hidden && inlineIntro.height > 0;
-  editorDock.classList.toggle("is-covering-intro", hasInlineIntro &&
-    inlineIntro.top < dockCoverBottom + introScrollFadeDepth && inlineIntro.bottom > dockCoverBottom);
+  editorDock.classList.toggle("is-covering-intro", hasInlineIntro && covered && inlineIntro.bottom > dockCoverBottom);
   introHome.classList.toggle("is-resize-covered", hasInlineIntro &&
     introResize.getBoundingClientRect().top <= dockCoverBottom);
   const showToggle = inFocusMode || covered;

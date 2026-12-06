@@ -414,16 +414,17 @@ async function main() {
     const home = document.getElementById('introHome').getBoundingClientRect();
     const dock = document.querySelector('.report-editor-dock').getBoundingClientRect();
     const stickyBottom = document.getElementById('reportHeaderToggle').getBoundingClientRect().bottom + 5 + dock.height;
-    window.scrollTo(0, window.scrollY + home.top - stickyBottom + 5);
+    window.scrollTo(0, window.scrollY + home.top - stickyBottom - 6);
   });
-  await page.waitForFunction(() => !document.getElementById('introQuickToggle').hidden);
+  await page.waitForFunction(() => document.querySelector('.report-editor-dock').classList.contains('is-covering-intro'));
   assert.equal(await page.evaluate(() => {
     const home = document.getElementById('introHome').getBoundingClientRect();
     const bottom = document.querySelector('.editor-toolbar').getBoundingClientRect().bottom;
-    return home.top < bottom && home.bottom > bottom;
-  }), true, 'The tab appears when the intro is only partly covered');
+    return home.top > bottom;
+  }), true, 'The intro starts below the toolbar but is already under the fade');
   const dockCoverMask = () => page.locator('.report-editor-dock').evaluate(node => getComputedStyle(node, '::before').maskImage);
   assert.match(await dockCoverMask(), /^linear-gradient\(/, 'The inline intro fades at the edge of the blurred cover');
+  assert.equal(await page.locator('#introQuickToggle').isVisible(), true, 'The intro can be opened as soon as its top fades');
   const clickIntroToggle = async () => {
     await page.click('#introQuickToggle');
     await page.waitForFunction(() => document.getElementById('introQuickPanel').getAnimations().length === 0);

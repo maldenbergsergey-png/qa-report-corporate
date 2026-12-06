@@ -493,7 +493,7 @@
   --preview-exit-glow: var(--button-primary-bg);
   position: absolute;
   z-index: 9;
-  inset-inline-end: max(24px, env(safe-area-inset-right));
+  inset-inline-end: max(36px, env(safe-area-inset-right));
   inset-block-end: var(--preview-exit-bottom);
   border-radius: 99px;
   box-shadow: 0 4px 12px color-mix(in srgb, var(--preview-exit-glow) 34%, transparent),

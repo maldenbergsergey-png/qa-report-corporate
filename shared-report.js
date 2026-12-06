@@ -273,7 +273,6 @@
       panelComment.replaceChildren(...record.commentNodes);
       panelTimeline.replaceChildren(...(record.timeline ? [record.timeline] : []));
       panelTimeline.hidden = !record.timeline;
-      panelTimeline.dataset.currentRole = !showCurrentWork() ? "history" : isRetest() ? "tester" : "developer";
       hostedAnswer = record;
     }
     document.getElementById("answer-panel-title").textContent = `Раздел ${record.sectionNumber} · Пункт ${record.number.replace(/[.\s]+$/u, "")}`;
@@ -284,6 +283,7 @@
     document.getElementById("answer-panel-help").hidden = !record.canReply;
     document.getElementById("answer-panel-fields").classList.toggle("is-read-only", !record.canReply);
     document.getElementById("answer-panel-status-label").htmlFor = panelStatus.querySelector(answerStatusControl)?.id || "";
+    document.getElementById("answer-panel-comment-label").htmlFor = panelComment.querySelector("textarea")?.id || "";
   }
 
   function ensureSelectedAnswer() {
@@ -2370,15 +2370,13 @@
   function refreshTimeline(record) {
     if (!record?.timeline) return;
     const answer = workflow?.closedAt ? answers.get(record.key) : null;
-    const result = isFinalWorkflow() ? retests.get(record.key) : null;
-    const needsStage = requiredKeysForTimeline.has(record.key) || retests.has(record.key);
-    if (record.lastAnswer === answer && record.lastResult === result && record.needsStage === needsStage && record.timelineReady) return;
-    record.needsStage = needsStage;
+    const result = retests.get(record.key);
+    if (record.lastAnswer === answer && record.lastResult === result && record.timelineReady) return;
     record.lastAnswer = answer;
     record.lastResult = result;
     record.timelineReady = true;
     const prior = archivedTimeline.get(record.key) || [];
-    const required = needsStage ? [JSON.parse(record.key)] : [];
+    const required = requiredKeysForTimeline.has(record.key) ? [JSON.parse(record.key)] : [];
     const entries = Retest.roundEntries(answer ? [answer] : [], result ? [result] : [], { closedAt: workflow.closedAt, required }).get(record.key) || [];
     const rounds = [...prior, ...(entries.length ? [{ round: workflow.round, entries }] : [])];
     const formatter = value => {
@@ -2423,6 +2421,7 @@
       for (const status of window.QaReportRetest.outcomes) select.add(new Option(status, status));
       select.value = saved?.status || "";
       const comment = element("textarea", "retest-comment");
+      comment.id = `shared-answer-comment-${answerRows.size}`;
       comment.maxLength = 10000;
       comment.value = saved?.comment || "";
       comment.setAttribute("aria-label", "Комментарий ретеста пункта " + number);
@@ -2432,8 +2431,11 @@
       const retry = button("Повторить сохранение");
       retry.hidden = true;
       statusCell.append(select);
+      answerStatusSelect.enhance(select, { variant: "field-select-trigger", minWidth: 240 });
+      const commentEditor = element("div", "retest-comment-editor");
+      commentEditor.append(comment, createCommentResizer(comment, number));
       commentCell.classList.add("is-editable");
-      commentCell.append(comment, message, retry);
+      commentCell.append(commentEditor, message, retry);
       let busy = false, timer;
       const dirty = () => select.value !== (saved?.status || "") || comment.value !== (saved?.comment || "");
       const queue = () => {
@@ -2460,6 +2462,7 @@
             if (filteringResults()) configureStatusFilter();
             updateVisibility();
           } else {
+            refreshTimeline(answerRows.get(key));
             progress();
             showSelectedAnswer();
           }

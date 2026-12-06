@@ -182,7 +182,7 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
   overflow-wrap: anywhere;
 }
 .answer-comment-input.is-resized { overflow-y: auto; }
-.answer-comment-editor > .answer-comment-resize {
+:is(.answer-comment-editor, .retest-comment-editor) > .answer-comment-resize {
   display: grid;
   flex: none;
   align-self: center;
@@ -201,7 +201,7 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 .answer-comment-resize::before, .answer-comment-resize::after { content: ""; grid-area: 1 / 1; }
 .answer-comment-resize::before { width: 40px; height: 12px; border: 1px solid var(--line); border-radius: 5px; background: var(--surface); }
 .answer-comment-resize::after { width: 14px; height: 2px; border-radius: 2px; background: var(--muted); }
-.answer-comment-editor > .answer-comment-resize:hover { background: transparent; }
+:is(.answer-comment-editor, .retest-comment-editor) > .answer-comment-resize:hover { background: transparent; }
 .answer-comment-resize:is(:hover, :active)::before { background: var(--surface-subtle); }
 .answer-comment-resize:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 @media (forced-colors: active) {
@@ -807,9 +807,20 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .workflow-date { display: block; margin-top: 4px; color: var(--muted); }
 .workflow-primary { padding: 6px 12px; border: 0; border-radius: 6px; background: var(--text); color: var(--surface); font-weight: 650; cursor: pointer; }
 #workflow-action:disabled { opacity: .55; cursor: default; }
-.retest-comment + p:empty { display: none; }
-.retest-comment { width: 100%; min-height: 8rem; resize: vertical; padding: 10px; }
-.qa-report-view[data-answer-view="table"] .retest-comment { min-height: 3.75rem; }
+.retest-comment-editor { display: flex; flex-direction: column; min-width: 0; }
+.retest-comment-editor + p:empty { display: none; }
+.retest-comment {
+  display: block;
+  width: 100%;
+  min-height: 8rem;
+  padding: 10px 10px 12px;
+  resize: none;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  color: var(--text);
+  background: var(--surface);
+  font: inherit;
+}
 #workflow-dialog { width: min(440px, 92vw); color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
 #workflow-dialog h2 { margin-top: 0; font-size: 1.15rem; }
 #workflow-dialog::backdrop { background: #0008; }
@@ -1046,7 +1057,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 #report .retest-current-column .correction-comment.is-editable { height: auto; }
 #report .retest-current-column .answer-comment-input { --answer-comment-min-height: 5rem; }
 #report[data-retest-table] .column-pin:disabled { opacity: .45; }
-#report .retest-current-column .retest-comment { display: block; resize: vertical; }
+#report .retest-current-column .retest-comment { min-height: 52px; }
 #report .retest-current-column .correction-comment:focus-within { outline: 0; }
 #report .retest-current-column :is(.retest-comment, .answer-comment-input):focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 #report[data-retest-table] .report-table tbody tr.answer-selected > :is([data-retest-pin-start], [data-retest-pin-end]) {
@@ -1055,15 +1066,8 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .retest-field-label { display: block; margin: 0 0 4px; color: var(--muted); font-size: .77rem; }
 .retest-field :is(.correction-status, .correction-comment) { position: relative; width: 100%; min-width: 0; }
 .retest-field .correction-status::after { inset-inline-end: 12px; top: 12px; }
-.retest-field .correction-status select { min-height: 34px; border: 1px solid var(--line); border-radius: var(--radius-control); padding-inline: 10px 28px; }
-.retest-field .correction-comment :is(.answer-comment-input, .retest-comment) { border: 1px solid var(--line); border-radius: var(--radius-control); }
-.retest-field .correction-comment .retest-comment { min-height: 52px; }
-.retest-comment { font: inherit; color: var(--text); background: var(--surface); }
+.retest-field .correction-comment .answer-comment-input { border: 1px solid var(--line); border-radius: var(--radius-control); }
 #answer-panel-timeline:not(:empty) { display: block; margin-top: 15px; }
-#answer-panel-timeline[data-current-role="tester"] .retest-current-round > .retest-event-tester,
-#answer-panel-timeline[data-current-role="developer"] .retest-current-round > .retest-event-developer,
-#answer-panel-timeline[data-current-role="tester"] .retest-current-round:not(:has(.retest-event-developer, .retest-event-stage)),
-#answer-panel-timeline[data-current-role="developer"] .retest-current-round:not(:has(.retest-event-tester)),
 #answer-panel-timeline:not(:has(.retest-event)) { display: none; }
 .answer-panel-fields.is-read-only .answer-status-slot { background: transparent; color: var(--text); }
 .answer-panel-fields.is-read-only .answer-comment-view {
@@ -1106,16 +1110,11 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 }
 
 #report[data-retest-table] .report-section { border-color: var(--line); }
-#report .retest-current-column .correction-status.is-editable select {
-  background: var(--surface);
-  border-color: var(--line);
-}
 #report .retest-current-column .correction-status[data-tone="positive"] { --current-status-background: var(--qa-positive-bg); }
 #report .retest-current-column .correction-status[data-tone="negative"] { --current-status-background: var(--qa-negative-bg); }
 #report .retest-current-column .correction-status[data-tone="warning"] { --current-status-background: var(--qa-warning-bg); }
 #report .retest-current-column .correction-status[data-tone="informative"] { --current-status-background: var(--informative-bg); }
 #report .retest-current-column .correction-status[data-tone="clarification"] { --current-status-background: var(--clarification-bg); }
-#report .retest-current-column .correction-status.is-editable[data-tone] select { background: var(--current-status-background, var(--surface)); }
 .retest-current-column .correction-status[data-tone] { --ui-field: var(--current-status-background, var(--surface)); }
 .correction-status[data-tone="negative"] { --ui-text: var(--answer-negative); }
 

@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="/checklist-tags.css?v=20&amp;view=shared" />
     <link rel="stylesheet" href="/report-view.css?v=21&amp;view=shared" />
     <link rel="stylesheet" href="/status-palette.css?v=2&amp;view=shared" />
-    <link rel="stylesheet" href="/shared-report.css?v=59&amp;view=shared" />
+    <link rel="stylesheet" href="/shared-report.css?v=60&amp;view=shared" />
     <link rel="stylesheet" href="/dialog-controls.css?v=2&amp;view=shared" />
     <link rel="stylesheet" href="/mcp-settings.css?v=6&amp;view=shared" />
     <link rel="stylesheet" href="/ui-radius.css?v=1&amp;view=shared" />
@@ -30,7 +30,7 @@
     <script src="/shared-mcp-setup.js?v=8&amp;view=shared" defer></script>
     <script src="/retest.js?v=7&amp;view=shared" defer></script>
     <script src="/ui-select.js?v=3&amp;view=shared" defer></script>
-    <script src="/shared-report.js?v=70&amp;view=shared" defer></script>
+    <script src="/shared-report.js?v=71&amp;view=shared" defer></script>
   </head>
   <body class="qa-ui">
     <main>
@@ -127,11 +127,19 @@
                   </div>
                 </div>
               </div>
-              <details id="report-toolbar-settings" class="toolbar-settings" hidden>
+              <details id="report-toolbar-settings" class="toolbar-settings">
                 <summary aria-label="Настройки отображения" title="Настройки отображения">
                   <svg aria-hidden="true" viewBox="0 0 24 24"><path d="M4 7h5m4 0h7M4 12h10m4 0h2M4 17h2m4 0h10M9 5v4m5 1v4m-8 1v4"/></svg>
                 </summary>
-                <div id="report-toolbar-menu" class="toolbar-settings-panel"></div>
+                <div id="report-toolbar-menu" class="toolbar-settings-panel">
+                  <fieldset id="report-column-controls" class="report-column-controls">
+                    <legend>Закрепление столбцов</legend>
+                    <button type="button" class="report-display-option" data-pin-column="point">№</button>
+                    <button type="button" class="report-display-option" data-pin-column="qa">Статус</button>
+                    <button type="button" class="report-display-option" data-pin-column="previousRetest" hidden>История проверки</button>
+                  </fieldset>
+                  <div id="report-history-controls"></div>
+                </div>
               </details>
               <button id="shared-mcp-open" type="button" title="Подключить ИИ к отчёту" aria-label="Подключить ИИ к отчёту" aria-haspopup="dialog" aria-controls="shared-mcp-dialog" hidden>
                 <svg class="shared-ai-icon" aria-hidden="true" viewBox="0 0 24 24"><use href="#shared-icon-robot"/></svg>

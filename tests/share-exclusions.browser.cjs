@@ -86,7 +86,9 @@ async function main() {
     cloudHistoryEnabled = false;
     const columns = [{ id: 'check', title: 'Проверка' }];
     const row = (id, text, status = 'НЕ ОК') => ({ id, status, cells: { check: text } });
-    applyDraftLocally({ ...draft, draftId: crypto.randomUUID(), reportId: crypto.randomUUID(), issueUrl: '', intro: '', environment: 'STAGE', overallStatus: 'НЕ ОК', numberingMode: 'section', sections: [
+    const issueUrl = 'https://tracker.example.test/browse/QA-42';
+    applyDraftLocally({ ...draft, draftId: crypto.randomUUID(), reportId: crypto.randomUUID(),
+      issueUrl, taskInfo: { issueUrl, summary: 'Проверка публикации' }, intro: '', environment: 'STAGE', overallStatus: 'НЕ ОК', numberingMode: 'section', sections: [
       { id: 'ios', title: 'iOS', columns, rows: [
         { ...row('backend', '<p>Серверная проверка</p><figure class="cell-file" data-file-name="backend.log" data-mime-type="text/plain" data-data-url="data:text/plain;base64,bG9n">backend.log</figure>'),
           bugs: [{ key: 'QA-17', issueUrl: 'https://tracker.example.test/browse/QA-17' }] },
@@ -116,10 +118,12 @@ async function main() {
   };
   const copyForJira = async (published, environment, status, color, detail) => {
     const url = `${origin}/shared-report/${published.id}#${published.replyToken}`;
-    const expected = `*Проверено на ${environment}*\n{color:${color}}*ТЕСТ — ${status}*{color}\n\n${detail}\n[Открыть отчёт|${url}]`;
+    const title = 'QA-42 · Проверка публикации';
+    const expected = `*${title}*\n*Проверено на ${environment}*\n{color:${color}}*ТЕСТ — ${status}*{color}\n\n${detail}\n[Открыть отчёт|${url}]`;
     const preview = page.locator('#shareReportPreview');
     await preview.getByRole('link', { name: 'Открыть отчёт' }).waitFor();
     assert.equal(await preview.locator('a').getAttribute('href'), url);
+    assert.equal(await preview.locator('strong').first().textContent(), title);
     assert.ok((await preview.innerText()).includes(`Проверено на ${environment}`));
     assert.ok((await preview.innerText()).includes(`ТЕСТ — ${status}`));
     assert.ok((await preview.innerText()).includes(detail));
@@ -138,6 +142,7 @@ async function main() {
     assert.equal(formatted.color, `rgb(${rgb})`);
     assert.equal(formatted.link, url);
     assert.equal(formatted.blankLine, true);
+    assert.ok(formatted.text.startsWith(title));
     assert.ok(formatted.text.includes(`Проверено на ${environment}`));
     assert.ok(formatted.text.includes(detail));
   };
@@ -245,6 +250,16 @@ async function main() {
   await reportPage.locator('#report-filter summary').click();
   await reportPage.click('#report-filter-reset');
   assert.equal(await reportPage.locator('#report-count').textContent(), '3 из 3');
+  const firstSection = reportPage.locator('#report-sections .report-section').first();
+  const collapse = firstSection.getByRole('button', { name: 'Свернуть раздел' });
+  assert.equal(await firstSection.locator('h2 button').count(), 1);
+  assert.equal(await firstSection.locator('thead button').count(), 0);
+  await collapse.press('Enter');
+  assert.equal(await firstSection.locator('h2 button').getAttribute('aria-expanded'), 'false');
+  assert.equal(await firstSection.locator('table').isHidden(), true);
+  assert.ok(await reportPage.locator('#report-sections .report-section').nth(1).locator('table').isVisible());
+  await firstSection.getByRole('button', { name: 'Развернуть раздел' }).press('Space');
+  assert.ok(await firstSection.locator('table').isVisible());
   assert.ok(!(await reportPage.locator('#report').textContent()).includes('Серверная проверка'));
   assert.ok(!(await reportPage.locator('#report').textContent()).includes('Служебная проверка'));
   await reportPage.setViewportSize({ width: 1280, height: 900 });
@@ -330,10 +345,13 @@ async function main() {
   snapshotGate = new Promise(resolve => { releaseSnapshot = resolve; });
   await page.click('#shareReportRetryPreview');
   assert.equal(await page.locator('#shareReportCopyJira').isDisabled(), true);
-  const loadingHeight = (await dialog.boundingBox()).height;
+  const preview = page.locator('#shareReportPreview');
+  const loadingHeight = (await preview.boundingBox()).height;
   releaseSnapshot();
-  await page.locator('#shareReportPreview a').waitFor();
-  assert.equal((await dialog.boundingBox()).height, loadingHeight);
+  await preview.locator('a').waitFor();
+  assert.ok((await preview.boundingBox()).height > loadingHeight, 'The preview follows the size of its content');
+  const stageComment = await page.evaluate(url => sharedJiraComment({ title: 'Отчёт без итога', workflow: { phase: 'retest' } }, url), publishedUrl);
+  assert.match(stageComment.wiki, /^\*Отчёт без итога\*\n\*На ретесте\*/);
   await copyForJira(publication, 'STAGE', 'НЕ ОК', '#de350b', 'Замечания описаны в отчёте по ссылке ниже.');
   await page.click('#shareReportCopy');
   await checkClipboardText(`${origin}/shared-report/${publication.id}#${publication.replyToken}`);

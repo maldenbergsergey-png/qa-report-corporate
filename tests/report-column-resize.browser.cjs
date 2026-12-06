@@ -92,7 +92,13 @@ async function main() {
       await page.waitForTimeout(100);
       assert.ok(Math.abs((await head.boundingBox()).width - (after - 10)) < 3, 'width survives scrolling');
       await viewport.evaluate(node => { node.scrollLeft = 0; });
-      await table.locator('button[data-pin-column="qa"]').click();
+      if (rootSelector === '#report') {
+        const settings = rootNode.locator('#report-toolbar-settings');
+        const trigger = settings.locator(':scope > summary');
+        await trigger.click();
+        await settings.locator('button[data-pin-column="qa"]').click();
+        await trigger.click();
+      } else await table.locator('button[data-pin-column="qa"]').click();
       assert.ok(Math.abs((await head.boundingBox()).width - (after - 10)) < 3, 'width survives pin changes');
     }
     async function verifyNarrowingWithoutGap(rootSelector) {

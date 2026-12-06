@@ -190,7 +190,6 @@
       toolbarWorkflow.prepend(toolbarHistory);
       toolbarWorkflow.after(toolbarAi, theme);
     }
-    toolbarSettings.hidden = !compact;
     if (!compact) toolbarSettings.open = false;
   }
   compactToolbar.addEventListener("change", layoutToolbar);
@@ -308,9 +307,9 @@
   }
 
   function ensureSelectedAnswer() {
-    if (!answerRows.get(selectedAnswerKey) || answerRows.get(selectedAnswerKey).row.hidden) {
-      selectedAnswerKey = sections.flatMap(section => [...section.points.children])
-        .find(row => !row.hidden)?.dataset.answerKey;
+    const isVisible = row => row && !row.hidden && !row.closest(".table-frame")?.hidden;
+    if (!isVisible(answerRows.get(selectedAnswerKey)?.row)) {
+      selectedAnswerKey = sections.flatMap(section => [...section.points.children]).find(isVisible)?.dataset.answerKey;
     }
     showSelectedAnswer();
   }
@@ -385,13 +384,12 @@
   });
   let reportLayoutKey;
   let sectionLayouts = [];
+  const columnControls = document.getElementById("report-column-controls");
   const pins = createColumnPins(view, syncReportLayout, {
-    replyStatus: [".response-status", "Статус ответа"],
-    replyComment: [".response-comment", "Комментарий к ответу"],
     previousRetest: [".retest-history-column", Retest.historyLabel],
   });
   function layoutRetestTables(viewportWidth) {
-    const key = JSON.stringify([viewportWidth, answerView, pins.state, sections.map(section => [section.element.hidden, section.columnSizing.widths])]);
+    const key = JSON.stringify([viewportWidth, answerView, pins.state, sections.map(section => [section.element.hidden || section.frame.hidden, section.columnSizing.widths])]);
     if (key === reportLayoutKey) return;
     reportLayoutKey = key;
     const { pointWidth, dataMinWidth, trailing } = window.QaReportSharedTableLayout.retestColumns({
@@ -407,7 +405,7 @@
         defaultColumnWidths(columnCount, 0, dataMinWidth, columnSizing.measureHeadings());
       return fixed + widths.reduce((sum, width) => sum + width, 0);
     });
-    const canvasWidth = Math.max(viewportWidth, ...minimumWidths.filter((_, index) => !sections[index].element.hidden));
+    const canvasWidth = Math.max(viewportWidth, ...minimumWidths.filter((_, index) => !sections[index].element.hidden && !sections[index].frame.hidden));
     const root = document.getElementById("report-sections");
     root.style.width = canvasWidth + "px";
     root.style.setProperty("--report-viewport-width", viewportWidth + "px");
@@ -450,17 +448,16 @@
         const [first, second] = trailing.map(column => cells[column.key]);
         if (first && second && first.nextElementSibling !== second) row.insertBefore(first, second);
       }
-
-      for (const column of trailing) {
-        const button = table.tHead.querySelector(`[data-pin-column="${column.key}"]`);
-        if (!button) continue;
-        button.disabled = !column.canPin;
-        const name = column.key === "qa" ? "Статус" : Retest.historyLabel;
-        button.setAttribute("aria-pressed", String(column.pinned));
-        button.title = column.canPin ? `${column.pinned ? "Открепить" : "Закрепить"} столбец «${name}»` :
-          `На этой ширине нет места для закрепления столбца «${name}»`;
-        button.setAttribute("aria-label", button.title);
-      }
+    }
+    for (const column of trailing) {
+      const button = columnControls.querySelector(`[data-pin-column="${column.key}"]`);
+      if (!button) continue;
+      const name = button.textContent.trim();
+      button.disabled = !column.canPin;
+      button.setAttribute("aria-pressed", String(Boolean(column.pinned)));
+      button.title = column.canPin ? `${column.pinned ? "Открепить" : "Закрепить"} столбец «${name}»` :
+        `На этой ширине нет места для закрепления столбца «${name}»`;
+      button.setAttribute("aria-label", button.title);
     }
   }
 
@@ -482,13 +479,13 @@
     }
     const desktop = matchMedia("(min-width: 761px)").matches;
     const key = JSON.stringify([viewportWidth, answerView, desktop, pins.state.qa, pins.state.point,
-      [...selectedStatuses].sort(), sections.map(section => [section.element.hidden, section.columnSizing.widths])]);
+      [...selectedStatuses].sort(), sections.map(section => [section.element.hidden || section.frame.hidden, section.columnSizing.widths])]);
     if (key !== reportLayoutKey) {
       const styles = getComputedStyle(view);
       const width = name => parseFloat(styles.getPropertyValue(name));
       const qaWidth = width("--qa-status-width");
       const answerWidths = answerView === "table" ? [width("--answer-status-width"), width("--answer-comment-width")] : [];
-      const indices = [...document.querySelectorAll("#report-sections tbody tr:not([hidden]) .point-index")];
+      const indices = [...document.querySelectorAll("#report-sections .table-frame:not([hidden]) tbody tr:not([hidden]) .point-index")];
       const longest = indices.reduce((before, cell) => !before || cell.textContent.length > before.textContent.length ? cell : before, null);
       const range = document.createRange();
       if (longest) range.selectNodeContents(longest);
@@ -501,8 +498,8 @@
       view.style.setProperty("--pinned-answers-width", `${fixedAnswersWidth}px`);
       const plan = window.QaReportSharedTableLayout.plan({ viewportWidth, pointWidth,
         dataMinWidth: width("--report-data-min-width"), pinnedWidths: [qaWidth, ...answerWidths], pinColumns,
-        sections: sections.map(({ columnCount, columnSizing, element }) => ({ columnCount,
-          columnWidths: columnSizing.widths.length ? columnSizing.widths : null, headingWidths: columnSizing.measureHeadings(), hidden: element.hidden })),
+        sections: sections.map(({ columnCount, columnSizing, element, frame }) => ({ columnCount,
+          columnWidths: columnSizing.widths.length ? columnSizing.widths : null, headingWidths: columnSizing.measureHeadings(), hidden: element.hidden || frame.hidden })),
       });
       const root = document.getElementById("report-sections");
       root.style.width = `${plan.canvasWidth}px`;
@@ -2259,6 +2256,7 @@
       const target = missing.map(ids => answerRows.get(answerKey(...ids))).find(record => record && !record.row.hidden);
       if (!target) return;
       toolbarSettings.open = false;
+      sections.find(section => section.table === target.row.closest("table"))?.setCollapsed(false);
       selectedAnswerKey = target.key;
       updateVisibility();
       const row = target.row;
@@ -2436,16 +2434,17 @@
     currentCell.append(fields);
   }
 
-  function addTimelineSort(container) {
-    const control = button(undefined, "retest-history-sort");
-    control.append(objectIcon("history-chevron"));
+  function addTimelineSort(container, showLabel = false) {
+    const control = button(undefined, showLabel ? "report-display-option" : "retest-history-sort");
+    if (!showLabel) control.append(objectIcon("history-chevron"));
     function sync() {
       const newest = timelineOrder === "newest";
       const current = newest ? "Сначала новые" : "Сначала старые";
       const next = newest ? "сначала старые" : "сначала новые";
       control.dataset.order = timelineOrder;
+      if (showLabel) control.textContent = current + " записи истории";
       control.title = current + ". Показать " + next;
-      control.setAttribute("aria-label", "История проверки. " + control.title);
+      if (!showLabel) control.setAttribute("aria-label", "История проверки. " + control.title);
     }
     timelineSorts.push(sync);
     sync();
@@ -3051,6 +3050,9 @@
 
   function renderReport(report) {
     configureWorkflow(report);
+    const showHistory = hasWorkflowHistory();
+    columnControls.querySelector('[data-pin-column="previousRetest"]').hidden = !showHistory;
+    if (showHistory) addTimelineSort(document.getElementById("report-history-controls"), true);
     showPublicationChanges(report);
     for (const section of report.sections) for (const row of section.rows) {
       pointBindings.set(answerKey(section.id, row.id), { pointId: row.pointId, pointSnapshotId: row.pointSnapshotId });
@@ -3107,21 +3109,34 @@
         spacer.setAttribute("aria-hidden", "true");
         head.querySelector(".qa-status").before(spacer);
       }
-      pins.attach(table);
-      if (workflow) {
-        for (const header of head.cells) {
-          if (header.querySelector(":scope > .report-column-heading")) continue;
-          const heading = element("span", "report-column-heading");
-          heading.append(...header.childNodes);
-          header.append(heading);
-        }
-        const historyHeading = head.querySelector(".retest-history-column .report-column-heading");
-        if (historyHeading) addTimelineSort(historyHeading);
-      }
+      const frame = table.parentElement;
+      frame.id = "report-section-table-" + sectionIndex;
+      const heading = node.querySelector("h2");
+      const caption = element("span", "", title);
+      caption.id = "report-section-title-" + sectionIndex;
+      heading.setAttribute("aria-labelledby", caption.id);
+      const collapse = button(undefined, "report-section-toggle");
+      collapse.setAttribute("aria-controls", frame.id);
+      collapse.setAttribute("aria-expanded", "true");
+      collapse.setAttribute("aria-label", "Свернуть раздел");
+      collapse.title = "Свернуть раздел";
+      collapse.append(objectIcon("history-chevron"));
+      heading.replaceChildren(caption, collapse);
+      const setCollapsed = collapsed => {
+        if (frame.hidden === collapsed) return;
+        frame.hidden = collapsed;
+        const label = collapsed ? "Развернуть раздел" : "Свернуть раздел";
+        collapse.title = label;
+        collapse.setAttribute("aria-label", label);
+        collapse.setAttribute("aria-expanded", String(!collapsed));
+        ensureSelectedAnswer();
+        syncReportLayout();
+      };
+      collapse.addEventListener("click", () => setCollapsed(!frame.hidden));
       const columnSizing = createColumnResizers(table, labels.length, syncReportLayout);
       root.append(node);
       layoutObserver.observe(table);
-      sectionHeadingObserver.observe(node.querySelector("h2"));
+      sectionHeadingObserver.observe(heading);
       const active = workflow?.handoff?.corrections;
       const allowed = active && new Set(active.map(ids => answerKey(...ids)));
       const rows = section.rows.flatMap((row, rowIndex) => {
@@ -3143,7 +3158,7 @@
           row.querySelector(".qa-status").before(spacer);
         }
       }
-      sections.push({ element: node, points, rows, table, columnCount: labels.length, columnSizing });
+      sections.push({ element: node, frame, points, rows, table, columnCount: labels.length, columnSizing, setCollapsed });
     }
     document.getElementById("retest-filter-controls").hidden = !resultRound();
     if (workflow?.phase === "corrections" && resultRound()) resultSourceButton.textContent = "Ретест " + resultRound();

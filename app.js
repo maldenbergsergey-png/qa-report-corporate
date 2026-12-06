@@ -9694,17 +9694,21 @@ function renderSharedAuthor(context, publication) {
   show(accounts.get(id));
 }
 
-function sharedJiraComment({ environment, overallStatus }, url) {
-  const heading = [];
+function sharedJiraComment({ title, issueUrl, environment, overallStatus, workflow }, url) {
+  const reportTitle = title?.trim() || window.QaReportTrackerLinks.parse(issueUrl)?.key || "Отчёт о тестировании";
+  const heading = [`<strong>${escapeHtml(reportTitle)}</strong>`];
   if (environment) heading.push(`<strong>Проверено на ${escapeHtml(environment)}</strong>`);
   if (overallStatus) {
     const color = STATUS_META[overallStatus]?.jiraColor || STATUS_META["НЕ ПРОВЕРЕНО"].jiraColor;
     heading.push(`<span style="color:${color}"><strong>ТЕСТ — ${escapeHtml(overallStatus)}</strong></span>`);
+  } else {
+    const stage = workflow?.outcome === "qualified" ? "Принято с замечаниями" : retestStageLabels[workflow?.phase];
+    if (stage) heading.push(`<strong>${escapeHtml(stage)}</strong>`);
   }
   const detail = overallStatus === "НЕ ОК" ? "Замечания описаны в отчёте по ссылке ниже."
     : "Подробности проверки — в отчёте по ссылке ниже.";
   const body = `${detail}<br><a href="${escapeHtml(url)}">Открыть отчёт</a>`;
-  const html = `<p>${heading.length ? `${heading.join("<br>")}<br><br>` : ""}${body}</p>`;
+  const html = `<p>${heading.join("<br>")}<br><br>${body}</p>`;
   return { html, wiki: htmlToWiki(html, { forPublication: true }) };
 }
 

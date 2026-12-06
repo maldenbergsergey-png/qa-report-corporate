@@ -44,7 +44,14 @@ async function main() {
     const viewport = page.locator(".report-content");
     const table = page.locator(".report-table");
     await table.locator("th.retest-current-column[data-retest-pin-end]").waitFor();
-    const pin = name => table.locator(`thead button[data-pin-column="${name}"]`);
+    const settings = page.locator("#report-toolbar-settings");
+    const pin = name => settings.locator(`button[data-pin-column="${name}"]`);
+    const togglePin = async name => {
+      const trigger = settings.locator(":scope > summary");
+      await trigger.click();
+      await pin(name).click();
+      await trigger.click();
+    };
     const editor = page.getByRole("textbox", { name: "Комментарий к пункту 1.1", exact: true });
 
     function geometry(position) {
@@ -156,7 +163,14 @@ async function main() {
     f.db.prepare("UPDATE shared_publications SET round_no = ? WHERE id = ?").run(round, f.publication.id);
     await page.reload();
     await table.locator("th.retest-history-column").waitFor();
-    assert.match(await table.locator("td.retest-history-column").first().innerText(), /Ошибка осталась[\s\S]*Исправили форму/);
+    const history = table.locator("td.retest-history-column").first();
+    assert.match(await history.innerText(), /Ошибка осталась[\s\S]*Исправили форму/);
+    const sort = settings.locator("#report-history-controls button");
+    await settings.locator(":scope > summary").click();
+    await sort.click();
+    assert.match(await history.innerText(), /Исправили форму[\s\S]*Ошибка осталась/);
+    await sort.click();
+    await settings.locator(":scope > summary").click();
     assert.equal(await pin("qa").getAttribute("aria-pressed"), "true");
     assert.equal(await pin("previousRetest").getAttribute("aria-pressed"), "true");
     assert.ok((await editor.boundingBox()).height >= 52);
@@ -166,22 +180,22 @@ async function main() {
     assert.ok(historyWidth >= 240 && historyWidth <= 260);
     await checkPinned(3);
 
-    await pin("previousRetest").click();
+    await togglePin("previousRetest");
     assert.equal(await pin("previousRetest").getAttribute("aria-pressed"), "false");
     await checkPinned(2);
     assert.ok((await geometry(0)).history.left > (await geometry(1)).history.left + 100);
-    await pin("previousRetest").click();
-    await pin("qa").click();
+    await togglePin("previousRetest");
+    await togglePin("qa");
     await checkPinned(2);
-    await pin("previousRetest").click();
+    await togglePin("previousRetest");
     await checkPinned(1);
-    await pin("previousRetest").click();
-    await pin("qa").click();
+    await togglePin("previousRetest");
+    await togglePin("qa");
     await checkPinned(3);
 
-    await pin("point").click();
+    await togglePin("point");
     await checkPinned(3);
-    await pin("point").click();
+    await togglePin("point");
 
     await page.setViewportSize({ width: 2400, height: 900 });
     const fitting = await geometry(0);
@@ -212,12 +226,12 @@ async function main() {
     await chooseAnswerView(page, "side");
     assert.equal(await table.locator("th.retest-current-column").isVisible(), false);
     assert.match(await editor.innerText(), /Дополнительная строка проверки/);
-    await pin("qa").click();
+    await togglePin("qa");
     const sidebar = await geometry(0.45);
     assert.equal(sidebar.firstPinned, -1);
     assert.ok(sidebar.scroll > 1.5);
     checkShadows(sidebar);
-    await pin("qa").click();
+    await togglePin("qa");
     await chooseAnswerView(page, "table");
     await checkPinned(3);
     assert.deepEqual(errors, []);

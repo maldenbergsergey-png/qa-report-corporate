@@ -5738,7 +5738,7 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
 .share-report-exclusion-section label span { min-width: 0; overflow-wrap: anywhere; }
 .share-report-links { display: grid; gap: 12px; }
 .share-report-result { display: grid; gap: 8px; min-width: 0; }
-#shareReportModal.is-published .share-report-dialog { height: 370px; }
+#shareReportModal.is-published .share-report-dialog { width: min(480px, 100%); }
 #shareReportModal.is-published .modal-header { align-items: flex-start; position: relative; z-index: 1; }
 #shareReportModal.is-published .share-report-body { align-content: start; }
 .share-report-result-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: 22px; margin-top: 4px; }
@@ -5759,12 +5759,15 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
 .share-report-management .header-dropdown-item { white-space: normal; }
 .share-report-management .share-report-author { margin: 4px 4px 0; padding: 8px 6px; border-top: 1px solid var(--line); }
 .share-report-result h3 { margin: 0; font-size: 14px; }
+.share-report-preview-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; }
+.share-report-preview-header .button { min-height: 32px; padding: 5px 8px; font-size: 12px; }
 .share-report-preview {
-  box-sizing: border-box;
-  height: 132px;
+  max-height: min(12rem, 40dvh);
   overflow: auto;
+  scrollbar-width: thin;
+  overscroll-behavior: contain;
   overflow-wrap: anywhere;
-  padding: 12px 14px;
+  padding: 8px 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   background: var(--ui-hover);
@@ -5773,7 +5776,6 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
 }
 .share-report-preview p { margin: 0; }
 .share-report-preview a { color: var(--qa-informative); text-decoration: underline; }
-.share-report-result > .button { justify-self: start; }
 .share-report-footer a { text-decoration: none; }
 .share-report-text-action {
   justify-self: start;
@@ -5799,8 +5801,6 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
   .share-report-body { padding-inline: 16px; }
 }
 @media (max-width: 420px) {
-  #shareReportModal.is-published .share-report-dialog { height: 450px; }
-  .share-report-preview { height: 154px; }
   .share-report-count { flex-basis: 100%; }
   .share-report-footer > .button { flex: 1 0 100%; justify-content: center; }
 }

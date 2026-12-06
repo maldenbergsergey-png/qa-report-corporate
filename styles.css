@@ -1,4 +1,4 @@
-@import url("/dialog-controls.css?v=1");
+@import url("/dialog-controls.css?v=2");
 
 :root {
   color-scheme: light;
@@ -508,15 +508,6 @@ body.focus-mode-active .floating-help-button {
 
 .button-success:hover {
   background: #216e4e;
-}
-
-.button-danger {
-  color: #fff;
-  background: var(--red);
-}
-
-.button-danger:hover {
-  background: #ae2e24;
 }
 
 .workspace {
@@ -4411,8 +4402,14 @@ body.resizing-code * {
 .selection-menu strong, .selection-menu-footer { flex-shrink: 0; }
 .selection-menu-footer { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 10px; margin-top: 8px; border-top: 1px solid var(--line); }
 .selection-menu-footer span, .selection-menu small { color: var(--muted); }
-.selection-toolbar .button-primary, .report-status-filter-bar .button-primary { background: var(--primary); color: #fff; border-color: var(--primary); }
-.selection-toolbar .button-primary:hover:not(:disabled), .report-status-filter-bar .button-primary:hover:not(:disabled) { background: var(--primary-hover); }
+.selection-toolbar .button-primary, .report-status-filter-bar .button-primary {
+  color: var(--button-primary-text);
+  background: var(--button-primary-bg);
+  border-color: var(--button-primary-bg);
+}
+.selection-toolbar .button-primary:hover:not(:disabled), .report-status-filter-bar .button-primary:hover:not(:disabled) {
+  background: var(--button-primary-hover-bg);
+}
 .selection-toolbar .selection-delete { color: var(--red); }
 .selection-toolbar .selection-exit {
   position: absolute;

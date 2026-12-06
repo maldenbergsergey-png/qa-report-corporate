@@ -796,11 +796,19 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 #workflow-dialog { width: min(440px, 92vw); color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
 #workflow-dialog h2 { margin-top: 0; font-size: 1.15rem; }
 #workflow-dialog::backdrop { background: #0008; }
-#workflow-controls #workflow-action, .decision-primary {min-height:36px;padding:7px 13px;border-radius:7px;border:1px solid var(--act-border);background:var(--act-fill);color:var(--act-ink);font-weight:650;white-space:nowrap}
-:root {--act-fill:var(--primary);--act-ink:#fff;--act-border:var(--primary);--act-hover:var(--primary-hover)}
-:root[data-theme="dark"] {--act-fill:#263d5b;--act-ink:#b9d7ff;--act-border:#5174a3;--act-hover:#314f76}
-:root[data-theme="graphite"] {--act-fill:#3d2a2e;--act-ink:#ffb5b1;--act-border:#82504f;--act-hover:#4d3236}
-#workflow-controls #workflow-action:hover:not(:disabled),button.decision-primary:hover:not(:disabled){background:var(--act-hover);color:var(--act-ink)}
+#workflow-controls #workflow-action, .decision-primary {
+  min-height: 36px;
+  padding: 7px 13px;
+  border-radius: 7px;
+  border: 1px solid var(--button-primary-bg);
+  background: var(--button-primary-bg);
+  color: var(--button-primary-text);
+  font-weight: 650;
+  white-space: nowrap;
+}
+#workflow-controls #workflow-action:hover:not(:disabled), .decision-primary:hover:not(:disabled) {
+  background: var(--button-primary-hover-bg);
+}
 #workflow-controls #workflow-action:focus-visible,.decision-primary:focus-visible {outline-offset:2px}
 .workflow-popover {min-width:245px}
 .workflow-popover select{font:inherit}

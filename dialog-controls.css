@@ -1,16 +1,39 @@
 :root {
   --primary: #0c66e4;
   --primary-hover: #0055cc;
+  --button-primary-bg: var(--primary);
+  --button-primary-hover-bg: var(--primary-hover);
+  --button-primary-text: #fff;
+  --button-secondary-bg: #e9f2ff;
+  --button-secondary-text: #0c66e4;
+  --button-secondary-hover-bg: #dce8f8;
+  --button-ghost-bg: transparent;
+  --button-ghost-text: #44546f;
+  --button-ghost-hover-bg: var(--button-secondary-hover-bg);
+  --button-danger-bg: var(--red, #c9372c);
+  --button-danger-text: #fff;
+  --button-danger-hover-bg: #ae2e24;
 }
 
 :root[data-theme="dark"] {
   --primary: #579dff;
   --primary-hover: #85b8ff;
+  --button-primary-text: #111827;
+  --button-secondary-bg: #243b5a;
+  --button-secondary-text: #85b8ff;
+  --button-secondary-hover-bg: #2d3b50;
+  --button-ghost-text: #c7d1e0;
 }
 
 :root[data-theme="graphite"] {
   --primary: #ef4444;
   --primary-hover: #ff5a5a;
+  --button-primary-text: #17191d;
+  --button-secondary-bg: #2a1f22;
+  --button-secondary-text: #ff6b6b;
+  --button-secondary-hover-bg: #2b3037;
+  --button-ghost-text: #d7dbe0;
+  --button-danger-text: #17191d;
 }
 
 .button {
@@ -26,27 +49,40 @@
 }
 
 .button-primary {
-  color: white;
-  background: var(--primary);
+  color: var(--button-primary-text);
+  background: var(--button-primary-bg);
 }
 
 .button-primary:hover {
-  background: var(--primary-hover);
+  background: var(--button-primary-hover-bg);
 }
 
 .button-secondary {
-  background: #e9f2ff;
-  color: #0c66e4;
+  color: var(--button-secondary-text);
+  background: var(--button-secondary-bg);
+}
+
+.button-secondary:hover {
+  background: var(--button-secondary-hover-bg);
 }
 
 .button-ghost {
-  background: transparent;
-  color: #44546f;
+  color: var(--button-ghost-text);
+  background: var(--button-ghost-bg);
 }
 
-.button-ghost:hover,
-.button-secondary:hover {
-  background: #dce8f8;
+.button-ghost:hover {
+  background: var(--button-ghost-hover-bg);
+}
+
+.button-danger {
+  color: var(--button-danger-text);
+  background: var(--button-danger-bg);
+}
+
+.button-danger:hover {
+  color: #fff;
+  background: var(--button-danger-hover-bg);
 }
 
 .field {
@@ -125,34 +161,18 @@
   font-size: 20px;
 }
 
-:root[data-theme="dark"] .button-ghost,
 :root[data-theme="dark"] .field span {
   color: #c7d1e0;
 }
 
-:root[data-theme="graphite"] .button-ghost,
 :root[data-theme="graphite"] .field span {
   color: #d7dbe0;
 }
 
-:root[data-theme="dark"] .button-secondary {
-  background: #243b5a;
-  color: #85b8ff;
-}
-
-:root[data-theme="graphite"] .button-secondary {
-  background: #2a1f22;
-  color: #ff6b6b;
-}
-
-:root[data-theme="dark"] .button-ghost:hover,
-:root[data-theme="dark"] .button-secondary:hover,
 :root[data-theme="dark"] .icon-button:hover {
   background: #2d3b50;
 }
 
-:root[data-theme="graphite"] .button-ghost:hover,
-:root[data-theme="graphite"] .button-secondary:hover,
 :root[data-theme="graphite"] .icon-button:hover {
   background: #2b3037;
 }

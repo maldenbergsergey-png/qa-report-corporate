@@ -1,4 +1,10 @@
 /* Shared wizard geometry and theme tokens in both editions. */
+/* The bug wizard uses its own accent for its actions and fields. */
+:is(#bugReportModal, #bugUploadConfirm, #bugBackgroundModal) {
+  --button-primary-bg: var(--primary);
+  --button-primary-hover-bg: var(--primary-hover);
+  --button-primary-text: #fff;
+}
 #bugReportModal { --primary: #ff193d; --primary-hover: #e81032; --surface-strong: color-mix(in srgb, var(--surface) 80%, var(--canvas)); padding: 20px; background: #060e19b8; backdrop-filter: blur(7px); }
 #bugReportModal .bug-report-modal { width: min(1000px, calc(100vw - 40px)); height: min(750px, calc(100dvh - 40px)); max-width: calc(100vw - 40px); max-height: calc(100dvh - 40px); border: 1px solid var(--line); border-radius: 8px; background: var(--surface); box-shadow: 0 24px 90px #0005; overflow: hidden; }
 #bugReportModal .bug-wizard-header { padding: 18px 24px; margin: 0; border-bottom: 1px solid var(--line); background: transparent; }

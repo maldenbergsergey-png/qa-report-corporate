@@ -1,6 +1,6 @@
 // Corporate navigation ALWAYS reaches the server's existing session gate.
 // No editor HTML, user data, login responses or API results are cached.
-const CACHE_NAME = 'qa-report-corporate-assets-v250';
+const CACHE_NAME = 'qa-report-corporate-assets-v251';
 const SHELL = [
   "/share-exclusions.js?v=1", "/share-exclusions.css?v=1",
   "/checklist-tags.js?v=14", "/checklist-tags.css?v=19",
@@ -9,7 +9,7 @@ const SHELL = [
   "/personal-mcp-settings.js?v=3",
   "/project-mcp-settings.js?v=4",
   "/corporate-profile.js?v=1",
-  "/dialog-controls.css?v=1", "/ui-radius.css?v=1", "/mcp-settings.css?v=6", "/mcp-settings.js?v=6", "/shared-mcp-setup.js?v=8",
+  "/dialog-controls.css?v=2", "/ui-radius.css?v=1", "/mcp-settings.css?v=6", "/mcp-settings.js?v=6", "/shared-mcp-setup.js?v=8",
   "/personal-cloud-client.js?v=3",
   "/shared-table-layout.js?v=9", "/retest.js?v=5", "/retest-timeline.css?v=1",
   "/status-palette.css?v=2",
@@ -17,7 +17,7 @@ const SHELL = [
   "/usage.js?v=2",
   "/bug-report.js?v=7", "/bug-rich-editor.js?v=9", "/bug-report-ui.js?v=40", "/tracker-links.js?v=6", "/bug-attachment-analysis.js?v=2",
   "/vendor/jszip/jszip.min.js", "/vendor/pdfjs/pdf.min.mjs", "/vendor/pdfjs/pdf.worker.min.mjs",
-  "/bug-wizard.css?v=25",
+  "/bug-wizard.css?v=26",
   "/jira-publication.js?v=7",
   "/dictation-input.js?v=2",
   "/bug-voice-input.js?v=5",
@@ -33,7 +33,7 @@ const SHELL = [
   "/checklist-table.js?v=4",
   "/icons/icon-192.png?v=2", "/icons/icon-512.png?v=2",
   "/icons/brand-light.png?v=2", "/icons/brand-dark.png",
-  '/report-view.css?v=16', '/report-view.js?v=30', '/styles.css?v=178', '/app.js?v=217', '/pwa.js?v=7',
+  '/report-view.css?v=16', '/report-view.js?v=30', '/styles.css?v=179', '/app.js?v=217', '/pwa.js?v=7',
   '/jira-markup-import.js?v=15', '/checklist-selection.js?v=7',
   '/checklist-numbering.js?v=4', '/release-notes.js?v=191',
   '/favicon.svg?v=2', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',

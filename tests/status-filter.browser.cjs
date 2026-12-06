@@ -51,10 +51,11 @@ async function main() {
   await page.goto(origin);
   await page.waitForSelector('#settingsButton');
   const taskColors = {
-    graphite: { accent: 'rgb(239, 68, 68)', fetch: 'rgb(42, 31, 34)' },
-    dark: { accent: 'rgb(87, 157, 255)', fetch: 'rgb(36, 59, 90)' },
+    graphite: { accent: 'rgb(239, 68, 68)', border: 'rgb(105, 117, 134)', hover: 'rgb(42, 31, 34)' },
+    dark: { accent: 'rgb(87, 157, 255)', border: 'rgb(100, 119, 149)', hover: 'rgb(36, 59, 90)' },
+    light: { accent: 'rgb(12, 102, 228)', border: 'rgb(115, 130, 154)', hover: 'rgb(233, 242, 255)' },
   };
-  for (const [theme, width] of [['graphite', 1440], ['graphite', 390], ['dark', 1440]]) {
+  for (const [theme, width] of [['graphite', 1440], ['graphite', 390], ['dark', 1440], ['light', 1440]]) {
     await page.evaluate(theme => applyTheme(theme), theme);
     const colors = taskColors[theme];
     await page.setViewportSize({ width, height: 900 });
@@ -71,7 +72,13 @@ async function main() {
     assert.equal(await panel.locator('.context-done').evaluate(button => getComputedStyle(button).backgroundColor), colors.accent);
     await issue.fill('QA-123');
     assert.equal(await fetch.isEnabled(), true);
-    assert.equal(await fetch.evaluate(button => getComputedStyle(button).backgroundColor), colors.fetch);
+    assert.deepEqual(await fetch.evaluate(button => {
+      const style = getComputedStyle(button);
+      return [style.backgroundColor, style.borderColor, Boolean(button.querySelector('svg'))];
+    }), ['rgba(0, 0, 0, 0)', colors.border, false]);
+    await fetch.hover();
+    assert.equal(await fetch.evaluate(button => getComputedStyle(button).backgroundColor), colors.hover);
+    await page.mouse.move(0, 0);
     const [fieldBox, buttonBox] = await Promise.all([issue.boundingBox(), fetch.boundingBox()]);
     assert.equal(fieldBox.height, buttonBox.height);
     if (width === 1440) assert.equal(fieldBox.y, buttonBox.y);

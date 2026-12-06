@@ -14,7 +14,16 @@
 #taskDetailsPanel input:focus { outline-offset: -2px; }
 #taskDetailsPanel .field input[aria-invalid="true"] { border-color: var(--red); }
 #taskDetailsPanel .field input[aria-invalid="true"]:focus { outline-color: var(--red); }
-.task-context-fetch { white-space: nowrap; }
+.task-context-fetch {
+  --task-fetch-border: #73829a;
+  border: 1px solid var(--task-fetch-border);
+  color: var(--ink);
+  background: transparent;
+  white-space: nowrap;
+}
+:root[data-theme="graphite"] .task-context-fetch { --task-fetch-border: #697586; }
+:root[data-theme="dark"] .task-context-fetch { --task-fetch-border: #647795; }
+.task-context-fetch:hover:not(:disabled) { background: var(--button-secondary-bg); }
 .task-context-fetch:disabled {
   border: 1px solid var(--line);
   color: var(--muted);

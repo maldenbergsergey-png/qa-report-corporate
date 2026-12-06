@@ -192,7 +192,7 @@ async function main() {
   assert.ok(!JSON.stringify(first).includes('QA-17'));
   const publication = [...publications.values()][0];
   await copyForJira(publication, 'STAGE', 'НЕ ОК', '#de350b',
-    'Пункты: OK — 2 · НЕ ОК — 1', 'Замечания описаны в отчёте по ссылке ниже:');
+    'Пункты: OK — 2 · НЕ ОК — 1', 'Пункты, требующие внимания, доступны по ссылке:');
   const dialog = page.locator('.share-report-dialog');
   assert.equal(await dialog.getByRole('heading', { name: 'Отчёт по ссылке', exact: true }).isVisible(), true);
   assert.equal(await dialog.getByRole('heading', { name: 'Комментарий для отчёта', exact: true }).isVisible(), true);
@@ -426,7 +426,7 @@ async function main() {
   assert.equal(comments.withoutOverall.split('\n\n')[0], '*Проверено на STAGE*');
   assert.doesNotMatch(await dialog.locator('#shareReportMeta').innerText(), /На доработке|Ретест/);
   await copyForJira(publication, 'STAGE', 'НЕ ОК', '#de350b',
-    'Пункты: OK — 2 · НЕ ОК — 2 · ТРЕБУЕТ УТОЧНЕНИЯ — 1', 'Замечания описаны в отчёте по ссылке ниже:');
+    'Пункты: OK — 2 · НЕ ОК — 2 · ТРЕБУЕТ УТОЧНЕНИЯ — 1', 'Пункты, требующие внимания, доступны по ссылке:');
   await page.click('#shareReportCopy');
   await checkClipboardText(`${origin}/shared-report/${publication.id}#${publication.replyToken}`);
   await update.click();

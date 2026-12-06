@@ -9800,7 +9800,7 @@ function sharedJiraComment(report, url) {
   }
   const summary = [...counts].filter(([, count]) => count)
     .map(([status, count]) => `${escapeHtml(status)} — ${count}`).join(" · ");
-  const detail = overallStatus === "НЕ ОК" ? "Замечания описаны в отчёте по ссылке ниже:"
+  const detail = overallStatus === "НЕ ОК" ? "Пункты, требующие внимания, доступны по ссылке:"
     : "Подробности проверки — в отчёте по ссылке ниже:";
   const body = `${detail}<br><a href="${escapeHtml(url)}">Открыть отчёт</a>`;
   const blocks = [heading.join("<br>"), ...(summary ? [`Пункты: ${summary}`] : []), body];

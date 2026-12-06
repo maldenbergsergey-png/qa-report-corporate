@@ -1,6 +1,6 @@
 // Corporate navigation ALWAYS reaches the server's existing session gate.
 // No editor HTML, user data, login responses or API results are cached.
-const CACHE_NAME = 'qa-report-corporate-assets-v286';
+const CACHE_NAME = 'qa-report-corporate-assets-v287';
 const SHELL = [
   "/share-exclusions.js?v=3", "/share-exclusions.css?v=5",
   "/checklist-tags.js?v=16", "/checklist-tags.css?v=21",
@@ -9,15 +9,15 @@ const SHELL = [
   "/personal-mcp-settings.js?v=3",
   "/project-mcp-settings.js?v=4",
   "/corporate-profile.js?v=1",
-  "/dialog-controls.css?v=2", "/ui-radius.css?v=1", "/ui-kit.css?v=11", "/ui-select.js?v=1", "/mcp-settings.css?v=6", "/mcp-settings.js?v=6", "/shared-mcp-setup.js?v=8",
+  "/dialog-controls.css?v=2", "/ui-radius.css?v=1", "/ui-kit.css?v=11", "/ui-select.js?v=2", "/mcp-settings.css?v=6", "/mcp-settings.js?v=6", "/shared-mcp-setup.js?v=8",
   "/personal-cloud-client.js?v=3",
   "/shared-table-layout.js?v=9", "/retest.js?v=5", "/retest-timeline.css?v=1",
   "/status-palette.css?v=2",
   "/jira-upload-client.js?v=1",
   "/usage.js?v=2",
-  "/bug-report.js?v=7", "/bug-rich-editor.js?v=9", "/bug-report-ui.js?v=40", "/tracker-links.js?v=6", "/bug-attachment-analysis.js?v=2",
+  "/bug-report.js?v=7", "/bug-rich-editor.js?v=9", "/bug-report-ui.js?v=41", "/tracker-links.js?v=6", "/bug-attachment-analysis.js?v=2",
   "/vendor/jszip/jszip.min.js", "/vendor/pdfjs/pdf.min.mjs", "/vendor/pdfjs/pdf.worker.min.mjs",
-  "/bug-wizard.css?v=27",
+  "/bug-wizard.css?v=28",
   "/jira-publication.js?v=7",
   "/dictation-input.js?v=4",
   "/bug-voice-input.js?v=5",
@@ -35,7 +35,7 @@ const SHELL = [
   "/icons/brand-light.png?v=2", "/icons/brand-dark.png",
   '/report-view.css?v=20', '/report-view.js?v=31', '/styles.css?v=199', '/app.js?v=235', '/pwa.js?v=7',
   '/jira-markup-import.js?v=15', '/checklist-selection.js?v=7',
-  '/checklist-numbering.js?v=4', '/release-notes.js?v=203',
+  '/checklist-numbering.js?v=4', '/release-notes.js?v=204',
   '/favicon.svg?v=2', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',
 ];
 self.addEventListener('install', event => {

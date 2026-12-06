@@ -19,13 +19,29 @@ const root = path.resolve(__dirname, ".."), output = path.resolve(root, "../arti
       await page.waitForFunction(() => !document.getElementById("bugProject").disabled);
       assert.equal(await page.locator("#loadBugContext").isDisabled(), true);
       const disabledAppearance = await page.locator('#loadBugContext').evaluate(el => { const style = getComputedStyle(el); return { background: style.backgroundColor, color: style.color, cursor: style.cursor }; });
-      assert.equal(disabledAppearance.cursor, 'not-allowed');
+      assert.equal(disabledAppearance.cursor, 'default');
       await page.locator('#loadBugContext').hover({force:true});
       assert.equal(await page.locator('#loadBugContext').evaluate(el => getComputedStyle(el).backgroundColor), disabledAppearance.background, 'Hover cannot make an unavailable action look active');
       await page.screenshot({path:path.join(output, `${theme}-target-disabled.png`)});
-      await page.fill("#bugProject", "APP"); await page.press("#bugProject", "Tab");
+      const projects = page.getByRole("listbox", { name: "Проект", exact: true });
+      const project = page.getByRole("combobox", { name: "Проект", exact: true });
+      await page.waitForFunction(() => document.getElementById("bugProjectOptions").options.length === 1);
+      await page.click("#toggleBugProjects");
+      await projects.getByRole("option", { name: "APP — Тестовый проект" }).waitFor();
+      await project.press("Escape");
+      assert.equal(await projects.isVisible(), false);
+      assert.equal(await page.locator("#bugReportModal").isVisible(), true);
+      await project.fill("Тестовый");
+      await projects.getByRole("option", { name: "APP — Тестовый проект" }).waitFor();
+      await project.press("ArrowDown");
+      await project.press("Enter");
+      assert.equal(await project.inputValue(), "APP");
       await page.waitForFunction(() => !document.getElementById("loadBugContext").disabled);
       assert.notEqual(await page.locator('#loadBugContext').evaluate(el => getComputedStyle(el).backgroundColor), disabledAppearance.background);
+      const projectBox = await project.boundingBox(), typeBox = await page.locator("#bugIssueTypeTrigger").boundingBox();
+      assert.equal(projectBox.y, typeBox.y);
+      assert.equal(projectBox.height, typeBox.height);
+      assert.ok(projectBox.x + projectBox.width < typeBox.x, "Project and type fit side by side");
       const size = async () => { const box = await page.locator(".bug-report-modal").boundingBox(); return [box.width, box.height]; };
       const originalSize = await size(); assert.deepEqual(originalSize, [1000, 750]);
       assert.equal(await page.locator('#cancelBugReport').isVisible(), false);
@@ -35,6 +51,9 @@ const root = path.resolve(__dirname, ".."), output = path.resolve(root, "../arti
       }), "The visible progress sequence is centered");
       await page.screenshot({ path: path.join(output, `${theme}-target.png`) });
       await page.click("#loadBugContext");
+      await page.waitForFunction(() => !document.getElementById("bugAiProfileTrigger").disabled);
+      await page.getByRole("combobox", { name: "Подключение ИИ" }).click();
+      await page.getByRole("option", { name: "ChatGPT · Тестовая модель" }).click();
       assert.equal(await page.locator('#bugContextHint').isVisible(), false);
       assert.equal(await page.locator('#bugPrepareDraft').isDisabled(), true, 'Standalone generation still needs a problem description');
       await page.fill("#bugContextText", "Объект не удаляется из избранного. Открыть подборщик, нажать удалить. Ожидается удаление объекта.");
@@ -45,8 +64,8 @@ const root = path.resolve(__dirname, ".."), output = path.resolve(root, "../arti
       assert.ok(afterResize.height > beforeResize.height + 40, 'Native vertical resizing works');
       assert.ok(tools.y >= afterResize.y + afterResize.height, 'Recording controls flow below the resized field');
       assert.deepEqual(await size(), originalSize);
-      const footerHeights = await page.locator('.bug-wizard-footer .button').evaluateAll(els => els.filter(el => el.getClientRects().length).map(el => el.getBoundingClientRect().height));
-      assert.ok(footerHeights.every(height => Math.abs(height - 42) < .1), 'All footer actions have identical height');
+      const footerMatchesKit = await page.locator('.bug-wizard-footer .button').evaluateAll(els => els.filter(el => el.getClientRects().length).every(el => Math.abs(el.getBoundingClientRect().height - parseFloat(getComputedStyle(el).getPropertyValue("--ui-control-height"))) < .1));
+      assert.ok(footerMatchesKit, 'Footer actions use the shared control height');
       await page.locator('#bugContextText').evaluate(el => el.style.height = '900px');
       await page.waitForFunction(() => parseFloat(document.getElementById('bugContextText').style.getPropertyValue('--bug-context-occlusion')) > 0);
       const bodyBox = await page.locator('.bug-report-body').boundingBox(), pinnedTools = await page.locator('.bug-context-dock').boundingBox(), footerBox = await page.locator('.bug-wizard-footer').boundingBox();
@@ -86,6 +105,9 @@ const root = path.resolve(__dirname, ".."), output = path.resolve(root, "../arti
       assert.equal(await page.locator("#bugRequiredFields [data-bug-value]").count(), 5);
       assert.equal(await page.locator(".bug-optional-badge").count(), 0);
       assert.equal(await page.locator(".bug-rich-toolbar").count(), 4);
+      await page.getByRole("combobox", { name: "Приоритет", exact: true }).click();
+      await page.getByRole("option", { name: "Обычный", exact: true }).click();
+      assert.equal(await page.inputValue('[data-bug-value="priority"]'), "2");
       // Real divider dragging changes the two columns and preserves edited values.
       const divider = page.locator('#bugDraftResize'), left = page.locator('.bug-draft-content'), right = page.locator('.bug-draft-parameters');
       const beforeColumns = [await left.boundingBox(), await right.boundingBox()], handle = await divider.boundingBox();
@@ -204,6 +226,17 @@ const root = path.resolve(__dirname, ".."), output = path.resolve(root, "../arti
       assert.equal(await page.inputValue("#bugContextText"), ""); assert.equal(await page.locator(".bug-extra-file").count(), 0);
       assert.deepEqual(errors, []); await context.close();
     }
+    const offlineContext = await browser.newContext({ serviceWorkers: "block" });
+    await offlineContext.route(/\/api\/(agent\/status|jira\/connections)$/, route => route.fulfill({ json: { connected: false, devices: [], instances: [] } }));
+    const offline = await offlineContext.newPage();
+    await offline.goto(fixture.origin);
+    await offline.click("#reportMenuButton"); await offline.click("#openStandaloneBugReport");
+    const offlineConnection = offline.getByRole("combobox", { name: "Система задач" });
+    await offlineConnection.getByText("Нет подключённых систем", { exact: true }).waitFor();
+    assert.equal(await offlineConnection.isDisabled(), true);
+    assert.equal(await offline.locator("#bugConnectionStatus").isVisible(), false);
+    assert.equal(await offline.locator("#loadBugContext").isDisabled(), true);
+    await offlineContext.close();
     const remoteContext = await browser.newContext({ viewport: { width: 1280, height: 960 }, serviceWorkers: "block" });
     const remotePage = await remoteContext.newPage(); await remotePage.goto(fixture.origin);
     await remotePage.waitForFunction(() => typeof draft !== "undefined" && document.querySelector(".row-menu-button"));
@@ -380,7 +413,12 @@ const root = path.resolve(__dirname, ".."), output = path.resolve(root, "../arti
     await retryPage.goto(failedAi.origin); await retryPage.click('#reportMenuButton'); await retryPage.click('#openStandaloneBugReport'); await retryPage.locator('[name="bugCreationMode"][value="standalone"]').check();
     await retryPage.waitForFunction(() => !document.getElementById('bugProject').disabled);
     await retryPage.fill('#bugProject', 'APP'); await retryPage.press('#bugProject', 'Tab');
-    await retryPage.waitForFunction(() => !document.getElementById('loadBugContext').disabled); await retryPage.click('#loadBugContext');
+    await retryPage.waitForFunction(() => !document.getElementById('loadBugContext').disabled);
+    const narrowProject = await retryPage.locator("#bugProject").boundingBox(), narrowType = await retryPage.locator("#bugIssueTypeTrigger").boundingBox();
+    assert.equal(narrowProject.x, narrowType.x);
+    assert.equal(narrowProject.width, narrowType.width);
+    assert.ok(narrowProject.y + narrowProject.height < narrowType.y, "Narrow layouts stack the fields");
+    await retryPage.click('#loadBugContext');
     await retryPage.fill('#bugContextText', 'Контекст после ошибки должен сохраниться.'); await retryPage.click('#bugPrepareDraft');
     await retryPage.waitForFunction(() => document.getElementById('bugReportState').classList.contains('error') && document.querySelector('.bug-report-modal').dataset.generating === 'false');
     assert.equal(await retryPage.locator('.bug-report-modal').getAttribute('data-step'), '2');
@@ -414,7 +452,9 @@ const root = path.resolve(__dirname, ".."), output = path.resolve(root, "../arti
         } else {
           await p.waitForFunction(() => document.getElementById('bugReportMessage').textContent.includes('больше недоступен'));
           assert.equal(await p.locator('#bugIssueType').inputValue(), '');
-          await p.selectOption('#bugIssueType','1'); await p.waitForFunction(() => !document.getElementById('loadBugContext').disabled);
+          await p.getByRole("combobox", { name: "Тип задачи" }).click();
+          await p.getByRole("option", { name: "Ошибка", exact: true }).click();
+          await p.waitForFunction(() => !document.getElementById('loadBugContext').disabled);
         }
       } finally { await ctx.close(); await new Promise(resolve => startup.server.close(resolve)); }
     }

@@ -32,59 +32,84 @@
     list.style.top = `${placeAbove ? anchor.top - gap - list.offsetHeight : anchor.bottom + gap}px`;
   }
 
-  function create({ id, position = positionInViewport, isVisible = () => true, beforeOpen = () => {} }) {
+  function create({ id, container = document.body, position = positionInViewport, isVisible = () => true, beforeOpen = () => {} }) {
     const list = document.createElement("div");
     list.id = id;
     list.className = "ui-select-list";
     list.setAttribute("role", "listbox");
     list.hidden = true;
-    document.body.append(list);
+    container.append(list);
     let active;
 
-    function enhance(select, { variant, minWidth = 0, optionMarker, syncTrigger }) {
-      const trigger = document.createElement("button");
-      trigger.type = "button";
-      trigger.classList.add("ui-select-trigger", variant);
+    function enhance(select, { variant, minWidth = 0, optionMarker, syncTrigger, input, toggle, placeholder = "", emptyText = "" }) {
+      const trigger = input || document.createElement("button");
+      const button = toggle || trigger;
+      if (!input) {
+        trigger.type = "button";
+        trigger.classList.add("ui-select-trigger", variant);
+        trigger.setAttribute("aria-label", select.getAttribute("aria-label"));
+      }
       trigger.setAttribute("role", "combobox");
       trigger.setAttribute("aria-controls", id);
-      trigger.setAttribute("aria-expanded", "false");
-      trigger.setAttribute("aria-label", select.getAttribute("aria-label"));
+      if (toggle) toggle.setAttribute("aria-controls", id);
       const label = document.createElement("span");
       label.className = "ui-select-label";
       const arrow = icon("m6 9 6 6 6-6");
       arrow.classList.add("ui-select-chevron");
-      trigger.append(label, arrow);
-      const control = { trigger, select, minWidth, optionMarker };
+      if (!input) trigger.append(label);
+      button.append(arrow);
+      const control = { trigger, button, select, minWidth, optionMarker, input, emptyText };
+      function setExpanded(expanded) {
+        trigger.setAttribute("aria-expanded", String(expanded));
+        if (toggle) toggle.setAttribute("aria-expanded", String(expanded));
+      }
+      control.setExpanded = setExpanded;
+      setExpanded(false);
       const sync = () => {
-        label.textContent = select.selectedOptions[0]?.label || "";
-        trigger.title = select.title || (trigger.matches(".field-select-trigger") ? label.textContent : "");
-        trigger.disabled = select.disabled;
+        if (input) {
+          button.disabled = input.disabled;
+        } else {
+          label.textContent = select.selectedOptions[0]?.label || placeholder;
+          trigger.title = select.title || (trigger.matches(".field-select-trigger") ? label.textContent : "");
+          trigger.disabled = select.disabled;
+          for (const attribute of ["aria-required", "aria-invalid", "aria-describedby"]) {
+            if (select.hasAttribute(attribute)) trigger.setAttribute(attribute, select.getAttribute(attribute));
+            else trigger.removeAttribute(attribute);
+          }
+        }
         if (trigger.disabled && active?.trigger === trigger) close();
         syncTrigger?.(trigger);
       };
       const open = () => { if (active?.trigger !== trigger) show(control); };
       sync();
-      trigger.addEventListener("click", () => {
+      button.addEventListener("click", () => {
         if (active?.trigger === trigger) close();
         else open();
       });
+      if (input) {
+        button.addEventListener("mousedown", event => event.preventDefault());
+        const filter = () => show(control, input.value.trim().toLocaleLowerCase());
+        input.addEventListener("input", event => { if (!event.isComposing) filter(); });
+        input.addEventListener("compositionend", filter);
+      }
       trigger.addEventListener("keydown", event => handleKey(event, control));
       select.addEventListener("change", sync);
       select.closest("dialog")?.addEventListener("close", () => {
         if (active?.trigger === trigger) close();
       });
-      select.after(trigger);
+      if (!input) select.after(trigger);
       select.hidden = true;
-      return { trigger, sync, open };
+      const refresh = () => { if (active?.trigger === trigger) show(control, active.query); };
+      return { trigger, sync, open, refresh };
     }
 
-    function show(control) {
-      const { trigger, select, optionMarker } = control;
+    function show(control, query = "") {
+      const { trigger, select, optionMarker, input, emptyText } = control;
       if (trigger.disabled) return;
       close();
       beforeOpen();
-      const options = [...select.options].filter(option => !option.disabled && !option.hidden);
-      if (!options.length) return;
+      const options = [...select.options].filter(option => !option.disabled && !option.hidden && option.label.toLocaleLowerCase().includes(query));
+      if (!options.length && !emptyText) return;
       list.setAttribute("aria-label", trigger.getAttribute("aria-label"));
       list.removeAttribute("data-keyboard");
       const items = options.map((option, index) => {
@@ -92,7 +117,7 @@
         item.id = `${id}-${index}`;
         item.className = "ui-select-option";
         item.setAttribute("role", "option");
-        item.setAttribute("aria-selected", String(option.selected));
+        item.setAttribute("aria-selected", String(input ? option.value === input.value.trim() : option.selected));
         if (optionMarker) item.append(optionMarker(option));
         const label = document.createElement("span");
         label.className = "overall-status-label";
@@ -104,14 +129,23 @@
       const dialog = trigger.closest("dialog[open]");
       if (dialog) dialog.append(list);
       list.replaceChildren(...items);
-      active = { ...control, options, items, index: -1, search: "", lastKey: 0, dialog };
+      if (!items.length) {
+        const empty = document.createElement("div");
+        empty.className = "ui-select-option";
+        empty.setAttribute("role", "option");
+        empty.setAttribute("aria-disabled", "true");
+        empty.textContent = emptyText;
+        list.append(empty);
+      }
+      active = { ...control, options, items, index: -1, search: "", lastKey: 0, dialog, query };
       trigger.focus({ preventScroll: true });
-      trigger.setAttribute("aria-expanded", "true");
+      control.setExpanded(true);
       list.hidden = false;
       layout();
       if (!active) return;
       list.scrollTop = 0;
-      highlight(Math.max(0, options.findIndex(option => option.selected)));
+      const selected = items.findIndex(item => item.getAttribute("aria-selected") === "true");
+      if (selected >= 0 || !input) highlight(Math.max(0, selected));
     }
 
     function layout() {
@@ -130,6 +164,7 @@
       const { trigger, items } = active;
       items[active.index]?.removeAttribute("data-active");
       const item = items[index];
+      if (!item) return;
       active.index = index;
       item.setAttribute("data-active", "");
       trigger.setAttribute("aria-activedescendant", item.id);
@@ -141,22 +176,24 @@
 
     function close() {
       if (!active) return;
-      active.trigger.setAttribute("aria-expanded", "false");
+      active.setExpanded(false);
       active.trigger.removeAttribute("aria-activedescendant");
       list.hidden = true;
       list.replaceChildren();
-      if (active.dialog) document.body.append(list);
+      if (active.dialog) container.append(list);
       active = undefined;
     }
 
     function commit(index) {
-      const { select, options } = active;
+      const { select, options, input } = active;
       close();
+      if (!options[index]) return;
       const { value } = options[index];
-      if (value === select.value) return;
-      select.value = value;
-      select.dispatchEvent(new Event("input", { bubbles: true }));
-      select.dispatchEvent(new Event("change", { bubbles: true }));
+      const field = input || select;
+      if (!input && value === field.value) return;
+      field.value = value;
+      if (!input) field.dispatchEvent(new Event("input", { bubbles: true }));
+      field.dispatchEvent(new Event("change", { bubbles: true }));
     }
 
     function handleKey(event, control) {
@@ -168,7 +205,8 @@
         return;
       }
       if (key === "Escape" && !expanded) return;
-      const typing = key.length === 1 && key !== " ";
+      if (control.input && !(["ArrowDown", "ArrowUp"].includes(key) || expanded && ["Enter", "Escape"].includes(key))) return;
+      const typing = !control.input && key.length === 1 && key !== " ";
       if (!typing && !["ArrowDown", "ArrowUp", "Home", "End", "Enter", " ", "Escape"].includes(key)) return;
       event.preventDefault();
       event.stopPropagation();
@@ -181,8 +219,8 @@
         if (expanded) commit(index);
       } else if (key === "Home" || key === "End") {
         highlight(key === "Home" ? 0 : options.length - 1);
-      } else if (expanded && (key === "ArrowDown" || key === "ArrowUp")) {
-        highlight(Math.max(0, Math.min(options.length - 1, index + (key === "ArrowDown" ? 1 : -1))));
+      } else if ((expanded || control.input && index < 0) && (key === "ArrowDown" || key === "ArrowUp")) {
+        highlight(index < 0 ? key === "ArrowDown" ? 0 : options.length - 1 : Math.max(0, Math.min(options.length - 1, index + (key === "ArrowDown" ? 1 : -1))));
       } else if (typing) {
         const letter = key.toLocaleLowerCase();
         const now = performance.now();
@@ -201,8 +239,8 @@
       if (event.target.closest('[role="option"]')) event.preventDefault();
     });
     document.addEventListener("pointerdown", event => {
-      if (active && !active.trigger.contains(event.target) && !list.contains(event.target)) close();
-    });
+      if (active && !active.trigger.contains(event.target) && !active.button.contains(event.target) && !list.contains(event.target)) close();
+    }, true);
     document.addEventListener("focusin", event => {
       if (active && event.target !== active.trigger) close();
     });

@@ -144,6 +144,7 @@
     });
   }
   function steps(step = 1) {
+    bugSelect.close();
     state.step = typeof step === "boolean" ? step ? 3 : 1 : step;
     const modal = $("bugReportModal").querySelector("[role=dialog]");
     modal.dataset.step = state.step;
@@ -184,14 +185,20 @@
     const locked = state.busy || Boolean(state.pending || state.created);
     const chosen = Boolean(target().mode);
     $("bugTargetChoiceHint").hidden = chosen;
-    for (const id of ["bugProject", "bugParent", "bugIssueType"]) $(id).disabled = locked || !chosen;
+    $("bugJiraConnection").disabled = locked || !state.ready;
+    $("bugCreationMode").disabled = locked || !state.ready;
+    $("bugAiProfile").disabled = locked || !state.profiles.length;
+    for (const id of ["bugProject", "bugParent", "bugIssueType"]) $(id).disabled = locked || !state.ready || !chosen;
+    projectPicker.sync();
     $("loadBugContext").disabled = locked || !state.ready || !state.fields || !target().issueTypeId || state.loadedTarget !== JSON.stringify(target());
     $("bugConnectionStatus").hidden = !state.ready;
     $("bugBack").disabled = locked || voiceActive();
     $("bugManualDraft").disabled = locked || voiceActive() || state.filesLoading;
     $("bugReviewDraft").disabled = locked || voiceActive();
     $("bugPrepareDraft").disabled = locked || voiceActive() || state.filesLoading || Boolean(state.profiles.length && needsContext());
-    $("bugPrepareDraft").textContent = state.busy && state.activity === "generating" ? "Формируется…" : state.profiles.length ? "Сформировать баг-репорт →" : "Заполнить баг-репорт →";
+    const prepare = $("bugPrepareDraft"), generating = state.busy && state.activity === "generating";
+    prepare.replaceChildren(generating ? "Формируется…" : state.profiles.length ? "Сформировать баг-репорт" : "Заполнить баг-репорт");
+    if (!generating) prepare.append(uiIcon("arrow-right"));
   }
   function busy(value, text, activity = "loading") {
     state.busy = value;
@@ -211,7 +218,6 @@
     $("generateBugDraft").disabled = value || Boolean(state.created || state.pending) || voiceActive() || !state.profiles.length;
     $("generateBugDraft").textContent = value && activity === "generating" ? "Формируется…" : "Пересобрать с ИИ";
     if (!(value && activity === "generating")) $("generateBugDraft").prepend(uiIcon("link"));
-    $("bugAiProfile").disabled = value || Boolean(state.created || state.pending);
     $("bugAiAttachments").disabled = value || Boolean(state.created || state.pending) || voiceActive() || !state.profiles.length;
     $("closeBugReport").disabled = $("cancelBugReport").disabled = value && state.creating && !state.created;
     $("closeBugDock").disabled = $("closeBugReport").disabled;
@@ -274,10 +280,19 @@
     if (operation ? current.closed : state !== current) throw new Error("Окно закрыто");
     return poll(queued.jobId, current, signal, Boolean(operation));
   }
+  let bugSelect, connectionPicker, projectPicker;
+  function designSelect(select, label, placeholder) {
+    select.setAttribute("aria-label", label);
+    const picker = bugSelect.enhance(select, { variant: "field-select-trigger", placeholder });
+    if (select.id) picker.trigger.id = select.id + "Trigger";
+    const observer = new MutationObserver(picker.sync);
+    observer.observe(select, { childList: true, attributes: true, attributeFilter: ["disabled", "aria-invalid"] });
+    return picker;
+  }
   function selectOptions(select, list, selected = "", emptyLabel = "Выберите…") {
     select.replaceChildren(new Option(emptyLabel, ""));
     list.forEach(item => select.add(new Option(item.label || item.name, item.value || item.id)));
-    select.value = selected;
+    select.value = [...select.options].some(option => option.value === String(selected)) ? selected : "";
   }
   function invalidate() {
     if (!state || state.busy || state.pending || state.created) return;
@@ -291,11 +306,19 @@
     message(""); targetControls();
   }
   async function loadProjects() {
-    if (!target().mode) return;
-    const url = target().baseUrl;
+    const current = state, { baseUrl: url, provider, mode } = target();
+    if (!current?.ready) return;
+    const connection = $("bugJiraConnection").value;
+    if (current.projectConnection !== connection) {
+      current.projectConnection = connection;
+      $("bugProjectOptions").replaceChildren();
+      projectPicker.refresh();
+    }
+    if (mode !== "standalone") return;
     const result = await job("/api/jira/issue-projects", { baseUrl: url });
-    if (target().baseUrl !== url) return;
+    if (state !== current || target().baseUrl !== url || target().provider !== provider) return;
     $("bugProjectOptions").replaceChildren(...result.projects.map(p => new Option(`${p.key} — ${p.name}`, p.key)));
+    projectPicker.refresh();
   }
   function parentConnection(required = false) {
     if (!state || state.busy || state.pending || state.created || target().mode !== "subtask") return true;
@@ -306,7 +329,7 @@
       if (required) message(api.bugStatus ? "Подключите Jira родительской задачи в настройках приложения." : "Добавьте подключение сервера родительской задачи в QA Report Connect.", true);
       return false;
     }
-    if ($("bugJiraConnection").value !== selected) { $("bugJiraConnection").value = selected; invalidate(); loadProjects().catch(() => {}); }
+    if ($("bugJiraConnection").value !== selected) { $("bugJiraConnection").value = selected; connectionPicker.sync(); invalidate(); loadProjects().catch(() => {}); }
     return true;
   }
   async function loadContext() {
@@ -347,7 +370,7 @@
     for (const key of Object.keys(state.mapping)) if (!allowed.some(f => f.id === state.mapping[key])) state.mapping[key] = "";
     const container = $("bugMappingFields"); container.replaceChildren();
     for (const [key, title] of Object.entries({ preconditions: "Предусловия", steps: "Шаги воспроизведения", expected: "Ожидаемый результат", actual: "Фактический результат" })) {
-      const label = document.createElement("label"); label.className = "field";
+      const label = document.createElement("div"); label.className = "field";
       const span = document.createElement("span"); span.textContent = title;
       const select = document.createElement("select"); select.dataset.bugMapping = key;
       selectOptions(select, allowed.map(f => ({ value: f.id, label: f.name })), state.mapping[key], "В описание");
@@ -360,11 +383,11 @@
         const all = read(MAPPING_KEY, {}); all[mappingKey()] = mapping; localStorage.setItem(MAPPING_KEY, JSON.stringify(all));
         if (state.generated) message("Соответствие сохранено. Для заполнения новых полей повторите генерацию.");
       });
-      label.append(span, select); container.append(label);
+      label.append(span, select); designSelect(select, title); container.append(label);
     }
   }
   function catalogField(field) {
-    return ["select", "multi"].includes(field.kind) && (["versions", "fixVersions", "components"].includes(field.id)
+    return field.kind === "multi" || field.kind === "select" && (["versions", "fixVersions", "components"].includes(field.id)
       || ["version", "component"].includes(field.schema.type) || ["version", "component"].includes(field.schema.items));
   }
   const versionField = field => ["versions", "fixVersions"].includes(field.id) || field.schema.type === "version" || field.schema.items === "version";
@@ -383,7 +406,7 @@
     search.setAttribute("aria-required", String(field.required && !field.hasDefaultValue));
     const clear = document.createElement("button"); clear.type = "button"; clear.className = "bug-user-clear"; clear.textContent = "×"; clear.setAttribute("aria-label", `Очистить поле «${field.name}»`);
     const toggle = document.createElement("button"); toggle.type = "button"; toggle.className = "bug-user-toggle"; toggle.append(uiIcon("chevron-down")); toggle.setAttribute("aria-label", `Показать варианты поля «${field.name}»`); toggle.setAttribute("aria-expanded", "false");
-    const list = document.createElement("div"); list.className = "bug-user-results"; list.id = `bug-user-results-${field.id}`; list.setAttribute("role", "listbox"); list.hidden = true;
+    const list = document.createElement("div"); list.className = "bug-user-results ui-select-list"; list.id = `bug-user-results-${field.id}`; list.setAttribute("role", "listbox"); list.setAttribute("aria-labelledby", title.id); list.hidden = true;
     if (control.multiple) list.setAttribute("aria-multiselectable", "true");
     search.setAttribute("aria-controls", list.id); toggle.setAttribute("aria-controls", list.id);
     const hint = document.createElement("small"); hint.className = "bug-user-hint"; hint.id = `bug-user-hint-${field.id}`; hint.setAttribute("role", "status"); search.setAttribute("aria-describedby", hint.id);
@@ -417,8 +440,9 @@
     function results(values) {
       options = values; list.replaceChildren(); active = -1;
       values.forEach((option, i) => {
-        const button = document.createElement("button"); button.type = "button"; button.tabIndex = -1; button.setAttribute("role", "option"); button.id = `${list.id}-${i}`;
-        button.setAttribute("aria-selected", String(selected().some(o => o.value === option.value))); button.textContent = option.create ? `Добавить «${option.value}»` : option.label;
+        const button = document.createElement("button"); button.type = "button"; button.className = "ui-select-option"; button.tabIndex = -1; button.setAttribute("role", "option"); button.id = `${list.id}-${i}`;
+        const text = document.createElement("span"); text.className = "overall-status-label"; text.textContent = option.create ? `Добавить «${option.value}»` : option.label;
+        button.setAttribute("aria-selected", String(selected().some(o => o.value === option.value))); button.append(text, uiIcon("check"));
         button.addEventListener("pointerdown", event => event.preventDefault()); button.addEventListener("click", () => pick(option)); list.append(button);
       });
       if (!values.length || document.activeElement !== search) { dismiss(); return; }
@@ -527,11 +551,11 @@
   function fieldControl(field) {
     const person = ["user", "users"].includes(field.kind);
     const picker = person || Bugs.isLabelField(field) || catalogField(field);
-    const label = document.createElement(picker || field.kind === "textarea" || Object.values(state.mapping).includes(field.id) && field.kind === "text" ? "div" : "label"); label.className = "field bug-jira-field"; label.dataset.bugField = field.id;
+    const label = document.createElement("div"); label.className = "field bug-jira-field"; label.dataset.bugField = field.id;
     const title = document.createElement("span"); title.className = "bug-field-title"; title.textContent = field.name;
     if (field.required) { const badge = document.createElement("small"); badge.className = "bug-required-badge"; badge.textContent = "*"; title.append(badge); }
     label.append(title);
-    let control;
+    let control, updateChild;
     if (field.kind === "unsupported") {
       const hint = document.createElement("p"); hint.className = "settings-note";
       hint.textContent = field.required && !field.hasDefaultValue ? "Это обязательное поле пока нельзя заполнить здесь. Создайте задачу в выбранной системе и перенесите подготовленный текст." : "Это поле можно заполнить после создания задачи.";
@@ -551,9 +575,10 @@
       }
       if (field.kind === "cascade") {
         const child = document.createElement("select"); child.dataset.cascadeChild = field.id;
-        selectOptions(child, []);
-        control.addEventListener("change", () => selectOptions(child, field.allowedValues.find(v => v.value === control.value)?.children || []));
+        updateChild = () => selectOptions(child, field.allowedValues.find(v => v.value === control.value)?.children || [], "", "Подвариант");
+        control.addEventListener("change", updateChild);
         label.append(control, child);
+        designSelect(child, `${field.name} · подвариант`);
       }
     } else if (field.kind === "textarea" || field.id !== "summary" && Object.values(state.mapping).includes(field.id) && field.kind === "text") { control = document.createElement("textarea"); control.rows = field.id === "description" ? 10 : 4; }
     else { control = document.createElement("input"); control.type = field.kind === "number" ? "number" : field.kind === "date" ? "date" : field.kind === "datetime" ? "datetime-local" : "text"; if (field.kind === "number") control.step = "any"; }
@@ -568,10 +593,12 @@
       else if (typeof value === "string" || typeof value === "number") control.value = value;
       else if (value && typeof value === "object") control.value = value.id || value.accountId || value.name || "";
     }
+    updateChild?.();
     const edited = () => { control.dataset.bugTouched = "true"; label.classList.remove("bug-field-error"); label.querySelector(".bug-error-text")?.remove(); label.querySelectorAll("[aria-invalid]").forEach(el => el.removeAttribute("aria-invalid")); };
     control.addEventListener("input", edited); control.addEventListener("change", edited);
     if (field.kind !== "cascade") label.append(control);
     if (picker) label.append(autocompletePicker(field, control, title));
+    else if (control.matches("select")) designSelect(control, field.name);
     if (control.tagName === "TEXTAREA" && field.id !== "environment") richField(control);
     return label;
   }
@@ -1194,6 +1221,9 @@
     for (const id of ["bugTypeRow", "bugEditor", "bugCreatedResult", "bugParentSummary", "bugMissingInformation"]) $(id).hidden = true;
     $("bugTargetSection").hidden = false;
     $("loadBugFields").hidden = true; $("bugIssueType").replaceChildren(); $("bugProjectOptions").replaceChildren();
+    selectOptions($("bugJiraConnection"), [], "", "Проверяем подключение…");
+    $("bugProject").value = $("bugParent").value = "";
+    $("bugParentField").hidden = true; $("bugProjectField").hidden = false;
     steps(false); $("bugFooterHint").textContent = "Выберите место создания и нажмите «Продолжить»."; $("cancelBugReport").textContent = "Отмена";
     $("bugTargetSection").open = true; $("bugTargetSummary").textContent = "Куда создать баг";
     obscureWorkspace();
@@ -1255,7 +1285,12 @@
       }
       if (!state.busy) message(state.created ? state.uploadsPending ? "Баг создан. Повторите загрузку вложений или добавьте файлы вручную в задачу." : "Файлы загружены. Осталось добавить ссылки в текст бага." : state.pending ? "Проверим результат предыдущего создания." : "");
       (document.querySelector('[name="bugCreationMode"]:checked') || document.querySelector('[name="bugCreationMode"]')).focus();
-    } catch (error) { if (state === current) message(error.message, true); }
+    } catch (error) {
+      if (state === current) {
+        if (!state.ready) selectOptions($("bugJiraConnection"), [], "", "Нет подключённых систем");
+        message(error.message, true);
+      }
+    }
     finally { if (state === current && state.activity === "initializing") busy(false); }
   }
   function unfinished(current = state) { return Boolean(current?.created && (current.created.attachmentsPending || current.created.evidencePending)); }
@@ -1267,6 +1302,7 @@
     workspaceObscured.forEach(([node]) => { node.inert = true; });
   }
   function syncBugWindows() {
+    if ($("bugReportModal").hidden || !$("bugUploadConfirm").hidden) bugSelect.close();
     const visible = ["bugReportModal", "bugBackgroundModal", "bugUploadConfirm"].some(id => !$(id).hidden);
     if (visible) obscureWorkspace();
     else { workspaceObscured?.forEach(([node, inert]) => { node.inert = inert; }); workspaceObscured = null; }
@@ -1397,6 +1433,23 @@
   }
   function init(adapter) {
     api = adapter;
+    const wizard = $("bugReportModal"), body = wizard.querySelector(".bug-report-body");
+    bugSelect = window.QaReportSelect.create({
+      id: "bugSelectList",
+      container: wizard.querySelector(".bug-report-modal"),
+      isVisible(trigger, bounds) {
+        const viewport = body.getBoundingClientRect();
+        return !trigger.closest("[inert]") && bounds.bottom > viewport.top && bounds.top < viewport.bottom;
+      },
+    });
+    connectionPicker = designSelect($("bugJiraConnection"), "Система задач");
+    designSelect($("bugIssueType"), "Тип задачи", "Выберите тип задачи");
+    designSelect($("bugAiProfile"), "Подключение ИИ");
+    projectPicker = bugSelect.enhance($("bugProjectOptions"), {
+      input: $("bugProject"), toggle: $("toggleBugProjects"), emptyText: "Введите ключ проекта вручную.",
+    });
+    body.addEventListener("scroll", bugSelect.layout, { passive: true });
+    window.addEventListener("resize", bugSelect.layout);
     recovery = recoverOperations().catch(() => {});
     const columns = $("bugEditor").querySelector(".bug-draft-columns"), divider = $("bugDraftResize");
     let draftRatio = read(LAYOUT_KEY, 65), drag = null;
@@ -1499,7 +1552,7 @@
       }
     });
     for (const id of ["bugJiraConnection", "bugCreationMode", "bugProject", "bugParent"]) $(id).addEventListener("change", invalidate);
-    for (const id of ["bugJiraConnection", "bugCreationMode"]) $(id).addEventListener("change", () => { loadProjects().catch(error => message(error.message, true)); });
+    for (const id of ["bugJiraConnection", "bugCreationMode"]) $(id).addEventListener("change", () => { loadProjects().catch(() => {}); });
     $("bugParent").addEventListener("input", () => parentConnection());
     for (const id of ["bugJiraConnection", "bugCreationMode", "bugProject", "bugParent"]) $(id).addEventListener("change", () => {
       if (!state || state.busy || state.created || state.pending) return;

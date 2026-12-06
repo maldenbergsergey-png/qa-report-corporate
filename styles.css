@@ -5918,7 +5918,7 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
   .report-title-button:hover { background-color: var(--ui-hover); }
 }
 .report-title-button:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: 2px; }
-.report-title-input { display: block; width: 100%; max-height: 50vh; padding: 3px 8px; border: 1px solid var(--primary); border-radius: 6px; color: var(--ink); background: var(--surface); overflow-wrap: anywhere; resize: none; }
+.report-title-input { display: block; width: 100%; max-height: 50vh; padding: 3px 8px; border: 1px solid; border-radius: var(--radius-control); overflow-wrap: anywhere; resize: none; }
 .report-title-input[hidden], .context-popover[hidden], .report-filter-trailing[hidden] { display: none !important; }
 .report-editor-dock { gap: 0; padding: 0; border: 0; border-radius: 0; background: var(--canvas); }
 .report-context { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 24px; padding: 0 0 10px; border-bottom: 1px solid var(--line); }

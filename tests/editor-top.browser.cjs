@@ -75,6 +75,19 @@ async function main() {
     assert.equal(await themeToggle.locator('use').getAttribute('href'), '#icon-sun');
     await page.mouse.move(0, 0);
     await page.waitForFunction(() => getComputedStyle(document.getElementById('headerThemeToggle')).backgroundColor === 'rgba(0, 0, 0, 0)');
+    await page.locator('#reportTitleButton').press('Enter');
+    const title = page.locator('#reportTitleInput');
+    const titleStyle = await title.evaluate(node => {
+      const style = getComputedStyle(node);
+      const field = getComputedStyle(document.getElementById('reportRelease'));
+      return {
+        matchesField: ['borderColor', 'borderRadius', 'color', 'backgroundColor'].every(property => style[property] === field[property]),
+        focus: [style.outlineStyle, style.outlineWidth, style.outlineOffset, style.boxShadow],
+      };
+    });
+    assert.equal(titleStyle.matchesField, true, `${theme}: the title matches standard field styles`);
+    assert.deepEqual(titleStyle.focus, ['solid', '2px', '-2px', 'none'], `${theme}: the title uses the inset focus outline`);
+    await title.press('Escape');
   }
   await themeToggle.click();
   await page.keyboard.press('ArrowDown');

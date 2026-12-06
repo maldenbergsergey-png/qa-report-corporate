@@ -140,7 +140,7 @@
 
 .qa-ui :is(.field, .task-context-dialog) :is(
   input:not([type="checkbox"], [type="radio"], [type="color"], [type="file"]), select, textarea),
-.qa-ui :is(#report-filter-source, #selectionSearch, .settings-curl-input) {
+.qa-ui :is(#report-filter-source, #selectionSearch, .settings-curl-input, .report-title-input) {
   min-width: 0;
   max-width: 100%;
   border-color: var(--ui-outline);
@@ -149,13 +149,14 @@
 }
 
 .qa-ui :is(.field, .task-context-dialog) :is(input, select, textarea):not(
-  [type="checkbox"], [type="radio"], [type="color"], [type="file"], :disabled, [readonly]):hover {
+  [type="checkbox"], [type="radio"], [type="color"], [type="file"], :disabled, [readonly]):hover,
+.qa-ui .report-title-input:hover {
   background-color: var(--ui-hover);
 }
 
 .qa-ui :is(.field, .task-context-dialog) :is(input, select, textarea):not(
   [type="checkbox"], [type="radio"], [type="color"], [type="file"]):focus,
-.qa-ui :is(#report-filter-source, #selectionSearch, .settings-curl-input):focus {
+.qa-ui :is(#report-filter-source, #selectionSearch, .settings-curl-input, .report-title-input):focus {
   outline: 2px solid var(--ui-focus);
   outline-offset: -2px;
   box-shadow: none;

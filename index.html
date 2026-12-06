@@ -10,7 +10,7 @@
     <script src="/pwa.js?v=7" defer></script>
     <script src="/usage.js?v=2" defer></script>
     <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=177" />
+    <link rel="stylesheet" href="/styles.css?v=178" />
     <link rel="stylesheet" href="/retest-timeline.css?v=1" />
     <link rel="stylesheet" href="/share-exclusions.css?v=1" />
     <link rel="stylesheet" href="/checklist-tags.css?v=19" />
@@ -339,23 +339,26 @@
               <div class="header-dropdown-menu header-dropdown-menu-right" id="publicationMenu" role="menu" aria-labelledby="publicationMenuButton" hidden>
                 <div class="publication-channel" id="trackerPublication" role="group" aria-labelledby="trackerPublicationName">
                   <div class="publication-status">
-                    <span id="trackerPublicationName" data-publication-name>В задачу</span><span aria-hidden="true">·</span><span data-publication-status role="status"></span>
+                    <h2 id="trackerPublicationName" class="publication-channel-name">В задачу</h2><span data-publication-status role="status"></span>
                   </div>
                   <ul class="publication-details" id="trackerPublicationDetails" hidden></ul>
                   <button class="header-dropdown-item" id="publishButton" type="button" role="menuitem" data-publication-action><svg class="ui-icon" aria-hidden="true"><use href="#icon-link"></use></svg><span class="primary-action-label">Указать задачу</span></button>
-                  <button class="header-dropdown-item" id="publishAgainButton" type="button" role="menuitem" hidden disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-redo"></use></svg><span>Опубликовать заново</span></button>
-                  <button class="header-dropdown-item" id="publishScopeAction" type="button" role="menuitem" hidden disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-list"></use></svg><span>Изменить состав публикации</span></button>
-                  <div class="publication-info" id="publicationInfo" hidden></div>
+                  <button class="header-dropdown-item" id="publishScopeAction" type="button" role="menuitem" data-publication-option data-publication-scope hidden disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-list"></use></svg><span>Изменить состав публикации</span></button>
+                  <button class="header-dropdown-item" id="publishAgainButton" type="button" role="menuitem" data-publication-option hidden disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-plus"></use></svg><span>Создать новую публикацию</span></button>
+                  <div id="publicationInfo" role="none" hidden></div>
                 </div>
                 <div class="publication-channel" id="linkPublication" role="group" aria-labelledby="linkPublicationName">
                   <div class="publication-status">
-                    <span id="linkPublicationName" data-publication-name>По ссылке</span><span aria-hidden="true">·</span><span data-publication-status role="status"></span>
+                    <h2 id="linkPublicationName" class="publication-channel-name">По ссылке</h2><span data-publication-status role="status"></span>
                   </div>
                   <ul class="publication-details" id="linkPublicationDetails" hidden></ul>
-                  <button class="header-dropdown-item" id="shareReportButton" type="button" role="menuitem" data-publication-action><svg class="ui-icon" aria-hidden="true"><use href="#icon-link"></use></svg><span class="primary-action-label">Создать ссылку</span></button>
+                  <button class="header-dropdown-item" id="shareReportButton" type="button" role="menuitem" data-publication-action><svg class="ui-icon" aria-hidden="true"><use href="#icon-send"></use></svg><span class="primary-action-label">Создать ссылку</span></button>
+                  <button class="header-dropdown-item" id="shareReportScopeAction" type="button" role="menuitem" data-publication-option data-publication-scope hidden disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-list"></use></svg><span>Изменить состав публикации</span></button>
+                  <button class="header-dropdown-item" id="shareReportNewLink" type="button" role="menuitem" data-publication-option hidden disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-plus"></use></svg><span>Создать новую публикацию</span></button>
+                  <button class="header-dropdown-item" id="shareReportCopyLink" type="button" role="menuitem" hidden disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-copy"></use></svg><span>Скопировать ссылку</span></button>
+                  <button class="header-dropdown-item" id="shareReportManageLink" type="button" role="menuitem" data-publication-option hidden disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg><span>Управлять ссылкой</span></button>
                   <a class="header-dropdown-item" id="shareReportOpenLink" role="menuitem" rel="noreferrer" hidden><svg class="ui-icon" aria-hidden="true"><use href="#icon-external"></use></svg><span>Открыть отчёт</span></a>
-                  <button class="header-dropdown-item" id="shareReportNewLink" type="button" role="menuitem" hidden disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-plus"></use></svg><span>Создать новую ссылку</span></button>
-                  <button class="header-dropdown-item" id="shareReportManageLink" type="button" role="menuitem" hidden disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-settings"></use></svg><span>Управлять ссылкой</span></button>
+                  <div class="publication-dates" id="shareReportPublicationDates" hidden></div>
                 </div>
               </div>
             </div>
@@ -1436,7 +1439,7 @@
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
     <script src="/checklist-numbering.js?v=4"></script>
-    <script src="/release-notes.js?v=190"></script>
+    <script src="/release-notes.js?v=191"></script>
     <script src="/jira-upload-client.js?v=1"></script>
     <script src="/jira-attachment-reuse.js?v=5"></script>
     <script src="/attachment-limits.js?v=1"></script>
@@ -1566,7 +1569,7 @@
     <script src="/personal-cloud-client.js?v=3"></script>
     <script src="/task-context-ui.js?v=5"></script>
     <script src="/retest.js?v=5"></script>
-    <script src="/app.js?v=216"></script>
+    <script src="/app.js?v=217"></script>
     <script src="/corporate-profile.js?v=1"></script>
     <script src="/shared-mcp-setup.js?v=8"></script>
     <script src="/local-import-client.js?v=14"></script>

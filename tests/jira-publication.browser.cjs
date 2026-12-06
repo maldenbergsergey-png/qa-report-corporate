@@ -226,7 +226,7 @@ let child, browser;
   assert.equal(await page.locator('#publishIncludeRetest').isChecked(), false);
   await page.click('#acceptPublishScopeButton');
   await page.waitForFunction(() => !publishInProgress);
-  assert.equal(creates, 1); assert.equal(await page.locator('#publishButton').innerText(), 'Открыть в Jira');
+  assert.equal(creates, 1); assert.equal(await page.locator('#trackerPublication [data-publication-status]').textContent(), 'Нет изменений');
   assert.equal(comments.get('10001'), preparedWiki, 'Jira receives the converted comment');
   await page.evaluate(() => {
     const publication = draft.jiraPublication;
@@ -241,9 +241,33 @@ let child, browser;
   const first = await page.evaluate(() => structuredClone(draft.jiraPublication));
   assert.equal(first.firstPublishedAt, '2026-10-08T09:01:00.000Z');
   assert.match(await page.locator('#publicationInfo').innerText(), /Опубликован/);
+  assert.equal(await page.locator('#publishButton').getAttribute('hidden'), '');
+  assert.equal(await page.locator('#trackerPublicationDetails').getAttribute('hidden'), '');
+  assert.equal(await page.locator('#publicationInfo a').textContent(), 'Открыть в Jira');
+  assert.equal(await page.locator('#publicationInfo a').getAttribute('href'), 'https://jira.example/browse/QA-1?focusedCommentId=10001#comment-10001');
   await page.click('#publishCancelButton');
+  await page.evaluate(() => {
+    const publication = draft.jiraPublication;
+    window.restorePublicationSnapshot = () => { draft.jiraPublication = publication; renderPublicationState(); };
+    draft.jiraPublication = { ...publication, split: true, parts: [publication.parts[0], null, { ...publication.parts[0], commentId: '10003' }] };
+    renderPublicationState();
+  });
+  await page.click('#publicationMenuButton');
+  assert.equal(await page.locator('#publishButton').textContent(), 'Продолжить публикацию');
+  assert.equal(await page.locator('#publishScopeAction').isVisible(), false);
+  const parts = page.locator('#publicationParts');
+  const openParts = page.locator('#trackerPublication').getByRole('menuitem', { name: 'Открыть в Jira' });
+  assert.equal(await parts.isVisible(), false);
+  await openParts.press('Enter');
+  assert.equal(await openParts.getAttribute('aria-expanded'), 'true');
+  assert.deepEqual(await parts.getByRole('menuitem').allTextContents(), ['Открыть часть 1', 'Открыть часть 3']);
+  await openParts.press('ArrowDown');
+  assert.equal(await page.evaluate(() => document.activeElement.textContent), 'Открыть часть 1');
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#publicationMenu').isVisible(), false);
+  await page.evaluate(() => window.restorePublicationSnapshot());
   await page.locator('.cell-editor').first().fill('PATCH /api/items/{itemId}');
-  await page.waitForFunction(() => document.querySelector('#publishButton').textContent === 'Обновить в Jira');
+  await page.waitForFunction(() => document.querySelector('#publishButton').textContent === 'Обновить отчёт');
   assert.equal(await page.locator('.publication-attention').isVisible(), true);
   await page.locator('#publicationMenuButton').press('ArrowDown');
   assert.equal(await page.evaluate(() => document.activeElement.id), 'publishButton');
@@ -253,7 +277,7 @@ let child, browser;
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#trackerPublicationDetails').isVisible(), false);
   await page.locator('.cell-editor').first().fill('GET /api/items/{id}');
-  await page.waitForFunction(() => document.querySelector('#publishButton').textContent === 'Открыть в Jira');
+  await page.waitForFunction(() => document.querySelector('#trackerPublication').dataset.state === 'current');
   await page.locator('.cell-editor').first().fill('PATCH /api/items/{itemId}');
   await page.click('#copyMenuButton'); await page.click('#publishExportButton');
   assert.equal(await page.locator('#publishIncludeRetest').isChecked(), false);
@@ -268,7 +292,7 @@ let child, browser;
   assert.equal(await page.evaluate(() => draft.jiraPublication.lastPublishedAt), '2026-10-08T10:00:00.000Z');
   await page.click('#publishCancelButton');
   await page.reload(); await page.waitForSelector('.cell-editor'); await prepare();
-  assert.equal(await page.locator('#publishButton').innerText(), 'Открыть в Jira');
+  assert.equal(await page.locator('#trackerPublication [data-publication-status]').textContent(), 'Нет изменений');
   await page.evaluate(() => openHistory());
   assert.equal(await page.locator('.history-publication-info a').first().getAttribute('href'), 'https://jira.example/browse/QA-1?focusedCommentId=10001#comment-10001');
   assert.match(await page.locator('.history-publication-info').first().innerText(), /Опубликован[\s\S]*Обновлён/);
@@ -286,7 +310,7 @@ let child, browser;
   await page.fill('#issueUrl', 'https://jira.example/browse/QA-2');
   assert.equal(await page.locator('#publishButton').innerText(), 'Опубликовать в Jira');
   await page.fill('#issueUrl', 'https://jira.example/browse/QA-1');
-  assert.equal(await page.locator('#publishButton').innerText(), 'Открыть в Jira');
+  assert.equal(await page.locator('#trackerPublication [data-publication-status]').textContent(), 'Нет изменений');
   // Publication bindings and attachment options survive the real local history round trip.
   const persisted = await page.evaluate(async () => {
     const document = structuredClone(draft), id = crypto.randomUUID();
@@ -308,8 +332,8 @@ let child, browser;
   assert.equal(JSON.stringify(persisted).includes('should-not-persist'), false);
   const screenshots = process.env.QA_REPORT_SCREENSHOTS;
   if (screenshots) fs.mkdirSync(screenshots, { recursive: true });
-  for (const width of [1440, 390]) for (const theme of ['light', 'dark', 'graphite']) {
-    await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
+  for (const width of [1440, 390, 320]) for (const theme of ['light', 'dark', 'graphite']) {
+    await page.setViewportSize({ width, height: width === 1440 ? 1000 : 844 });
     await page.evaluate(theme => document.documentElement.dataset.theme = theme, theme);
     const bounds = await page.locator('.report-heading').evaluate(node => [...node.querySelectorAll('button, a, time')].map(child => ({ left: child.getBoundingClientRect().left, right: child.getBoundingClientRect().right })));
     assert.ok(bounds.every(rect => rect.left >= 0 && rect.right <= width), `${theme}/${width}: heading overflow`);
@@ -321,7 +345,8 @@ let child, browser;
       return { triggerBottom: trigger.bottom, menuTop: menu.top, menuLeft: menu.left, menuRight: menu.right,
         menuReceivesPointer: !!document.elementFromPoint(menu.left + menu.width / 2, menu.top + menu.height / 2)?.closest('#publicationMenu') };
     });
-    assert.ok(placement.menuTop >= placement.triggerBottom && placement.menuLeft >= 0 && placement.menuRight <= width);
+    assert.ok(placement.menuTop >= placement.triggerBottom && placement.menuLeft >= 0 && placement.menuRight <= width,
+      `${theme}/${width}: publication menu placement ${JSON.stringify(placement)}`);
     assert.equal(placement.menuReceivesPointer, true, `${theme}/${width}: publication menu is covered`);
     if (screenshots && width === 1440 && theme === 'dark') await page.screenshot({ path: path.join(screenshots, 'publication-menu.png') });
 
@@ -382,7 +407,7 @@ let child, browser;
     await page.click('#publicationMenuButton'); await page.click('#publishButton'); await page.click('#acceptPublishScopeButton');
     await page.waitForFunction(() => !publishInProgress);
     assert.deepEqual(await page.evaluate(() => draft.jiraPublication), beforeMissing.link);
-    assert.equal(await page.locator('#publishButton').innerText(), 'Обновить в Jira');
+    assert.equal(await page.locator('#publishButton').innerText(), 'Обновить отчёт');
     await page.click('#publishCancelButton');
     await page.evaluate(() => closeJiraSettings());
   }

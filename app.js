@@ -5068,18 +5068,48 @@ function currentJiraPublication() {
   return window.QaReportJiraPublication.matching(draft.jiraPublication, draft.reportId, draft.issueUrl);
 }
 
-function publicationInfoMarkup(value, reportId, history = false, includeLinks = true) {
+function compactPublicationDatesMarkup(publishedAt, updatedAt) {
+  const parse = value => value && Number.isFinite(Date.parse(value)) ? new Date(value) : null;
+  const published = parse(publishedAt);
+  const updated = parse(updatedAt);
+  const year = new Date().getFullYear();
+  const time = { hour: "2-digit", minute: "2-digit" };
+  const entry = (label, date, sameDay = false) => {
+    const day = { day: "2-digit", month: "2-digit", ...(date.getFullYear() !== year && { year: "2-digit" }) };
+    const short = date.toLocaleString("ru-RU", sameDay ? time : { ...day, ...time });
+    const full = date.toLocaleString("ru-RU", { ...day, year: "numeric", ...time });
+    return `<span>${label} <time datetime="${date.toISOString()}" title="${escapeHtml(full)}">${escapeHtml(short)}</time></span>`;
+  };
+  return (published ? entry("Опубликован", published) : "")
+    + (updated && updated.getTime() !== published?.getTime()
+      ? entry("Обновлён", updated, published?.toDateString() === updated.toDateString()) : "");
+}
+
+function publicationInfoMarkup(value, reportId, history = false) {
   const api = window.QaReportJiraPublication, link = api.normalize(value, reportId);
   if (!link) return "";
   const provider = "Jira";
-  const links = includeLinks ? link.parts.flatMap((part, index) => part ? [
-    `<a${history ? ' class="history-publication-link"' : ' role="menuitem"'} href="${escapeHtml(api.commentUrl(link.issueUrl, part.commentId))}" target="_blank" rel="noopener noreferrer"><svg class="ui-icon" aria-hidden="true"><use href="#icon-external"></use></svg><span>${link.parts.length > 1 ? `${provider}: часть ${index + 1}` : history ? `Комментарий в ${provider}` : `Открыть в ${provider}`}</span></a>`
-  ] : []).join(history ? "" : " · ") : "";
+  const multipart = link.parts.length > 1;
+  const links = link.parts.flatMap((part, index) => {
+    if (!part) return [];
+    const label = multipart ? (history ? `${provider}: часть ${index + 1}` : `Открыть часть ${index + 1}`)
+      : history ? `Комментарий в ${provider}` : `Открыть в ${provider}`;
+    const attributes = history ? 'class="history-publication-link"' : 'class="header-dropdown-item" role="menuitem"';
+    return `<a ${attributes} href="${escapeHtml(api.commentUrl(link.issueUrl, part.commentId))}" target="_blank" rel="noopener noreferrer"><svg class="ui-icon" aria-hidden="true"><use href="#icon-external"></use></svg><span>${label}</span></a>`;
+  }).join("");
+  if (!history) {
+    const opening = multipart
+      ? `<button class="header-dropdown-item publication-parts-toggle" type="button" role="menuitem" aria-expanded="false" aria-controls="publicationParts"><svg class="ui-icon" aria-hidden="true"><use href="#icon-external"></use></svg><span>Открыть в ${provider}</span><svg class="ui-icon chevron-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
+         <div class="publication-parts" id="publicationParts" role="group" aria-label="Части публикации" hidden>${links}</div>`
+      : links;
+    const dates = compactPublicationDatesMarkup(link.firstPublishedAt, link.lastPublishedAt);
+    return opening + (dates ? `<div class="publication-dates">${dates}</div>` : "");
+  }
   const time = (value, label) => value ? `<span>${label} <time datetime="${escapeHtml(value)}">${escapeHtml(new Date(value).toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit" }))}</time></span>` : "";
   const dates = time(link.firstPublishedAt, "Опубликован")
     + (link.lastPublishedAt !== link.firstPublishedAt ? time(link.lastPublishedAt, "Обновлён") : "")
     + (link.parts.some(part => !part) ? '<span class="publication-incomplete">Опубликован частично</span>' : link.updateIncomplete ? '<span class="publication-incomplete">Обновлён частично</span>' : "");
-  return history ? `<div class="history-publication-links">${links}</div><div class="history-publication-dates">${dates}</div>` : links + dates;
+  return `<div class="history-publication-links">${links}</div><div class="history-publication-dates">${dates}</div>`;
 }
 
 function historyPublication(report) {
@@ -5141,6 +5171,7 @@ function trackerPublicationSnapshot(scope, body, source = draft) {
 
 let publicationStateTimer;
 let legacyPublicationCheck;
+let renderedTrackerPublicationInfo;
 
 function schedulePublicationState() {
   clearTimeout(publicationStateTimer);
@@ -5153,10 +5184,12 @@ function trackerPublicationState(link, target, source = draft) {
   if (publishInProgress && source.reportId === draft.reportId) return { state: "busy", label: "Отправляем…", action: "Отправляем…" };
   if (!link) return { state: "fresh", label: "Не опубликован", action: `Опубликовать в ${provider}` };
   if (link.updateIncomplete || link.parts.some(part => !part)) {
-    return { state: "partial", label: "Публикация не завершена", action: "Продолжить отправку", details: ["Часть комментариев ещё не отправлена или не обновлена."] };
+    const sent = link.parts.filter(Boolean).length;
+    const detail = sent < link.parts.length ? `Отправлено ${sent} из ${link.parts.length} частей.` : "Обновлены не все комментарии.";
+    return { state: "partial", label: "Публикация не завершена", action: "Продолжить отправку", details: [detail] };
   }
   const api = window.QaReportJiraPublication;
-  const clean = { state: "current", label: "Изменений нет", action: `Открыть в ${provider}` };
+  const clean = { state: "current", label: "Нет изменений", action: `Открыть в ${provider}` };
   const unknown = { ...clean, state: "unknown", label: "Не удалось сравнить версии" };
   const dirty = { state: "dirty", label: "Есть изменения", action: `Обновить в ${provider}`, details: ["Содержимое отчёта"] };
   let body;
@@ -5198,12 +5231,17 @@ function renderPublicationChannel(channel, state, icon, hasPublication) {
   const status = channel.querySelector("[data-publication-status]");
   if (status.textContent !== state.label) status.textContent = state.label;
   const action = channel.querySelector("[data-publication-action]");
-  action.querySelector(".primary-action-label").textContent = state.action;
-  action.querySelector("use").setAttribute("href", `#icon-${icon}`);
-  action.disabled = state.state === "busy";
-  for (const option of channel.querySelectorAll("button:not([data-publication-action])")) {
-    option.hidden = !hasPublication;
-    option.disabled = option.hidden || action.disabled;
+  const busy = state.state === "busy";
+  action.hidden = !icon;
+  action.disabled = action.hidden || busy;
+  if (icon) {
+    action.querySelector(".primary-action-label").textContent = state.state === "dirty" ? "Обновить отчёт"
+      : state.state === "partial" ? "Продолжить публикацию" : state.action;
+    action.querySelector("use").setAttribute("href", `#icon-${icon}`);
+  }
+  for (const option of channel.querySelectorAll("[data-publication-option]")) {
+    option.hidden = !hasPublication || (state.state === "partial" && option.hasAttribute("data-publication-scope"));
+    option.disabled = option.hidden || busy;
   }
   const details = channel.querySelector(".publication-details");
   const items = state.details || [];
@@ -5227,17 +5265,19 @@ function renderPublicationState() {
   const state = trackerPublicationState(link, target);
   const channel = document.getElementById("trackerPublication");
   const provider = target?.provider === "eva" ? "EVA" : target ? "Jira" : "В задачу";
-  channel.querySelector("[data-publication-name]").textContent = provider;
-  const icons = { missing: "link", fresh: "send", current: "external", unknown: "external", dirty: "upload", partial: "history", busy: "upload" };
+  channel.querySelector(".publication-channel-name").textContent = provider;
+  const icons = { missing: "link", fresh: "send", dirty: "upload", partial: "history", busy: "upload" };
   renderPublicationChannel(channel, state, icons[state.state], Boolean(link));
   const exportButton = document.getElementById("publishExportButton");
   exportButton.querySelector(".primary-action-label").textContent = state.action;
   exportButton.disabled = publishInProgress;
   const info = document.getElementById("publicationInfo");
-  const includeLinks = icons[state.state] !== "external" || link?.parts.length > 1;
-  const markup = publicationInfoMarkup(link, draft.reportId, false, includeLinks);
-  if (info.innerHTML !== markup) info.innerHTML = markup;
-  info.hidden = !markup;
+  const markup = publicationInfoMarkup(link, draft.reportId);
+  if (renderedTrackerPublicationInfo !== markup) {
+    renderedTrackerPublicationInfo = markup;
+    info.innerHTML = markup;
+    info.hidden = !markup;
+  }
   renderSharePublicationState();
 }
 
@@ -5353,7 +5393,7 @@ async function publishToJira(mode = "auto") {
     if (!await validateReportPublication()) return;
     const linked = mode === "new" ? null : currentJiraPublication();
     const actionLabel = linked ? "Обновить" : "Опубликовать";
-    if (mode === "new" && currentJiraPublication() && !await askConfirmation("В Jira появится новый комментарий. Прежний останется в задаче, а этот отчёт будет связан с новым.", { title: "Опубликовать заново?", confirmText: "Опубликовать заново" })) return;
+    if (mode === "new" && currentJiraPublication() && !await askConfirmation("В Jira появится новый комментарий. Прежний останется в задаче, а этот отчёт будет связан с новым.", { title: "Создать новую публикацию?", confirmText: "Создать новую публикацию" })) return;
     if (!await isJiraReadyToPublish()) return;
     document.getElementById("publishScopeTitle").textContent = linked ? "Что обновить в Jira" : "Что опубликовать";
     elements.acceptPublishScopeButton.textContent = actionLabel;
@@ -5413,7 +5453,7 @@ async function publishToJira(mode = "auto") {
     if (result?.commentUrl) window.open(result.commentUrl, "_blank", "noopener");
   } catch (error) {
     console.error("Ошибка публикации Jira:", error);
-    const message = error.status === 413 && mode !== "new" && currentJiraPublication() ? "Обновлённый отчёт слишком большой для связанного комментария. Выберите «Опубликовать заново»." : friendlyJiraError(error);
+    const message = error.status === 413 && mode !== "new" && currentJiraPublication() ? "Обновлённый отчёт слишком большой для связанного комментария. Выберите «Создать новую публикацию»." : friendlyJiraError(error);
     setPublishProgress({
       step:
         error instanceof JiraRequestError && error.path.includes("/attachments")
@@ -9103,10 +9143,13 @@ function sharePublicationState(publication, reportId = draft.reportId, { checkPe
     return { state: "busy", label: "Отправляем…", action: "Отправляем…" };
   }
   if (checkPending && (sharedReportPending(reportId) || publication?.attachmentsPending)) {
-    return { state: "partial", label: "Публикация не завершена", action: "Продолжить публикацию", details: ["Откройте публикацию, чтобы продолжить загрузку или восстановить ссылку."] };
+    const detail = publication?.attachmentsPending ? "Отчёт доступен по ссылке. Загрузка вложений не завершена."
+      : publication ? "Прежний отчёт доступен по ссылке. Можно продолжить отправку."
+      : "Продолжите загрузку или восстановите ссылку.";
+    return { state: "partial", label: "Публикация не завершена", action: "Продолжить публикацию", details: [detail] };
   }
   if (!publication) return { state: "fresh", label: "Не опубликован", action: "Создать ссылку" };
-  const unknown = { state: "unknown", label: "Не удалось сравнить версии", action: "Скопировать ссылку" };
+  const unknown = { state: "unknown", label: "Не удалось сравнить версии" };
   const before = window.QaReportJiraPublication.normalizeContent(publication.contentSnapshot);
   if (!before || reportId !== source.reportId) return unknown;
   const scope = { ...window.QaReportJiraPublication.attachmentOptions(publication), tagFilter: publication.tagFilter, excludedRows: sharedExcludedRows(publication) };
@@ -9123,18 +9166,24 @@ function sharePublicationState(publication, reportId = draft.reportId, { checkPe
   const changes = window.QaReportJiraPublication.contentChanges(before, sharedContentCheck.snapshot);
   return changes.length
     ? { state: "dirty", label: "Есть изменения", action: "Обновить по ссылке", details: changes }
-    : { state: "current", label: "Изменений нет", action: "Скопировать ссылку" };
+    : { state: "current", label: "Нет изменений" };
 }
 
 function renderSharePublicationState() {
   const [publication] = sharedPublications(draft.reportId);
   const state = sharePublicationState(publication);
-  const icons = { fresh: "link", current: "copy", unknown: "copy", dirty: "upload", partial: "history", busy: "upload" };
+  const icons = { fresh: "send", dirty: "upload", partial: "history", busy: "upload" };
   renderPublicationChannel(document.getElementById("linkPublication"), state, icons[state.state], Boolean(publication));
   const openLink = document.getElementById("shareReportOpenLink");
   openLink.hidden = !publication;
   if (publication) openLink.href = sharedReportUrl(publication.id, publication.replyToken);
   else openLink.removeAttribute("href");
+  const copy = document.getElementById("shareReportCopyLink");
+  copy.hidden = copy.disabled = !publication;
+  const dates = document.getElementById("shareReportPublicationDates");
+  const markup = compactPublicationDatesMarkup(publication?.createdAt, publication?.updatedAt);
+  if (dates.innerHTML !== markup) dates.innerHTML = markup;
+  dates.hidden = !markup;
   document.querySelector("#shareReportExportButton span").textContent = publication ? "Отчёт по ссылке" : "Поделиться по ссылке";
 }
 
@@ -9143,10 +9192,6 @@ function runSharePublicationAction(event) {
   flushDraftFromDom();
   const [publication] = sharedPublications(draft.reportId);
   const state = sharePublicationState(publication);
-  if (state.state === "current" || state.state === "unknown") {
-    writeClipboardText(sharedReportUrl(publication.id, publication.replyToken), "Ссылка скопирована");
-    return;
-  }
   return openShareReport(event, state.state === "dirty" ? "update" : "");
 }
 
@@ -9352,7 +9397,7 @@ function updateShareReportControls() {
     (context?.editingSnapshot === "replacement" && hasLatest && !context.latest.attachmentsPending);
   const showLatest = hasLatest && !editing && (!shareReportBusy || (shareReportOperation && context.uploadPublicationId === context.latest.id));
   shareReport.Title.textContent = context?.publicationAccountMismatch ? "Нужен аккаунт автора" :
-    creatingNew ? "Создать новую ссылку" : nextRound ? "Следующий раунд доработки" : updating ? "Обновить отчёт по ссылке"
+    creatingNew ? "Создать новую публикацию" : nextRound ? "Следующий раунд доработки" : updating ? "Обновить отчёт по ссылке"
     : hasLatest ? context.latest.updatedAt ? "Отчёт обновлён" : "Отчёт опубликован" : "Поделиться по ссылке";
   shareReport.Hint.textContent = creatingNew ? "Прежняя ссылка останется доступной." : nextRound ? "Получатели откроют новую доработку по прежней ссылке. Предыдущий раунд сохранится в истории." : updating
     ? "Изменения и вложения появятся по той же ссылке после загрузки."
@@ -9920,6 +9965,11 @@ document.getElementById("shareReportButton").addEventListener("click", runShareP
 document.getElementById("shareReportExportButton").addEventListener("click", event => openShareReport(event));
 document.getElementById("shareReportManageLink").addEventListener("click", event => openShareReport(event));
 document.getElementById("shareReportNewLink").addEventListener("click", event => openShareReport(event, "new"));
+document.getElementById("shareReportScopeAction").addEventListener("click", event => openShareReport(event, "update"));
+document.getElementById("shareReportCopyLink").addEventListener("click", () => {
+  const [publication] = sharedPublications(draft.reportId);
+  if (publication) writeClipboardText(sharedReportUrl(publication.id, publication.replyToken), "Ссылка скопирована");
+});
 shareReport.LinkSelect.addEventListener("change", () => {
   const context = shareReportContext;
   if (!context || shareReportBusy) return;
@@ -10156,13 +10206,17 @@ function closeHeaderDropdowns(exceptMenu = null) {
   });
 }
 
+function enabledHeaderMenuItems(menu) {
+  return [...menu.querySelectorAll('[role^="menuitem"]:not(:disabled)')].filter(item => !item.closest("[hidden]"));
+}
+
 function toggleHeaderDropdown(button, menu) {
   const willOpen = menu.hidden;
   closeHeaderDropdowns(menu);
   menu.hidden = !willOpen;
   button.setAttribute("aria-expanded", String(willOpen));
   button.closest(".header-dropdown")?.classList.toggle("open", willOpen);
-  if (willOpen) menu.querySelector("button:not(:disabled)")?.focus();
+  if (willOpen) enabledHeaderMenuItems(menu)[0]?.focus();
 }
 
 function askConfirmation(message, options = {}) {
@@ -11698,7 +11752,14 @@ publicationMenuButton.addEventListener("click", event => {
   toggleHeaderDropdown(publicationMenuButton, publicationMenu);
 });
 publicationMenu.addEventListener("click", event => {
-  if (!event.target.closest('[role="menuitem"]')) return;
+  const item = event.target.closest('[role="menuitem"]');
+  if (!item) return;
+  if (item.classList.contains("publication-parts-toggle")) {
+    const parts = document.getElementById("publicationParts");
+    parts.hidden = !parts.hidden;
+    item.setAttribute("aria-expanded", String(!parts.hidden));
+    return;
+  }
   closeHeaderDropdowns();
   publicationMenuButton.focus({ preventScroll: true });
 }, { capture: true });
@@ -12188,8 +12249,12 @@ document.querySelectorAll('.header-dropdown').forEach(dropdown => {
   dropdown.addEventListener('keydown', event => {
     if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return;
     event.preventDefault();
-    const items = [...menu.querySelectorAll('[role^="menuitem"]:not(:disabled)')];
-    if (menu.hidden) { toggleHeaderDropdown(trigger, menu); if (event.key === 'ArrowUp') items.at(-1)?.focus(); return; }
+    if (menu.hidden) {
+      toggleHeaderDropdown(trigger, menu);
+      if (event.key === 'ArrowUp') enabledHeaderMenuItems(menu).at(-1)?.focus();
+      return;
+    }
+    const items = enabledHeaderMenuItems(menu);
     const index = items.indexOf(document.activeElement);
     const next = event.key === 'Home' ? 0 : event.key === 'End' ? items.length - 1 : (index + (event.key === 'ArrowUp' ? -1 : 1) + items.length) % items.length;
     items[next]?.focus();

@@ -210,6 +210,15 @@ async function main() {
   if (await page.locator('#shareReportClose').isVisible()) await page.click('#shareReportClose');
   await page.click('#publicationMenuButton');
   assert.equal(await openReport.getAttribute('href'), publishedUrl);
+  assert.equal(await page.locator('#linkPublication [data-publication-status]').textContent(), 'Нет изменений');
+  assert.equal(await page.locator('#linkPublicationDetails').isVisible(), false);
+  assert.equal(await page.locator('#shareReportButton').isVisible(), false);
+  assert.deepEqual(await page.locator('#linkPublication [role="menuitem"]:visible').allTextContents(),
+    ['Изменить состав публикации', 'Создать новую публикацию', 'Скопировать ссылку', 'Управлять ссылкой', 'Открыть отчёт']);
+  assert.equal(await page.locator('#shareReportPublicationDates time').getAttribute('datetime'), publication.createdAt);
+  await page.click('#shareReportCopyLink');
+  await checkClipboardText(publishedUrl);
+  await page.click('#publicationMenuButton');
   const reportPage = await openPublishedReport(openReport);
   await reportPage.setViewportSize({ width: 1440, height: 900 });
   await reportPage.locator('#report-filter summary').click();
@@ -232,8 +241,9 @@ async function main() {
     next.sections.find(section => section.id === 'ios').rows.find(row => row.id === 'backend').manualNumber = 'BE-7';
     applyDraftLocally(next);
   });
-  await open();
-  await page.click('#shareReportUpdate');
+  await page.click('#publicationMenuButton');
+  await page.click('#shareReportScopeAction');
+  await page.waitForFunction(() => shareReportContext?.enabled);
   await page.click('#shareReportExclusionSummary');
   assert.equal(await exclude('ios', 'backend').isChecked(), true);
   assert.match(await exclude('ios', 'backend').getAttribute('aria-label'), /BE-7/);
@@ -249,6 +259,8 @@ async function main() {
   assert.equal(publications.size, 1);
   assert.ok(requests[1].snapshot.sections.some(section => section.id === 'service'));
   assert.ok(!JSON.stringify(requests[1].snapshot).includes('Серверная проверка'));
+  assert.deepEqual(await page.locator('#shareReportPublicationDates time').evaluateAll(dates => dates.map(date => date.dateTime)),
+    [publication.createdAt, publications.get(publication.id).updatedAt]);
   await page.click('#shareReportUpdate');
   // Empty publication is rejected without sending a request or changing the draft.
   await page.click('#shareReportExclusionSummary');

@@ -1100,22 +1100,29 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 #report .answer-panel { margin: 16px 0; }
 #report .shared-workspace:has(.answer-panel:not([hidden])) { gap: 16px; }
 
-#report[data-retest-table] { --retest-scroll-shadow: #091e6633; }
-:root:is([data-theme="dark"], [data-theme="graphite"]) #report[data-retest-table] { --retest-scroll-shadow: #0007; }
-#report[data-retest-table] .report-section[data-retest-overlap-left] .table-frame::after {
-  width: 8px;
-  background: linear-gradient(to right, var(--retest-scroll-shadow), transparent);
-  box-shadow: none;
-  opacity: 1;
+#report[data-retest-table] {
+  --retest-scroll-shadow: #091e6633;
+  --retest-scroll-shadow-width: 8px;
 }
-#report[data-retest-table] .report-section[data-retest-overlap-right] .report-table [data-retest-pin-edge]::before {
+:root:is([data-theme="dark"], [data-theme="graphite"]) #report[data-retest-table] { --retest-scroll-shadow: #0007; }
+#report[data-retest-table] .report-section[data-retest-overlap-left] .table-frame::after,
+#report[data-retest-table] .report-section[data-retest-overlap-right] .table-frame::before {
   content: "";
   position: absolute;
+  z-index: 4;
   inset-block: 0;
-  inset-inline-end: 100%;
-  width: 8px;
-  background: linear-gradient(to left, var(--retest-scroll-shadow), transparent);
+  width: var(--retest-scroll-shadow-width);
+  box-shadow: none;
+  opacity: 1;
   pointer-events: none;
+}
+#report[data-retest-table] .report-section[data-retest-overlap-left] .table-frame::after {
+  background: linear-gradient(to right, var(--retest-scroll-shadow), transparent);
+}
+#report[data-retest-table] .report-section[data-retest-overlap-right] .table-frame::before {
+  inset-inline-start: calc(var(--report-scroll-left) + var(--report-viewport-width) - var(--retest-pinned-width));
+  transform: translateX(-100%);
+  background: linear-gradient(to left, var(--retest-scroll-shadow), transparent);
 }
 #report[data-retest-table] .report-table :is(td, th) {
   position: relative;
@@ -1178,6 +1185,18 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .retest-history-sort svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
 .retest-history-sort[data-order="oldest"] svg { transform: rotate(180deg); }
 .retest-status-trigger { --ui-field: var(--surface); --ui-text: var(--text); }
+.retest-status-trigger[data-tone="positive"] { --ui-field: var(--qa-positive-bg); --ui-text: var(--qa-positive); }
+.retest-status-trigger[data-tone="negative"] { --ui-field: var(--qa-negative-bg); --ui-text: var(--qa-negative); }
+.retest-status-trigger[data-tone="informative"] { --ui-field: var(--qa-informative-bg); --ui-text: var(--qa-informative); }
+.retest-status-trigger[data-tone="warning"] { --ui-field: var(--qa-warning-bg); --ui-text: var(--qa-warning); }
+.retest-status-trigger[data-tone="clarification"] { --ui-field: var(--qa-clarification-bg); --ui-text: var(--qa-clarification); }
+.retest-status-trigger[data-tone="unchecked"] { --ui-field: var(--qa-unchecked-bg); --ui-text: var(--qa-unchecked); }
+.retest-status-trigger[data-tone="muted"] { --ui-field: var(--qa-muted-bg); --ui-text: var(--qa-muted); }
+.retest-status-trigger:not([data-tone="neutral"]) {
+  --ui-hover: color-mix(in srgb, var(--ui-field) 90%, var(--ui-text));
+  --ui-pressed: color-mix(in srgb, var(--ui-field) 82%, var(--ui-text));
+}
+.qa-ui .retest-status-trigger:not([data-tone="neutral"]) > .ui-select-label { font-weight: 650; }
 .answer-status-slot:has(> .retest-status-trigger) { background: transparent; color: var(--text); }
 .ui-select-option .retest-status-marker { flex: 0 0 8px; height: 8px; border-radius: 50%; background: currentColor; }
 .retest-attachments {
@@ -1254,6 +1273,17 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 }
 
 #report[data-retest-table] .report-section { border-color: var(--line); }
+#report[data-retest-table] .report-section > h2 { box-shadow: none; }
+#report[data-retest-table] .report-section > h2::before,
+#report[data-retest-table] .report-section > h2::after,
+#report[data-retest-table]:is(:has(#report-overview[hidden]), :has(#report-overview-pin[aria-pressed="true"]))
+  .report-scroll-frame:has(h2.is-stuck)::after {
+  width: var(--radius-surface);
+  height: var(--radius-surface);
+  background: radial-gradient(circle at var(--retest-corner-x, 0) 100%,
+    transparent var(--radius-surface), var(--canvas) calc(var(--radius-surface) + .5px));
+}
+#report[data-retest-table] .report-section > h2::before { --retest-corner-x: 100%; }
 #report .retest-current-column .correction-status[data-tone="positive"] { --current-status-background: var(--qa-positive-bg); }
 #report .retest-current-column .correction-status[data-tone="negative"] { --current-status-background: var(--qa-negative-bg); }
 #report .retest-current-column .correction-status[data-tone="warning"] { --current-status-background: var(--qa-warning-bg); }

@@ -459,7 +459,15 @@
   transform: rotate(180deg);
 }
 
-.qa-ui .context-trigger:not(.context-task-trigger):hover { color: var(--ui-text); }
+.qa-ui .context-trigger:is(:disabled, [aria-disabled="true"]) {
+  color: var(--muted);
+  cursor: default;
+}
+@media (hover: hover) {
+  .qa-ui .context-trigger:not(.context-task-trigger, :disabled, [aria-disabled="true"]):hover {
+    background: var(--ui-hover);
+  }
+}
 .qa-ui :is(.overall-status-option, .environment-option)[aria-selected="true"] { font-weight: 600; }
 
 /* Dialogs and anchored panels use the same padding and keep actions in sight. */

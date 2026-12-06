@@ -68,9 +68,18 @@ async function main() {
         const header = element.querySelector("thead tr");
         const row = element.querySelector("tbody tr");
         const range = node => [...node.children].filter(cell => cell.hasAttribute("data-retest-pin-end")).map(bounds);
-        const shadowEdges = tr => [...tr.cells].flatMap((cell, index) =>
-          getComputedStyle(cell, "::before").backgroundImage.startsWith("linear-gradient(") ? [index] : []);
-        const leftShadow = getComputedStyle(element.querySelector(".table-frame"), "::after");
+        const frame = element.querySelector(".table-frame");
+        const shadow = pseudo => {
+          const style = getComputedStyle(frame, pseudo);
+          return {
+            visible: style.backgroundImage.startsWith("linear-gradient(") && style.opacity === "1",
+            offset: parseFloat(style.left),
+            width: parseFloat(style.width),
+            top: style.top,
+            bottom: style.bottom,
+            gradient: style.backgroundImage,
+          };
+        };
         return {
           max: element.scrollWidth - element.clientWidth,
           scroll: element.scrollLeft,
@@ -79,9 +88,9 @@ async function main() {
           header: range(header),
           row: range(row),
           firstPinned: [...header.cells].findIndex(cell => cell.hasAttribute("data-retest-pin-end")),
-          headerShadows: shadowEdges(header),
-          rowShadows: shadowEdges(row),
-          leftShadow: { visible: leftShadow.opacity === "1", offset: parseFloat(leftShadow.left) },
+          leftShadow: shadow("::after"),
+          rightShadow: shadow("::before"),
+          frameLeft: bounds(frame).left,
           pinnedPointWidth: header.cells[0].hasAttribute("data-retest-pin-start") ? bounds(header.cells[0]).width : 0,
           history: header.querySelector(".retest-history-column")
             ? bounds(header.querySelector(".retest-history-column")) : null,
@@ -91,11 +100,18 @@ async function main() {
 
     function near(a, b) { assert.ok(Math.abs(a - b) < 1.5, `${a} is not close to ${b}`); }
     function checkShadows(result) {
-      const rightShadow = result.firstPinned !== -1 && result.max - result.scroll > 1.5 ? [result.firstPinned] : [];
-      assert.deepEqual(result.headerShadows, rightShadow);
-      assert.deepEqual(result.rowShadows, rightShadow);
+      assert.equal(result.rightShadow.visible, result.firstPinned !== -1 && result.max - result.scroll > 1.5);
       assert.equal(result.leftShadow.visible, result.scroll > 1.5);
       if (result.leftShadow.visible) near(result.leftShadow.offset, result.scroll + result.pinnedPointWidth);
+      if (result.rightShadow.visible) near(result.frameLeft + result.rightShadow.offset, result.header[0].left);
+      for (const shadow of [result.leftShadow, result.rightShadow].filter(shadow => shadow.visible)) {
+        assert.equal(shadow.top, "0px");
+        assert.equal(shadow.bottom, "0px");
+        assert.equal(shadow.width, 8);
+      }
+      if (result.leftShadow.visible && result.rightShadow.visible) {
+        assert.equal(result.leftShadow.gradient.replace("to right", "to left"), result.rightShadow.gradient);
+      }
     }
     async function checkPinned(expected) {
       await page.waitForFunction(count => document.querySelectorAll("thead [data-retest-pin-end]").length === count, expected);

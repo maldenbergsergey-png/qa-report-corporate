@@ -398,6 +398,7 @@
       showCurrent: answerView === "table" && showCurrentWork(),
     });
     const firstPinned = trailing.find(column => column.pinned);
+    view.style.setProperty("--retest-pinned-width", `${firstPinned ? firstPinned.width + firstPinned.offset : 0}px`);
     const fixed = pointWidth + trailing.reduce((sum, column) => sum + column.width, 0);
     const { defaultColumnWidths } = window.QaReportSharedTableLayout;
     const minimumWidths = sections.map(({ columnCount, columnSizing }) => {
@@ -441,7 +442,6 @@
           const cell = cells[column.key];
           if (!cell) continue;
           cell.toggleAttribute("data-retest-pin-end", Boolean(column.pinned));
-          cell.toggleAttribute("data-retest-pin-edge", column === firstPinned);
           if (column.pinned) cell.style.setProperty("--retest-pin-end", column.offset + "px");
           else cell.style.removeProperty("--retest-pin-end");
         }
@@ -2601,7 +2601,7 @@
           return marker;
         },
         syncTrigger(trigger) {
-          if (select.value) trigger.querySelector(".ui-select-label").replaceChildren(statusTag(select.value));
+          trigger.dataset.tone = statusMeta(select.value).tone;
         },
       });
       statusControl.trigger.classList.add("retest-status-trigger");

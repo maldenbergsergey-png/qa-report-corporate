@@ -5983,7 +5983,7 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
 .context-label { color: var(--muted); font-size: 12px; font-weight: 600; }
 .context-trigger { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; max-width: 100%; padding: 0; border: 0; border-radius: 5px; color: var(--ink); background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
 .context-trigger .ui-icon { width: 16px; height: 16px; flex: none; color: var(--muted); }
-.context-trigger:hover { color: var(--blue); }
+.report-context-properties .context-trigger { padding-inline: 6px; }
 .context-task-trigger, .context-task-trigger:hover { color: var(--button-primary-bg); }
 .context-task-trigger:is(:hover, :focus-visible) #reportContextKey { text-decoration: underline; text-underline-offset: 1px; }
 #reportContextKey { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -6281,9 +6281,16 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
 .checklist-run-body fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
 .checklist-run-body legend { font-weight: 650; }
 .checklist-run-body fieldset > p { margin: 6px 0 12px; color: var(--muted); font-size: 13px; }
-.checklist-run-body label:has(input[type="checkbox"]) { display: flex; align-items: flex-start; gap: 9px; padding: 7px 0; overflow-wrap: anywhere; }
-.checklist-run-body input[type="checkbox"] { flex: none; margin: 3px 0 0; accent-color: var(--primary); }
-.checklist-run-body label small { display: block; margin-top: 3px; color: var(--muted); }
+.checklist-run-body label:has(input[type="checkbox"]) {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 7px 0;
+  line-height: var(--ui-check-size);
+  overflow-wrap: anywhere;
+}
+.checklist-run-body input[type="checkbox"] { flex: none; margin: 0; accent-color: var(--primary); }
+.checklist-run-body label small { display: block; margin-top: 3px; color: var(--muted); line-height: 1.25; }
 #checklistRunColumns details { border-top: 1px solid var(--line); }
 #checklistRunColumns summary { padding: 10px 0; cursor: pointer; overflow-wrap: anywhere; }
 #checklistRunError:empty { display: none; }

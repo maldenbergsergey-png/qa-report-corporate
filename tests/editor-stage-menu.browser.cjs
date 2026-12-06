@@ -62,6 +62,10 @@ async function main() {
     finishRetry(200);
     await summary.getByText("На ретесте").waitFor();
     await trigger.waitFor({ state: "hidden" });
+    const summaryBackground = await summary.evaluate(node => getComputedStyle(node).backgroundColor);
+    await summary.hover();
+    assert.equal(await summary.evaluate(node => getComputedStyle(node).backgroundColor), summaryBackground);
+    assert.equal(await summary.evaluate(node => getComputedStyle(node).cursor), "auto");
     author = true;
     await page.evaluate(() => refreshRetestEntries());
     await stage("На ретесте");
@@ -85,8 +89,18 @@ async function main() {
       assert.equal(await trigger.evaluate(node => node === document.activeElement), true);
     }
 
+    await page.setViewportSize({ width: 1440, height: 900 });
     for (const theme of ["light", "dark", "graphite"]) {
       await page.evaluate(value => applyTheme(value), theme);
+      for (const id of ["editorRetestButton", "reportEnvironmentButton", "reportStatusButton", "checklistRunsButton"]) {
+        const control = page.locator("#" + id);
+        const background = () => control.evaluate(node => getComputedStyle(node).backgroundColor);
+        await page.mouse.move(0, 0);
+        const rest = await background();
+        await control.hover();
+        assert.notEqual(await background(), rest, theme + ": " + id + " responds to hover");
+      }
+      await page.mouse.move(0, 0);
       const colors = () => trigger.evaluate(button => [
         getComputedStyle(button).backgroundColor,
         getComputedStyle(button.querySelector(".retest-stage")).color,
@@ -94,7 +108,8 @@ async function main() {
       const closed = await colors();
       await trigger.click();
       await item.waitFor();
-      assert.deepEqual(await colors(), closed, theme + ": opening does not highlight the stage");
+      await page.mouse.move(0, 0);
+      assert.deepEqual(await colors(), closed, theme + ": opening does not highlight the stage without hover");
       assert.equal(await trigger.locator(".ui-icon").evaluate(icon => getComputedStyle(icon).transform), "matrix(-1, 0, 0, -1, 0, 0)");
       await page.locator("#reportStatusButton").click();
       await menu.waitFor({ state: "hidden" });

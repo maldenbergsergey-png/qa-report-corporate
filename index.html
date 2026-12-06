@@ -10,7 +10,7 @@
     <script src="/pwa.js?v=7" defer></script>
     <script src="/usage.js?v=2" defer></script>
     <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=212" />
+    <link rel="stylesheet" href="/styles.css?v=213" />
     <link rel="stylesheet" href="/retest-timeline.css?v=1" />
     <link rel="stylesheet" href="/share-exclusions.css?v=5" />
     <link rel="stylesheet" href="/checklist-tags.css?v=21" />
@@ -21,7 +21,7 @@
       <link rel="stylesheet" href="/task-context.css?v=13" />
     <link rel="stylesheet" href="/history-controls.css?v=5" />
     <link rel="stylesheet" href="/ui-radius.css?v=1" />
-    <link rel="stylesheet" href="/ui-kit.css?v=12" />
+    <link rel="stylesheet" href="/ui-kit.css?v=13" />
     <link rel="stylesheet" href="/popup-motion.css?v=1" />
   </head>
   <body class="qa-ui">
@@ -330,10 +330,6 @@
             </div>
                   </div>
                 </div>
-                <button class="context-trigger" id="checklistRunsButton" type="button" aria-haspopup="dialog" aria-controls="checklistRunCreateDialog">
-                  <svg class="ui-icon" aria-hidden="true"><use href="#icon-layers"></use></svg>
-                  <span id="checklistRunsLabel">Новый прогон</span>
-                </button>
                 <div class="report-context-status">
                   <button class="context-trigger" id="reportStatusButton" type="button" aria-expanded="false" aria-haspopup="listbox" aria-controls="overallStatusPanel" aria-describedby="overallStatusError"><span class="context-label">Итог</span><span id="reportContextStatus">Выбрать</span><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
                   <div class="context-popover context-choice-panel" id="overallStatusPanel" role="listbox" aria-label="Итог проверки" hidden>
@@ -351,6 +347,10 @@
               <p id="overallStatusError" class="field-error" role="alert" hidden></p>
                   </div>
                 </div>
+                <button class="context-trigger" id="checklistRunsButton" type="button" aria-haspopup="dialog" aria-controls="checklistRunCreateDialog">
+                  <svg class="ui-icon" aria-hidden="true"><use href="#icon-layers"></use></svg>
+                  <span id="checklistRunsLabel">Новый прогон</span>
+                </button>
             <div class="report-publication header-dropdown">
               <button class="button header-dropdown-trigger publication-menu-trigger" id="publicationMenuButton" type="button" aria-haspopup="menu" aria-expanded="false" aria-controls="publicationMenu">
                 <svg class="ui-icon" aria-hidden="true"><use href="#icon-send"></use></svg>
@@ -1577,7 +1577,7 @@
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
     <script src="/checklist-numbering.js?v=4"></script>
-    <script src="/release-notes.js?v=224"></script>
+    <script src="/release-notes.js?v=225"></script>
     <script src="/jira-upload-client.js?v=1"></script>
     <script src="/jira-attachment-reuse.js?v=5"></script>
     <script src="/attachment-limits.js?v=1"></script>

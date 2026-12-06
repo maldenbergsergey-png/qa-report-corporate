@@ -74,7 +74,8 @@ async function main() {
   });
   const opener = page.locator('#checklistRunsButton');
   assert.equal(await opener.evaluate(node =>
-    node.closest('#reportContextArea') && node.previousElementSibling.matches('.report-context-environment')), true);
+    node.closest('#reportContextArea') && node.previousElementSibling.matches('.report-context-status') &&
+    node.nextElementSibling.matches('.report-publication')), true);
   await opener.getByText('Новый прогон', { exact: true }).waitFor();
   await opener.click();
   const form = page.locator('#checklistRunForm');
@@ -105,6 +106,16 @@ async function main() {
   const groups = form.locator('#checklistRunColumns details');
   await groups.nth(0).locator('summary').click();
   await groups.nth(1).locator('summary').click();
+  const alignment = await form.locator('label:has(input[type="checkbox"]):visible').evaluateAll(labels =>
+    labels.map(label => {
+      const [checkbox, text] = label.children;
+      const box = checkbox.getBoundingClientRect();
+      const titleCenter = text.getBoundingClientRect().top + parseFloat(getComputedStyle(text).lineHeight) / 2;
+      return { title: text.firstChild.textContent.trim(), offset: box.top + box.height / 2 - titleCenter };
+    }));
+  for (const { title, offset } of alignment) {
+    assert.ok(Math.abs(offset) <= 1, `${title}: checkbox center differs by ${offset}px`);
+  }
   const first = groups.nth(0).getByRole('checkbox', { name: /^Fair/ });
   const second = groups.nth(1).getByRole('checkbox', { name: /^Fair/ });
   assert.equal(await first.isChecked(), true);

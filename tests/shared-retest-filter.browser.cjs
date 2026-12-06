@@ -133,9 +133,22 @@ async function main() {
     await statusSave;
     await tester.getByText("Комментарий из другой вкладки", { exact: true }).waitFor();
     assert.match(await liveHistory.innerText(), /Тестировщик.*OK.*Доработка завершена/s);
-    assert.equal(await result.locator(".report-tag").getAttribute("data-tone"), "positive");
-    assert.equal(await result.evaluate(node => getComputedStyle(node).getPropertyValue("--ui-field").trim()),
-      await result.evaluate(node => getComputedStyle(node).getPropertyValue("--surface").trim()));
+    assert.equal(await result.getAttribute("data-tone"), "positive");
+    assert.equal(await result.locator(".report-tag").count(), 0);
+    const originalTheme = await page.locator("html").getAttribute("data-theme");
+    for (const theme of ["light", "dark", "graphite"]) {
+      await page.locator("html").evaluate((node, value) => { node.dataset.theme = value; }, theme);
+      const fill = await result.evaluate(node => {
+        const reference = document.createElement("span");
+        reference.style.backgroundColor = "var(--qa-positive-bg)";
+        node.append(reference);
+        const colors = [getComputedStyle(node).backgroundColor, getComputedStyle(reference).backgroundColor];
+        reference.remove();
+        return colors;
+      });
+      assert.equal(fill[0], fill[1], theme + ": the entire status field uses the status palette");
+    }
+    await page.locator("html").evaluate((node, value) => { node.dataset.theme = value; }, originalTheme);
     const sortHistory = page.getByRole("button", { name: /^История проверки\. Сначала/ });
     assert.equal(await sortHistory.getAttribute("data-order"), "newest");
     await sortHistory.click();

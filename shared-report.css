@@ -143,7 +143,7 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 .correction-comment { min-width: 184px; width: 15%; }
 .report-table td.correction-status { font-weight: 650; overflow-wrap: anywhere; }
 .report-table td.is-editable { position: relative; padding: 0; }
-.correction-status.is-editable::after {
+.correction-status.is-editable:not(:has(.field-select-trigger))::after {
   position: absolute;
   inset-inline-end: 12px;
   top: calc(.75em + 5px);
@@ -168,7 +168,7 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 .correction-comment.is-editable:hover { background: color-mix(in srgb, currentColor 5%, transparent); }
 .correction-status.is-editable select:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .correction-comment.is-editable { height: 1px; }
-.correction-comment.is-editable:focus-within { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.correction-comment.is-editable:focus-within:not(:has(.answer-history :focus)) { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
 .answer-comment-editor { display: flex; flex-direction: column; min-height: 100%; }
 .answer-comment-field { display: flex; min-width: 0; flex: 1 0 auto; }
 .answer-comment-input {
@@ -236,14 +236,24 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 .answer-comment-editor > :is(button, .conflict) { margin-inline: 9px; margin-bottom: 8px; }
 .answer-comment-editor > button { align-self: flex-start; }
 .answer-history { margin: 8px 9px; min-width: 0; font-size: .8rem; }
-.answer-history summary { cursor: pointer; color: var(--muted); padding-block: 6px; }
+.answer-history summary { cursor: pointer; color: var(--muted); padding-block: 6px; user-select: none; }
+.answer-history-spinner.shared-spinner { width: 12px; height: 12px; margin-inline-start: 6px; vertical-align: -1px; }
 .answer-history-notice { color: var(--muted); margin: 6px 0; }
+.answer-history-notice[data-empty] { font-size: .75rem; margin-block: 2px 4px; }
 .answer-history-list { max-height: 360px; overflow: auto; }
 .answer-version { padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .answer-version p { margin: 0 0 6px; }
 .answer-version-heading { font-weight: 650; }
 .answer-version .answer-comment-view { margin-block: 8px; }
 .answer-history button { min-height: 32px; font-size: .8rem; margin: 4px 4px 0 0; }
+.qa-ui .answer-history .answer-history-refresh {
+  --ui-button-text: var(--muted);
+  min-height: 28px;
+  padding: 3px 6px;
+  margin-inline-start: -6px;
+  font-size: .75rem;
+  font-weight: 500;
+}
 .point-context-notice {
   margin: 8px 9px;
   padding: 9px 10px;
@@ -616,9 +626,9 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 
 @media (forced-colors: active) {
   .toolbar .save-dot { forced-color-adjust: none; }
-  .correction-status.is-editable::after { display: none; }
+  .correction-status.is-editable:not(:has(.field-select-trigger))::after { display: none; }
   .correction-status.is-editable select { appearance: auto; }
-  .correction-comment.is-editable:focus-within { outline: 2px solid Highlight; outline-offset: -2px; }
+  .correction-comment.is-editable:focus-within:not(:has(.answer-history :focus)) { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 
 /* The report keeps one toolbar and one scrollport in both answer layouts. */
@@ -712,7 +722,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .qa-report-view .correction-comment.is-editable { height: 1px; cursor: text; }
 .answer-comment-editor { height: 100%; }
 .answer-comment-input { flex: 1; }
-.qa-report-view .correction-comment.is-editable:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+.qa-report-view .correction-comment.is-editable:focus-within:not(:has(.answer-history :focus)) { outline: 2px solid var(--accent); outline-offset: -2px; }
 .qa-report-view.keyboard-navigation .correction-status.is-editable:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
 .correction-status.is-editable select:focus-visible { outline: none; }
 .answer-panel { min-height: 0; min-width: 0; overflow: auto; margin: 12px 16px 16px 0; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; }
@@ -725,18 +735,18 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .answer-panel-field > label { display: block; margin-bottom: 7px; color: var(--text); font-size: .8rem; }
 .answer-status-slot select { width: 100%; min-height: 38px; padding: 7px 34px 7px 9px; appearance: none; background: transparent; border: 1px solid var(--line); border-radius: 6px; }
 .answer-status-slot { position: relative; border-radius: 6px; }
-.answer-status-slot:has(select)::after { content: ""; position: absolute; inset-inline-end: 14px; top: 50%; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-70%) rotate(45deg); pointer-events: none; }
+.answer-status-slot:has(select:not([hidden]))::after { content: ""; position: absolute; inset-inline-end: 14px; top: 50%; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-70%) rotate(45deg); pointer-events: none; }
 @media (forced-colors: active) {
   .answer-status-slot select { appearance: auto; }
   .answer-status-slot::after { display: none; }
 }
 .answer-status-slot[data-tone="neutral"] { background: transparent; color: var(--text); }
-.answer-status-slot[data-tone="negative"] { background: var(--answer-negative-bg); color: var(--answer-negative); }
+.answer-status-slot[data-tone="negative"] { --ui-text: var(--answer-negative); --ui-field: var(--answer-negative-bg); background: var(--answer-negative-bg); color: var(--answer-negative); }
 .answer-status-slot[data-tone] select { color: inherit; }
 .answer-comment-slot > :is(.answer-comment-editor, .answer-comment-view) { min-height: 190px; height: auto; border: 1px solid var(--line); border-radius: 6px; color: var(--text); }
 .answer-comment-slot > .point-context-notice { margin: 0 0 8px; }
 .answer-comment-slot .answer-comment-input { --answer-comment-min-height: 190px; }
-.answer-comment-slot .answer-comment-editor:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+.answer-comment-slot .answer-comment-editor:focus-within:not(:has(.answer-history :focus)) { outline: 2px solid var(--accent); outline-offset: -2px; }
 .answer-comment-slot .answer-comment-view { padding: 8px 9px; }
 .answer-panel-help { margin: 18px 0 0; color: var(--muted); font-size: .78rem; }
 .report-filter-panel { width: 275px; max-width: calc(100vw - 24px); max-height: min(65dvh, 520px); }
@@ -1099,6 +1109,8 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 #report .retest-current-column .correction-status[data-tone="informative"] { --current-status-background: var(--informative-bg); }
 #report .retest-current-column .correction-status[data-tone="clarification"] { --current-status-background: var(--clarification-bg); }
 #report .retest-current-column .correction-status.is-editable[data-tone] select { background: var(--current-status-background, var(--surface)); }
+.retest-current-column .correction-status[data-tone] { --ui-field: var(--current-status-background, var(--surface)); }
+.correction-status[data-tone="negative"] { --ui-text: var(--answer-negative); }
 
 /* Compact shared-report toolbar; only the checklist scrolls beneath its glass. */
 #report { --report-panel-gap: 12px; --report-toolbar-inset: 16px; --report-header-overlap: var(--toolbar-overlap, 0px); }

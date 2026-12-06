@@ -221,7 +221,7 @@
   transform: none;
 }
 
-.qa-ui .field .field-select-trigger {
+.qa-ui .field-select-trigger {
   width: 100%;
   min-width: 0;
   min-height: var(--ui-control-height);
@@ -231,7 +231,7 @@
   font: inherit;
   font-size: 13px;
 }
-.qa-ui .field .field-select-trigger > .ui-select-label { color: inherit; font: inherit; }
+.qa-ui .field-select-trigger > .ui-select-label { color: inherit; font: inherit; }
 .qa-ui .field-select-trigger:disabled { border-color: var(--line); }
 .qa-ui .status-select-trigger { width: 100%; min-height: 34px; font-size: 11px; font-weight: 800; }
 .qa-ui .ui-select-trigger:focus-visible,
@@ -257,7 +257,7 @@
   border-radius: var(--radius-surface);
   color: var(--ui-text);
   background: var(--surface);
-  box-shadow: var(--shadow);
+  box-shadow: var(--shadow, var(--glass-shadow));
 }
 
 .qa-ui .ui-select-option {
@@ -272,6 +272,7 @@
   user-select: none;
 }
 
+.qa-ui .ui-select-option > .overall-status-label { flex: 1; min-width: 0; overflow-wrap: anywhere; }
 .qa-ui .ui-select-option[aria-selected="true"] { background: var(--ui-accent-tint); }
 .qa-ui .ui-select-option:hover { background: var(--ui-hover); }
 .qa-ui .ui-select-option:active { background: var(--ui-pressed); }

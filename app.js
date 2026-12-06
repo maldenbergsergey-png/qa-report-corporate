@@ -610,13 +610,19 @@ let toastTimer;
 let activeEditor = elements.introEditor;
 let savedEditorRange = null;
 let floatingMenu = null;
-let openReportSelect = null;
-const reportSelectList = document.createElement("div");
-reportSelectList.id = "reportSelectList";
-reportSelectList.className = "ui-select-list";
-reportSelectList.setAttribute("role", "listbox");
-reportSelectList.hidden = true;
-document.body.append(reportSelectList);
+const reportSelect = window.QaReportSelect.create({
+  id: "reportSelectList",
+  position: (trigger, panel, dialog) => positionEditorPopover(trigger, panel, { fitBeside: true, dialog }),
+  isVisible(trigger, bounds, dialog) {
+    const table = trigger.closest(".table-scroll")?.getBoundingClientRect();
+    const top = dialog?.getBoundingClientRect().top ?? editorTopbar.getBoundingClientRect().bottom;
+    return bounds.bottom > top && (!table || (bounds.right > table.left && bounds.left < table.right));
+  },
+  beforeOpen() {
+    if (!elements.linkPopover.hidden) closeLinkPopover();
+    closeFloatingMenu();
+  },
+});
 let objectStorageConfigured = false;
 let reportClientId = loadReportClientId();
 const settingsWorkspaceKey = loadReportWorkspaceKey();
@@ -2510,7 +2516,7 @@ function restoreChecklistViewport(viewport) {
 }
 
 function renderSections() {
-  if (openReportSelect && elements.sections.contains(openReportSelect.trigger)) closeReportSelect();
+  if (reportSelect.trigger && elements.sections.contains(reportSelect.trigger)) reportSelect.close();
   const preserveViewport = selectionDraftId === draft.draftId;
   const viewport = preserveViewport ? captureChecklistViewport() : null;
   const revision = ++renderSectionsRevision;
@@ -2814,7 +2820,7 @@ function updateStickyOffsets() {
 function updateStickySection() {
   stickyUpdateFrame = 0;
   updateStickyOffsets();
-  layoutReportSelect();
+  reportSelect.layout();
 }
 
 function scheduleStickySectionUpdate() {
@@ -3225,7 +3231,7 @@ function createRowElement(section, row, number) {
   const statusControl = document.createElement("span");
   statusControl.className = "status-select-control";
   statusControl.append(statusSelect);
-  const statusTrigger = enhanceReportSelect(statusSelect);
+  const { trigger: statusTrigger } = enhanceReportSelect(statusSelect);
   statusSelect.addEventListener("change", () => {
     row.status = statusSelect.value;
     statusSelect.title = row.status;
@@ -3711,184 +3717,25 @@ function createUiIcon(name) {
   return svg;
 }
 
-function syncReportSelect(trigger, select) {
-  const label = select.selectedOptions[0]?.label || "";
-  trigger.firstElementChild.textContent = label;
-  trigger.title = select.title || (trigger.matches(".field-select-trigger") ? label : "");
-  trigger.disabled = select.disabled;
-  if (select.matches(".status-select")) {
-    trigger.title = label;
-    setStatusClass(trigger, select.value);
-  }
-}
-
 function enhanceReportSelect(select) {
   const status = select.matches(".status-select");
-  const trigger = document.createElement("button");
-  trigger.type = "button";
-  const variant = status ? "status-select-trigger" : select.closest(".field") ? "field-select-trigger" : "toolbar-format-trigger";
-  trigger.className = `ui-select-trigger ${variant}`;
-  trigger.setAttribute("role", "combobox");
-  trigger.setAttribute("aria-controls", reportSelectList.id);
-  trigger.setAttribute("aria-expanded", "false");
-  trigger.setAttribute("aria-label", select.getAttribute("aria-label"));
-  const label = document.createElement("span");
-  label.className = "ui-select-label";
-  const arrow = createUiIcon("chevron-down");
-  arrow.classList.add("ui-select-chevron");
-  trigger.append(label, arrow);
-  syncReportSelect(trigger, select);
-  trigger.addEventListener("click", () => {
-    if (openReportSelect?.trigger === trigger) closeReportSelect();
-    else showReportSelect(trigger, select, status);
+  return reportSelect.enhance(select, {
+    variant: status ? "status-select-trigger" : select.closest(".field") ? "field-select-trigger" : "toolbar-format-trigger",
+    minWidth: status ? 240 : 172,
+    ...(status && {
+      optionMarker(option) {
+        const dot = document.createElement("span");
+        dot.className = "overall-status-dot";
+        dot.style.backgroundColor = STATUS_META[option.value].color;
+        return dot;
+      },
+      syncTrigger(trigger) {
+        trigger.title = trigger.firstElementChild.textContent;
+        setStatusClass(trigger, select.value);
+      },
+    }),
   });
-  trigger.addEventListener("keydown", event => handleReportSelectKey(event, trigger, select, status));
-  select.addEventListener("change", () => syncReportSelect(trigger, select));
-  select.closest("dialog")?.addEventListener("close", () => {
-    if (openReportSelect?.trigger === trigger) closeReportSelect();
-  });
-  select.after(trigger);
-  select.hidden = true;
-  return trigger;
 }
-
-function showReportSelect(trigger, select, status) {
-  closeReportSelect();
-  if (!elements.linkPopover.hidden) closeLinkPopover();
-  closeFloatingMenu();
-  const options = [...select.options].filter(option => !option.disabled && !option.hidden);
-  if (!options.length) return;
-  reportSelectList.setAttribute("aria-label", trigger.getAttribute("aria-label"));
-  reportSelectList.removeAttribute("data-keyboard");
-  const items = options.map((option, index) => {
-    const item = document.createElement("div");
-    item.id = `${reportSelectList.id}-${index}`;
-    item.className = "ui-select-option";
-    item.setAttribute("role", "option");
-    item.setAttribute("aria-selected", String(option.selected));
-    if (status) {
-      const dot = document.createElement("span");
-      dot.className = "overall-status-dot";
-      dot.style.backgroundColor = STATUS_META[option.value].color;
-      item.append(dot);
-    }
-    const label = document.createElement("span");
-    label.className = "overall-status-label";
-    label.textContent = option.label;
-    item.append(label, createUiIcon("check"));
-    item.addEventListener("click", () => commitReportSelect(index));
-    return item;
-  });
-  const dialog = trigger.closest("dialog[open]");
-  if (dialog) dialog.append(reportSelectList);
-  reportSelectList.replaceChildren(...items);
-  openReportSelect = { trigger, select, options, items, index: -1, search: "", lastKey: 0, dialog };
-  trigger.focus({ preventScroll: true });
-  trigger.setAttribute("aria-expanded", "true");
-  reportSelectList.style.width = `${dialog ? trigger.offsetWidth : Math.max(status ? 240 : 172, trigger.offsetWidth)}px`;
-  reportSelectList.hidden = false;
-  positionEditorPopover(trigger, reportSelectList, { fitBeside: true, dialog });
-  reportSelectList.scrollTop = 0;
-  highlightReportSelect(Math.max(0, options.findIndex(option => option.selected)));
-}
-
-function layoutReportSelect() {
-  if (!openReportSelect) return;
-  const { trigger, dialog } = openReportSelect;
-  const bounds = trigger.getBoundingClientRect();
-  const table = trigger.closest(".table-scroll")?.getBoundingClientRect();
-  const top = dialog?.getBoundingClientRect().top ?? editorTopbar.getBoundingClientRect().bottom;
-  if (!bounds.width || bounds.bottom <= top || bounds.top >= window.innerHeight ||
-      (table && (bounds.right <= table.left || bounds.left >= table.right))) {
-    closeReportSelect();
-    return;
-  }
-  if (dialog) reportSelectList.style.width = `${trigger.offsetWidth}px`;
-  positionEditorPopover(trigger, reportSelectList, { fitBeside: true, dialog });
-}
-
-function highlightReportSelect(index) {
-  const { trigger, items } = openReportSelect;
-  items[openReportSelect.index]?.removeAttribute("data-active");
-  const item = items[index];
-  openReportSelect.index = index;
-  item.setAttribute("data-active", "");
-  trigger.setAttribute("aria-activedescendant", item.id);
-  const top = item.offsetTop;
-  const bottom = top + item.offsetHeight;
-  if (top < reportSelectList.scrollTop) reportSelectList.scrollTop = top;
-  else if (bottom > reportSelectList.scrollTop + reportSelectList.clientHeight) {
-    reportSelectList.scrollTop = bottom - reportSelectList.clientHeight;
-  }
-}
-
-function closeReportSelect() {
-  if (!openReportSelect) return;
-  openReportSelect.trigger.setAttribute("aria-expanded", "false");
-  openReportSelect.trigger.removeAttribute("aria-activedescendant");
-  reportSelectList.hidden = true;
-  reportSelectList.replaceChildren();
-  if (openReportSelect.dialog) document.body.append(reportSelectList);
-  openReportSelect = null;
-}
-
-function commitReportSelect(index) {
-  const { select, options } = openReportSelect;
-  closeReportSelect();
-  const { value } = options[index];
-  if (value === select.value) return;
-  select.value = value;
-  select.dispatchEvent(new Event("input", { bubbles: true }));
-  select.dispatchEvent(new Event("change", { bubbles: true }));
-}
-
-function handleReportSelectKey(event, trigger, select, status) {
-  if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
-  const { key } = event;
-  const expanded = openReportSelect?.trigger === trigger;
-  if (key === "Tab") {
-    if (expanded) closeReportSelect();
-    return;
-  }
-  if (key === "Escape" && !expanded) return;
-  const typing = key.length === 1 && key !== " ";
-  if (!typing && !["ArrowDown", "ArrowUp", "Home", "End", "Enter", " ", "Escape"].includes(key)) return;
-  event.preventDefault();
-  event.stopPropagation();
-  if (key === "Escape") { closeReportSelect(); return; }
-  if (!expanded) showReportSelect(trigger, select, status);
-  if (!openReportSelect) return;
-  reportSelectList.setAttribute("data-keyboard", "");
-  const { index, options } = openReportSelect;
-  if (key === "Enter" || key === " ") {
-    if (expanded) commitReportSelect(index);
-  } else if (key === "Home" || key === "End") {
-    highlightReportSelect(key === "Home" ? 0 : options.length - 1);
-  } else if (expanded && (key === "ArrowDown" || key === "ArrowUp")) {
-    highlightReportSelect(Math.max(0, Math.min(options.length - 1, index + (key === "ArrowDown" ? 1 : -1))));
-  } else if (typing) {
-    const letter = key.toLocaleLowerCase();
-    const now = performance.now();
-    const previous = now - openReportSelect.lastKey < 700 ? openReportSelect.search : "";
-    const search = previous === letter ? letter : previous + letter;
-    openReportSelect.search = search;
-    openReportSelect.lastKey = now;
-    const start = search.length === 1 ? index + 1 : index;
-    const match = options.map((_, offset) => (start + offset) % options.length)
-      .find(i => options[i].label.toLocaleLowerCase().startsWith(search));
-    if (match !== undefined) highlightReportSelect(match);
-  }
-}
-
-reportSelectList.addEventListener("mousedown", event => {
-  if (event.target.closest('[role="option"]')) event.preventDefault();
-});
-document.addEventListener("pointerdown", event => {
-  if (openReportSelect && !openReportSelect.trigger.contains(event.target) && !reportSelectList.contains(event.target)) closeReportSelect();
-});
-document.addEventListener("focusin", event => {
-  if (openReportSelect && event.target !== openReportSelect.trigger) closeReportSelect();
-});
 
 function closeFloatingMenu() {
   floatingMenu?.numberingTrigger?.setAttribute("aria-expanded", "false");
@@ -9092,10 +8939,7 @@ function renderSharedExclusions(excludedRows = []) {
   sharedExclusionPicker = window.QaReportExclusions.create({
     selected: sharedExcludedRows({ excludedRows }).filter(row => valid.has(JSON.stringify([row.sectionId, row.rowId]))),
     returnFocus: shareReport.ExclusionSummary, notify: showToast, icon: createUiIcon,
-    enhanceSelect: select => {
-      const trigger = enhanceReportSelect(select);
-      return () => syncReportSelect(trigger, select);
-    },
+    enhanceSelect: select => enhanceReportSelect(select).sync,
     getSource: async cancelled => {
       const source = draft, numbers = ChecklistNumbering.rowNumbers(source), sections = [];
       let count = 0;
@@ -11202,7 +11046,7 @@ document.querySelectorAll("[data-command]").forEach((button) => {
     activeEditor.focus();
   });
 });
-const blockFormatTrigger = enhanceReportSelect(elements.blockFormat);
+const { trigger: blockFormatTrigger, sync: syncBlockFormat } = enhanceReportSelect(elements.blockFormat);
 blockFormatTrigger.addEventListener("pointerdown", () => {
   const selection = window.getSelection();
   if (selection?.rangeCount && activeEditor.contains(selection.anchorNode)) savedEditorRange = selection.getRangeAt(0).cloneRange();
@@ -11590,7 +11434,7 @@ document.addEventListener("selectionchange", () => {
   const format = heading && activeEditor.contains(heading) ? heading.localName : "p";
   if (elements.blockFormat.value !== format) {
     elements.blockFormat.value = format;
-    syncReportSelect(blockFormatTrigger, elements.blockFormat);
+    syncBlockFormat();
   }
 });
 document.addEventListener("pointerdown", (event) => {
@@ -12299,7 +12143,7 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("scroll", (event) => {
   // Scrolling an options list does not move its anchor or change the sticky stack.
-  if (event.target === reportSelectList) return;
+  if (event.target === reportSelect.list) return;
   if (event.target === selectionUi.Destinations || event.target === selectionUi.StatusOptions || event.target === selectionUi.FilterOptions) return;
   closeFloatingMenu();
   if (!elements.linkPopover.hidden && !elements.linkPopover.contains(event.target)) positionLinkPopover();

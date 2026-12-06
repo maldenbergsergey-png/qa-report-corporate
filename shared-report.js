@@ -212,6 +212,15 @@
   overlayObserver.observe(toolbar);
   overlayObserver.observe(document.getElementById("report-overview"));
   const contentViewport = document.querySelector(".report-content");
+  const answerStatusControl = "select:not([hidden]), .field-select-trigger";
+  const answerStatusSelect = window.QaReportSelect.create({
+    id: "answer-status-options",
+    isVisible(trigger, bounds) {
+      const clip = (answerPanel.contains(trigger) ? answerPanel : contentViewport).getBoundingClientRect();
+      return bounds.bottom > clip.top && bounds.top < clip.bottom &&
+        bounds.right > clip.left && bounds.left < clip.right;
+    },
+  });
   let selectedAnswerKey;
   let hostedAnswer;
   let modeFocus;
@@ -220,7 +229,8 @@
 
   function rememberEditorFocus() {
     const active = document.activeElement;
-    if (!active?.matches(".answer-comment-input, .retest-comment, .correction-status select, .answer-status-slot select")) return null;
+    if (!active?.matches(".answer-comment-input, .retest-comment") &&
+        !(active?.matches(answerStatusControl) && active.closest(".correction-status, .answer-status-slot"))) return null;
     const selection = window.getSelection();
     return { active, ...(selection?.rangeCount && active.contains(selection.anchorNode) && active.contains(selection.focusNode)
       ? { anchor: selection.anchorNode, anchorOffset: selection.anchorOffset, focus: selection.focusNode, focusOffset: selection.focusOffset } : {}) };
@@ -236,6 +246,7 @@
 
   function returnPanelEditor() {
     if (!hostedAnswer) return;
+    answerStatusSelect.close();
     hostedAnswer.statusCell.append(...hostedAnswer.statusNodes);
     hostedAnswer.commentCell.append(...hostedAnswer.commentNodes);
     if (hostedAnswer.timeline) hostedAnswer.historyCell.prepend(hostedAnswer.timeline);
@@ -272,7 +283,7 @@
     panelStatus.dataset.tone = record.statusCell.dataset.tone;
     document.getElementById("answer-panel-help").hidden = !record.canReply;
     document.getElementById("answer-panel-fields").classList.toggle("is-read-only", !record.canReply);
-    document.getElementById("answer-panel-status-label").htmlFor = panelStatus.querySelector("select")?.id || "";
+    document.getElementById("answer-panel-status-label").htmlFor = panelStatus.querySelector(answerStatusControl)?.id || "";
   }
 
   function ensureSelectedAnswer() {
@@ -284,6 +295,7 @@
   }
 
   function setAnswerView(next, focus) {
+    answerStatusSelect.close();
     const scroll = { top: contentViewport.scrollTop, left: contentViewport.scrollLeft };
     const selectedRow = answerRows.get(selectedAnswerKey)?.row;
     const rowOffset = selectedRow?.getBoundingClientRect().top - contentViewport.getBoundingClientRect().top;
@@ -318,8 +330,8 @@
       sectionNumber: row.dataset.sectionNumber,
       qaStatus: row.querySelector(".qa-status .report-tag")?.textContent || "" };
     row.dataset.answerKey = key;
-    const select = statusCell.querySelector("select");
-    if (select) select.id = `shared-answer-status-${answerRows.size}`;
+    const control = statusCell.querySelector(answerStatusControl);
+    if (control) control.id = `shared-answer-status-${answerRows.size}`;
     answerRows.set(key, record);
     refreshTimeline(record);
     const choose = () => { selectedAnswerKey = key; if (answerView === "side") showSelectedAnswer(); };
@@ -332,7 +344,7 @@
       if (answerView !== "side" || event.target !== row || !["Enter", " "].includes(event.key)) return;
       event.preventDefault();
       choose();
-      (panelStatus.querySelector("select") || panelComment.querySelector("[contenteditable], textarea"))?.focus();
+      (panelStatus.querySelector(answerStatusControl) || panelComment.querySelector("[contenteditable], textarea"))?.focus();
     });
   }
 
@@ -503,8 +515,14 @@
   let layoutFrame;
   contentViewport.addEventListener("scroll", () => {
     if (layoutFrame) return;
-    layoutFrame = requestAnimationFrame(() => { layoutFrame = undefined; syncReportLayout(); });
+    layoutFrame = requestAnimationFrame(() => {
+      layoutFrame = undefined;
+      syncReportLayout();
+      answerStatusSelect.layout();
+    });
   }, { passive: true });
+  answerPanel.addEventListener("scroll", answerStatusSelect.layout, { passive: true });
+  window.addEventListener("resize", answerStatusSelect.layout);
   layoutObserver.observe(contentViewport);
   layoutObserver.observe(introContent);
   layoutObserver.observe(overview);
@@ -1760,10 +1778,14 @@
     contextNotice.hidden = true;
     const history = element("details", "answer-history");
     const historySummary = element("summary", "", "История ответа");
+    const historySpinner = element("span", "shared-spinner answer-history-spinner");
+    historySpinner.setAttribute("aria-hidden", "true");
+    historySpinner.hidden = true;
+    historySummary.append(historySpinner);
     const historyNotice = element("p", "answer-history-notice");
     historyNotice.setAttribute("role", "status");
     const historyList = element("div", "answer-history-list");
-    const historyRefresh = button("Обновить историю");
+    const historyRefresh = button("Обновить историю", "button button-ghost answer-history-refresh");
     const historyMore = button("Показать ещё");
     historyMore.hidden = true;
     history.append(historySummary, historyNotice, historyList, historyRefresh, historyMore);
@@ -1795,6 +1817,7 @@
     conflict.append(element("p", "", "Ответ изменился. Ваши правки остались в полях."), latestText, conflictActions);
     conflict.hidden = true;
     statusCell.append(select);
+    const statusControl = answerStatusSelect.enhance(select, { variant: "field-select-trigger", minWidth: 240 });
     commentEditor.append(commentField, createCommentResizer(comment, number), commentLimit, retry, conflict, history);
     const chooseFiles = uploadsPaused ? undefined : addAnswerFilePicker(comment, commentEditor, sectionId, rowId);
     if (uploadsPaused) {
@@ -1825,6 +1848,7 @@
     };
     const writeFields = (value, force = false) => {
       select.value = value?.status || "unreviewed";
+      statusControl.sync();
       if (force || !sameComment(commentTools.read(comment), value)) renderAnswerComment(comment, value, key, comment);
       updatePlaceholder();
       syncStatusTone();
@@ -1861,7 +1885,10 @@
     async function loadHistory(append = false) {
       const generation = ++historyGeneration;
       historyRefresh.disabled = historyMore.disabled = true;
-      historyNotice.textContent = "Загружаем историю…";
+      historySpinner.hidden = false;
+      delete historyNotice.dataset.empty;
+      historyNotice.classList.add("visually-hidden");
+      historyNotice.textContent = "Загрузка истории ответа";
       try {
         const data = await readAnswerHistory(append ? historyBefore : undefined);
         if (generation !== historyGeneration) return;
@@ -1890,11 +1917,17 @@
         }
         historyBefore = data.nextBeforeRevision;
         historyMore.hidden = !historyBefore;
-        historyNotice.textContent = historyList.children.length ? "Восстановление сохранит ответ новой версией." : "Сохранённых версий пока нет.";
+        const empty = !historyList.children.length;
+        historyNotice.toggleAttribute("data-empty", empty);
+        historyNotice.textContent = empty ? "Версий пока нет." : "Восстановление сохранит ответ новой версией.";
       } catch (error) {
         if (generation === historyGeneration) historyNotice.textContent = error.message || "Не удалось загрузить историю.";
       } finally {
-        if (generation === historyGeneration) historyRefresh.disabled = historyMore.disabled = false;
+        if (generation === historyGeneration) {
+          historySpinner.hidden = true;
+          historyNotice.classList.remove("visually-hidden");
+          historyRefresh.disabled = historyMore.disabled = false;
+        }
       }
     }
 
@@ -1907,6 +1940,7 @@
       if (activeComment === comment) endCommentEdit();
       busy = true;
       select.disabled = true;
+      statusControl.sync();
       comment.contentEditable = "false";
       setAnswerSaveState(key, "saving");
       historyNotice.textContent = "Восстанавливаем ответ…";
@@ -1936,6 +1970,7 @@
       } finally {
         busy = false;
         select.disabled = false;
+        statusControl.sync();
         comment.contentEditable = "true";
       }
     }
@@ -2058,11 +2093,7 @@
 
     select.addEventListener("change", () => { syncStatusTone(); queue(true); });
     statusCell.addEventListener("click", event => {
-      if (event.target === select) return;
-      select.focus();
-      if (typeof select.showPicker === "function") {
-        try { select.showPicker(); } catch {}
-      }
+      if (event.target === statusCell) statusControl.open();
     });
     commentCell.addEventListener("click", event => {
       if ([commentCell, commentEditor, commentField].includes(event.target)) comment.focus();
@@ -2526,6 +2557,7 @@
     ensureSelectedAnswer();
     if (workflow) progress();
     syncReportLayout();
+    answerStatusSelect.layout();
   }
 
   const viewStorageKey = () => `qa-report:shared-view:${reportId}:${workflow?.round || 1}`;

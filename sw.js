@@ -1,6 +1,6 @@
 // Corporate navigation ALWAYS reaches the server's existing session gate.
 // No editor HTML, user data, login responses or API results are cached.
-const CACHE_NAME = 'qa-report-corporate-assets-v279';
+const CACHE_NAME = 'qa-report-corporate-assets-v280';
 const SHELL = [
   "/share-exclusions.js?v=3", "/share-exclusions.css?v=5",
   "/checklist-tags.js?v=16", "/checklist-tags.css?v=21",
@@ -9,7 +9,7 @@ const SHELL = [
   "/personal-mcp-settings.js?v=3",
   "/project-mcp-settings.js?v=4",
   "/corporate-profile.js?v=1",
-  "/dialog-controls.css?v=2", "/ui-radius.css?v=1", "/ui-kit.css?v=10", "/mcp-settings.css?v=6", "/mcp-settings.js?v=6", "/shared-mcp-setup.js?v=8",
+  "/dialog-controls.css?v=2", "/ui-radius.css?v=1", "/ui-kit.css?v=11", "/ui-select.js?v=1", "/mcp-settings.css?v=6", "/mcp-settings.js?v=6", "/shared-mcp-setup.js?v=8",
   "/personal-cloud-client.js?v=3",
   "/shared-table-layout.js?v=9", "/retest.js?v=5", "/retest-timeline.css?v=1",
   "/status-palette.css?v=2",
@@ -33,7 +33,7 @@ const SHELL = [
   "/checklist-table.js?v=4",
   "/icons/icon-192.png?v=2", "/icons/icon-512.png?v=2",
   "/icons/brand-light.png?v=2", "/icons/brand-dark.png",
-  '/report-view.css?v=20', '/report-view.js?v=31', '/styles.css?v=194', '/app.js?v=230', '/pwa.js?v=7',
+  '/report-view.css?v=20', '/report-view.js?v=31', '/styles.css?v=194', '/app.js?v=231', '/pwa.js?v=7',
   '/jira-markup-import.js?v=15', '/checklist-selection.js?v=7',
   '/checklist-numbering.js?v=4', '/release-notes.js?v=200',
   '/favicon.svg?v=2', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',

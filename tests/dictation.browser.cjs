@@ -15,7 +15,7 @@ async function main() {
     const { createSessionToken } = require(path.join(root,"auth"));
     await context.addCookies([{ name:"query-port-session", value:createSessionToken("qa@example.test", {env:{AUTH_SECRET:secret}}), url:origin, httpOnly:true, sameSite:"Lax" }]);
   }
-  const page = await context.newPage(), errors = [], jobs = new Map(); let sequence = 0, processing = "none", speechMode = "browser", held;
+  const page = await context.newPage(), errors = [], jobs = new Map(); let sequence = 0, processing = "none", speechMode = "browser", held, connectOffline = false;
   page.on("pageerror", error => errors.push(error.message));
   await page.addInitScript(() => {
     window.dictationFixture = { text:"Надиктованный текст", clipboard:[], denyClipboard:false };
@@ -28,6 +28,9 @@ async function main() {
   });
   await page.route("**/api/ai/*", async route => {
     const action = new URL(route.request().url()).pathname, payload = route.request().postDataJSON(), id = `dictation-${++sequence}`;
+    if (action.endsWith("profiles") && connectOffline) {
+      return route.fulfill({status:503, json:{error:"QA Report Connect не подключён"}});
+    }
     if (action.endsWith("profiles")) jobs.set(id, {status:"completed", result:{profiles:[], speech:{mode:speechMode, available:true, language:"en", selection:"configured-selection", processing, processingAvailable:true}}});
     else if (action.endsWith("refine")) { assert.equal(payload.selection,"configured-selection"); jobs.set(id, {status:"running"}); held = id; }
     else if (action.endsWith("transcribe")) {
@@ -49,14 +52,49 @@ async function main() {
   const focus = offset => page.locator(cell).evaluate((editor, offset) => { editor.focus(); const range = document.createRange(); range.setStart(editor.firstChild,offset); range.collapse(true); window.getSelection().removeAllRanges(); window.getSelection().addRange(range); }, offset);
   const start = async () => { await page.click("#dictationButton"); await page.waitForFunction(() => document.querySelector(".editor-toolbar").dataset.dictationPhase === "recording"); };
   const waitForRefine = async previous => { const deadline = Date.now() + 5000; while (held === previous && Date.now() < deadline) await page.waitForTimeout(20); assert.notEqual(held, previous); };
-  const stop = async () => { await page.click("#dictationButton"); await page.waitForFunction(() => ["idle", "error"].includes(document.querySelector(".editor-toolbar").dataset.dictationPhase)); assert.equal(await page.locator(".editor-toolbar").getAttribute("data-dictation-phase"),"idle",await page.textContent("#dictationStatus")); };
+  const stop = async () => { await page.getByRole("button", {name:"Остановить запись", exact:true}).click(); await page.waitForFunction(() => ["idle", "error"].includes(document.querySelector(".editor-toolbar").dataset.dictationPhase)); assert.equal(await page.locator(".editor-toolbar").getAttribute("data-dictation-phase"),"idle",await page.textContent("#toast")); };
+  const toolbar = page.locator(".editor-toolbar"), toast = page.locator("#toast");
+  const assertToolbarFits = () => toolbar.evaluate(node => {
+    const control = node.querySelector("#dictationMeter:not([hidden])") || node.querySelector("#dictationButton");
+    return node.scrollWidth <= node.clientWidth && control.getBoundingClientRect().right <= node.getBoundingClientRect().right;
+  });
+  // An unavailable Connect is reported through the standard notification with a recovery action.
+  connectOffline = true;
+  await page.setViewportSize({width:390,height:844});
+  const idleToolbarHeight = (await toolbar.boundingBox()).height;
+  await page.click("#dictationButton");
+  await page.waitForFunction(() => document.querySelector("#toast.visible")?.textContent.includes("QA Report Connect не подключён"));
+  assert.equal(await toolbar.textContent().then(text => text.includes("QA Report Connect")), false);
+  assert.equal((await toolbar.boundingBox()).height, idleToolbarHeight);
+  assert.equal(await assertToolbarFits(), true);
+  await toast.screenshot({path:path.join(temp,"connect-error-narrow.png")});
+  await toast.getByRole("button", {name:"Настроить Connect"}).click();
+  await page.waitForSelector('#jiraSettingsModal:not([hidden]) [data-settings-section="connect"][aria-current="page"]');
+  await page.click("#closeJiraSettingsButton");
+  await page.setViewportSize({width:1440,height:1000});
+  connectOffline = false;
   await fixture(); await focus(3); await start();
   assert.equal(await page.locator(cell).evaluate(node => node.classList.contains("dictation-target")),true);
   assert.equal(await page.locator("#dictationDestination").count(), 0);
-  assert.match(await page.textContent("#dictationStatus"), /REC/);
+  assert.equal(await page.textContent("#dictationStatus"), "Идёт запись");
+  assert.equal(await page.locator("#dictationMeter").isVisible(), true);
+  const waveBars = page.locator(".dictation-wave span");
+  await page.waitForFunction(() => [...document.querySelectorAll(".dictation-wave span")].some(bar => Number(bar.style.getPropertyValue("--dictation-level")) > 0.2));
+  await page.waitForFunction(() => document.getElementById("dictationTime").textContent !== "0:00");
   assert.equal(await page.evaluate(() => window.dictationFixture.language),"en-US");
-  await page.screenshot({path:path.join(temp,"recording-light.png"),fullPage:true});
+  await page.evaluate(() => {document.documentElement.dataset.theme = "light";});
+  await toolbar.screenshot({path:path.join(temp,"recording-light.png")});
+  await page.evaluate(() => {document.documentElement.dataset.theme = "dark";});
+  await page.setViewportSize({width:390,height:844});
+  assert.equal(await assertToolbarFits(), true);
+  assert.equal((await toolbar.boundingBox()).height, idleToolbarHeight);
+  await page.emulateMedia({reducedMotion:"reduce"});
+  assert.equal(await waveBars.first().evaluate(bar => getComputedStyle(bar).transform), "matrix(1, 0, 0, 0.25, 0, 0)");
+  await toolbar.screenshot({path:path.join(temp,"recording-dark-narrow.png")});
+  await page.emulateMedia({reducedMotion:"no-preference"});
+  await page.setViewportSize({width:1440,height:1000});
   await page.locator('[data-column-id="comment"].cell-editor').focus(); await stop();
+  assert.equal(await page.locator("#dictationMeter").isHidden(), true);
   assert.equal(await page.locator(cell).innerText(),"До Надиктованный текст после");
   assert.equal(await page.locator(cell).evaluate(node => node === document.activeElement),true);
   assert.equal(await page.locator('[data-column-id="comment"].cell-editor').innerText(),"Другая ячейка");
@@ -70,11 +108,25 @@ async function main() {
   await page.evaluate(() => {window.dictationFixture.denyClipboard = true;}); await start(); await stop();
   assert.equal(await page.locator("#dictationRecovery").isVisible(),true);
   await page.click("#dictationButton"); assert.equal(await page.locator("#dictationResult").evaluate(node => node === document.activeElement),true);
-  await page.click("#dictationDiscard"); await page.evaluate(() => {window.dictationFixture.denyClipboard = false;});
+  await page.click("#dictationCopy");
+  await page.waitForFunction(() => document.querySelector("#toast.visible")?.textContent.includes("Скопируйте выделенный текст"));
+  assert.equal(await page.locator("#dictationResult").evaluate(node => node.selectionEnd - node.selectionStart), "Надиктованный текст".length);
+  await page.evaluate(() => {window.dictationFixture.denyClipboard = false;});
+  await page.click("#dictationCopy");
+  assert.equal(await page.locator("#dictationRecovery").isHidden(),true);
+  // Escape abandons the recording. An empty result is reported as a notification.
+  await fixture(); await focus(3); await start();
+  await page.keyboard.press("Escape");
+  assert.equal(await page.locator("#dictationMeter").isHidden(), true);
+  assert.equal(await page.locator(cell).innerText(), "До после");
+  await page.evaluate(() => {window.dictationFixture.text = "";});
+  await start(); await stop();
+  assert.match(await toast.textContent(), /Речь не распознана/);
+  await page.evaluate(() => {window.dictationFixture.text = "Надиктованный текст";});
   // A changed target falls back to clipboard instead of replacing later edits.
   await fixture(); await focus(3); await start(); await page.locator(cell).fill("Изменено во время записи"); await stop();
   assert.equal(await page.locator(cell).innerText(),"Изменено во время записи");
-  assert.match(await page.textContent("#dictationStatus"),/буфер/);
+  assert.match(await toast.textContent(),/буфер/);
   // Processing has a visible loader, plain-text insertion, and an independent cancellation token.
   processing = "rewrite"; const firstRefine = held; await fixture(); await focus(3); await start(); await page.click("#dictationButton");
   await page.waitForFunction(() => document.querySelector(".editor-toolbar").dataset.dictationPhase === "processing");
@@ -92,7 +144,7 @@ async function main() {
   await page.waitForFunction(() => document.querySelector(".editor-toolbar").dataset.dictationPhase === "processing");
   await waitForRefine(thirdRefine); jobs.set(held,{status:"failed",error:"Модель недоступна"});
   await page.waitForFunction(() => document.querySelector(".editor-toolbar").dataset.dictationPhase === "idle");
-  assert.equal(await page.locator(cell).innerText(),"До Надиктованный текст после"); assert.match(await page.textContent("#dictationStatus"),/Без обработки/);
+  assert.equal(await page.locator(cell).innerText(),"До Надиктованный текст после"); assert.match(await toast.textContent(),/Без обработки/);
   // Exercise the actual MediaRecorder/WAV path used by the configured local/API models.
   speechMode = "local"; processing = "none"; await fixture(); await focus(3); await start(); await page.waitForTimeout(250); await stop();
   assert.equal(await page.locator(cell).innerText(),"До Распознано локально после");
@@ -100,6 +152,6 @@ async function main() {
   await page.setViewportSize({width:390,height:844}); await page.screenshot({path:path.join(temp,"narrow.png"),fullPage:true});
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth),true);
   assert.deepEqual(errors,[]);
-  console.log(`PASS ${path.basename(root)}: saved caret, destination, default language, undo, clipboard recovery, changed target, processing, cancellation, plain text, AI failure, narrow layout. Screenshots: ${temp}`);
+  console.log(`PASS ${path.basename(root)}: Connect notification and settings, live waveform and timer, reduced motion, saved caret, undo, clipboard recovery, changed target, processing, cancellation, narrow layout. Screenshots: ${temp}`);
 }
 main().catch(error => {console.error(error);process.exitCode=1;}).finally(async () => { await browser?.close(); server?.kill(); });

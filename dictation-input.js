@@ -1,21 +1,47 @@
 (function () {
   "use strict";
-  function init({ api, capture, insert, setup }) {
+  function init({ api, capture, insert, setup, notify }) {
     const button = document.getElementById("dictationButton"), toolbar = button.closest(".editor-toolbar");
     const status = document.getElementById("dictationStatus");
+    const meter = document.getElementById("dictationMeter"), time = document.getElementById("dictationTime");
+    const bars = [...meter.querySelectorAll(".dictation-wave span")];
     const cancel = document.getElementById("dictationCancel"), recovery = document.getElementById("dictationRecovery"), result = document.getElementById("dictationResult");
+    const pendingLabels = {
+      starting: "Подключаем микрофон…",
+      stopping: "Завершаем запись…",
+      transcribing: "Распознаём речь…",
+      processing: "Приводим текст в порядок…",
+    };
     let phase = "idle", attempt = 0, candidate = null, target = null, speech, delivering = false;
-    const busy = () => ["starting", "recording", "stopping", "transcribing", "processing"].includes(phase);
-    function state(next, message) {
-      phase = next; toolbar.dataset.dictationPhase = phase;
-      button.disabled = ["starting", "stopping", "transcribing", "processing"].includes(phase);
-      button.setAttribute("aria-pressed", String(phase === "recording"));
-      button.setAttribute("aria-label", phase === "recording" ? "Завершить диктовку" : "Надиктовать текст");
-      button.title = button.getAttribute("aria-label");
-      status.textContent = message; status.hidden = !message;
+    const busy = () => phase === "recording" || Boolean(pendingLabels[phase]);
+    function state(next) {
+      if (phase === next) return;
+      phase = next;
+      toolbar.dataset.dictationPhase = phase;
+      const recording = phase === "recording";
+      const pending = pendingLabels[phase];
+      const label = pending || (recording ? "Остановить запись" : "Надиктовать текст");
+      button.setAttribute("aria-disabled", String(Boolean(pending)));
+      button.setAttribute("aria-label", label);
+      button.title = label;
+      status.textContent = recording ? "Идёт запись" : pending || "";
+      meter.hidden = !recording;
+      if (recording) {
+        time.textContent = "0:00";
+        bars.forEach(bar => bar.style.removeProperty("--dictation-level"));
+      }
+      const returnFocus = !busy() && document.activeElement === cancel;
       cancel.hidden = !busy();
-      document.getElementById("dictationSetup").hidden = next !== "error";
-      if (!busy()) { target?.editor?.classList.remove("dictation-target"); target = null; }
+      if (!busy()) {
+        target?.editor?.classList.remove("dictation-target");
+        target = null;
+      }
+      if (returnFocus) button.focus();
+    }
+    function fail(message, offerSetup = false) {
+      state("error");
+      const action = offerSetup ? { label: "Настроить Connect", run: setup } : undefined;
+      notify(message, offerSetup ? 8000 : 5000, action);
     }
     async function job(path, payload, id) {
       const queued = await api(path, { method: "POST", body: JSON.stringify(payload) });
@@ -36,8 +62,9 @@
     async function receive(text) {
       const id = attempt; delivering = true; let warning = "";
       try {
+        if (typeof text !== "string" || !text.trim()) throw new Error("Речь не распознана. Повторите диктовку.");
         if (speech.processing && speech.processing !== "none") {
-          state("processing", "Приводим текст в порядок…");
+          state("processing");
           try {
             const refined = await job("/api/ai/refine", { text, selection: speech.selection }, id);
             if (typeof refined.text !== "string" || !refined.text.trim() || refined.text.length > 20000) throw new Error("ИИ не вернул готовый текст");
@@ -46,7 +73,6 @@
           catch (error) { if (id !== attempt) return; warning = `Без обработки: ${error.message}`; }
         }
         if (id !== attempt) return;
-        if (typeof text !== "string" || !text.trim()) throw new Error("Речь не распознана. Повторите диктовку.");
         // Keep a recoverable copy until insertion or clipboard access has succeeded.
         result.value = text;
         const inserted = target && insert(target, text);
@@ -54,8 +80,10 @@
         if (id !== attempt) return;
         recovery.hidden = Boolean(inserted || copied);
         if (recovery.hidden) result.value = "";
-        state("idle", `${inserted ? "Текст вставлен" : copied ? "Текст скопирован в буфер обмена" : "Текст готов. Нажмите «Скопировать текст»"}${warning ? ". " + warning : ""}`);
-      } catch (error) { if (id === attempt) { recovery.hidden = !result.value; state("error", error.message); } }
+        state("idle");
+        const message = inserted ? "Текст вставлен" : copied ? "Текст скопирован в буфер обмена" : "Текст готов. Нажмите «Скопировать текст»";
+        notify(warning ? `${message}. ${warning}` : message, warning ? 5000 : 2500);
+      } catch (error) { if (id === attempt) { recovery.hidden = !result.value; fail(error.message); } }
       finally { if (id === attempt) delivering = false; }
     }
     const voice = new window.QaReportVoiceInput.VoiceInput({
@@ -63,11 +91,18 @@
       onState: value => {
         if (delivering) return;
         if (value.phase === "idle" && !busy()) return;
-        const text = value.phase === "recording" ? "REC · Запись" : value.phase === "transcribing" ? "Распознаём…" : value.text;
-        state(value.phase, text);
+        if (value.phase === "error") { fail(value.text); return; }
+        state(value.phase);
+        if (value.phase === "idle" && value.text) notify(value.text, 5000);
       },
-      onMeter: ({ elapsed }) => {
-        if (phase === "recording") { const seconds = Math.floor(elapsed); status.textContent = `REC · Запись ${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`; }
+      onMeter: ({ elapsed, levels, available }) => {
+        if (phase !== "recording") return;
+        const seconds = Math.min(180, Math.floor(elapsed));
+        const displayTime = `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
+        if (time.textContent !== displayTime) time.textContent = displayTime;
+        if (available) levels.slice(-bars.length).forEach((level, index) => {
+          bars[index].style.setProperty("--dictation-level", 0.18 + level * 0.82);
+        });
       },
       transcribe: (audio, selection) => job("/api/ai/transcribe", { audio, selection }, attempt),
     });
@@ -77,7 +112,7 @@
       // An uncopied result must never be discarded by another recording.
       if (!recovery.hidden) { result.focus(); return; }
       const id = ++attempt; target = candidate; target?.editor?.classList.add("dictation-target");
-      state("starting", "Подключаем микрофон…");
+      state("starting");
       try {
         const settings = await job("/api/ai/profiles", {}, id);
         if (id !== attempt) return;
@@ -86,12 +121,19 @@
         if (!speech.available) throw new Error(speech.reason || "Настройте распознавание речи в Connect.");
         if (speech.processingAvailable === false) throw new Error("Выберите модель ИИ по умолчанию для обработки диктовки в Connect.");
         await voice.start(speech);
-      } catch (error) { if (id === attempt) state("error", error.message); }
+      } catch (error) { if (id === attempt) fail(error.message, true); }
     });
-    function abort() { attempt++; delivering = false; voice.cancel(); state("idle", "Диктовка отменена"); }
-    cancel.addEventListener("click", abort);
+    function abort(showNotice = true) {
+      if (!busy()) return;
+      attempt++;
+      delivering = false;
+      voice.cancel();
+      state("idle");
+      if (showNotice) notify("Диктовка отменена");
+    }
+    cancel.addEventListener("click", () => abort());
     document.addEventListener("keydown", event => { if (event.key === "Escape" && busy()) { event.preventDefault(); abort(); } });
-    window.addEventListener("pagehide", abort);
+    window.addEventListener("pagehide", () => abort(false));
     document.addEventListener("selectionchange", () => { if (!busy() && document.activeElement?.matches(".cell-editor, .intro-editor, .section-title")) { candidate = capture(); } });
     document.addEventListener("focusin", event => {
       if (busy()) return;
@@ -104,11 +146,24 @@
       else if (!event.target.closest(".cell-editor, .intro-editor, .section-title, .editor-toolbar")) candidate = null;
     });
     document.getElementById("dictationCopy").addEventListener("click", async () => {
-      if (await clipboard(result.value)) { result.value = ""; recovery.hidden = true; state("idle", "Текст скопирован в буфер обмена"); }
-      else { result.focus(); result.select(); state("error", "Скопируйте выделенный текст с помощью Ctrl+C или ⌘C"); }
+      if (await clipboard(result.value)) {
+        result.value = "";
+        recovery.hidden = true;
+        state("idle");
+        button.focus();
+        notify("Текст скопирован в буфер обмена");
+      } else {
+        result.focus();
+        result.select();
+        fail("Скопируйте выделенный текст с помощью Ctrl+C или ⌘C");
+      }
     });
-    document.getElementById("dictationDiscard").addEventListener("click", () => { result.value = ""; recovery.hidden = true; state("idle", ""); });
-    document.getElementById("dictationSetup").addEventListener("click", setup);
+    document.getElementById("dictationDiscard").addEventListener("click", () => {
+      result.value = "";
+      recovery.hidden = true;
+      state("idle");
+      button.focus();
+    });
     return { cancel: abort };
   }
   window.QaReportDictation = { init };

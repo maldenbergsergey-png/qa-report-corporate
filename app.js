@@ -10343,10 +10343,21 @@ function escapeHtml(value) {
     .replace(/'/g, "&#039;");
 }
 
-function showToast(message, duration = 2500) {
+function showToast(message, duration = 2500, action) {
   clearTimeout(toastTimer);
   elements.toast.textContent = message;
   elements.toast.title = message;
+  if (action) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.textContent = action.label;
+    button.addEventListener("click", () => {
+      clearTimeout(toastTimer);
+      elements.toast.classList.remove("visible");
+      action.run();
+    }, { once: true });
+    elements.toast.append(button);
+  }
   elements.toast.classList.add("visible");
   toastTimer = setTimeout(() => elements.toast.classList.remove("visible"), duration);
 }
@@ -12538,7 +12549,7 @@ function insertDictationText(target, text) {
   if (after !== before) { undoStack.push(before); historyCurrent = after; redoStack = []; updateHistoryButtons(); }
   return true;
 }
-window.QaReportDictation.init({ api: dictationConnectApi, capture: captureDictationTarget, insert: insertDictationText, setup: openDictationConnectSetup });
+window.QaReportDictation.init({ api: dictationConnectApi, capture: captureDictationTarget, insert: insertDictationText, setup: openDictationConnectSetup, notify: showToast });
 
 async function dictationConnectApi(path, options = {}) {
   if (options.method === "POST") {

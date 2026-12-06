@@ -2731,10 +2731,40 @@ function renderTable(fragment, section, rowNumbers) {
     }
     clearRowDragState();
   });
-  tableScroll?.addEventListener("scroll", () => {
+  const revealEditor = (event) => {
+    const editor = event.target.closest(".cell-editor");
+    if (!editor || editor !== document.activeElement || !event.target.isContentEditable) return;
+    // Let the browser place the caret and perform its own focus scrolling first.
+    requestAnimationFrame(() => {
+      if (editor === document.activeElement) revealChecklistCell(tableScroll, editor.closest(".editor-cell"));
+    });
+  };
+  tableScroll.addEventListener("focusin", revealEditor);
+  tableScroll.addEventListener("click", revealEditor);
+  tableScroll.addEventListener("scroll", () => {
     if (headerScroll) headerScroll.scrollLeft = tableScroll.scrollLeft;
     scheduleStickySectionUpdate();
   });
+}
+
+function revealChecklistCell(tableScroll, cell) {
+  if (tableScroll.scrollWidth <= tableScroll.clientWidth) return;
+  const row = cell.parentElement;
+  const viewportLeft = tableScroll.getBoundingClientRect().left + tableScroll.clientLeft;
+  const viewportRight = viewportLeft + tableScroll.clientWidth;
+  const left = pinnedColumns.number
+    ? Math.max(viewportLeft, row.querySelector(".row-number").getBoundingClientRect().right)
+    : viewportLeft;
+  const rightColumn = row.querySelector(pinnedColumns.status ? ".status-cell" : ".row-actions");
+  const right = Math.min(viewportRight, rightColumn.getBoundingClientRect().left);
+  if (right <= left) return;
+
+  const bounds = cell.getBoundingClientRect();
+  if (bounds.width > right - left || bounds.left < left) {
+    tableScroll.scrollLeft += bounds.left - left;
+  } else if (bounds.right > right) {
+    tableScroll.scrollLeft += bounds.right - right;
+  }
 }
 
 function createColumnElement(className, width = null) {

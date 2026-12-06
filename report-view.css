@@ -13,7 +13,7 @@
 .qa-report-view .container { width: calc(100% - clamp(24px, 4vw, 64px)); margin-inline: auto; }
 .qa-report-view .report-overview {
   margin-bottom: 16px; border: 1px solid color-mix(in srgb, var(--line) 40%, transparent); border-radius: 9px;
-  background: color-mix(in srgb, var(--canvas) 68%, transparent);
+  background: color-mix(in srgb, var(--surface) 50%, transparent);
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
 }
 .qa-report-view .metadata {

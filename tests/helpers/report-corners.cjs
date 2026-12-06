@@ -78,4 +78,28 @@ async function assertSoftDetailsEdges(page, rootSelector, overviewSelector) {
   assert.ok(Math.abs(distance(colors.innerRight) - distance(colors.center)) < 12, `Blur must stay full-strength over the table: ${JSON.stringify(colors)}`);
 }
 
-module.exports = { assertRoundedReportCorners, assertGlassShowsContent, assertSoftDetailsEdges };
+async function assertOverviewBackground(overview) {
+  const pin = overview.locator('.overview-pin');
+  const readThemeBackgrounds = () => overview.evaluate(node => {
+    const root = document.documentElement;
+    const currentTheme = root.dataset.theme;
+    const backgrounds = ['light', 'dark', 'graphite'].map(theme => {
+      root.dataset.theme = theme;
+      return getComputedStyle(node).backgroundColor;
+    });
+    if (currentTheme === undefined) delete root.dataset.theme;
+    else root.dataset.theme = currentTheme;
+    return backgrounds;
+  });
+  assert.equal(await pin.getAttribute('aria-pressed'), 'false');
+  const unpinned = await readThemeBackgrounds();
+  for (const background of unpinned) assert.match(background, /\/ 0\.5\)$/);
+  await pin.click();
+  assert.equal(await pin.getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(await readThemeBackgrounds(), unpinned);
+  await pin.click();
+  assert.equal(await pin.getAttribute('aria-pressed'), 'false');
+  assert.deepEqual(await readThemeBackgrounds(), unpinned);
+}
+
+module.exports = { assertRoundedReportCorners, assertGlassShowsContent, assertSoftDetailsEdges, assertOverviewBackground };

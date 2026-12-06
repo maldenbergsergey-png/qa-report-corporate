@@ -2,6 +2,7 @@
 // All content and API responses are synthetic; no server or user history is used.
 const { chromium } = require(process.env.QA_REPORT_PLAYWRIGHT || 'playwright');
 const assert = require('node:assert/strict');
+const { assertOverviewBackground } = require('./helpers/report-corners.cjs');
 const fs = require('node:fs');
 const path = require('node:path');
 const root = path.resolve(__dirname, '..');
@@ -264,6 +265,7 @@ async function main() {
     page.setDefaultTimeout(10000);
     await page.goto(`${origin}/preview-test`);
     await page.evaluate(report => QaReportView.createPreview(document.querySelector('#previewModal'), () => {}, node => node.textContent)(report), report);
+    await assertOverviewBackground(page.locator('#previewOverview'));
     await verifyOrder(page, { viewId: '#previewModal', orderId: '#previewOrder', headingId: '#previewTitle', compactId: '#previewModal .preview-toolbar-settings' });
     await page.setViewportSize({ width: 390, height: 844 });
     await page.waitForFunction(() => !document.querySelector('#previewModal .preview-toolbar-settings').hidden);

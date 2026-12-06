@@ -2,7 +2,7 @@ const assert = require("node:assert/strict");
 const { randomBytes } = require("node:crypto");
 const { chromium } = require(process.env.QA_REPORT_PLAYWRIGHT || "playwright");
 const { fixture, chooseAnswerView } = require("./helpers/shared-report-server.cjs");
-const { assertRoundedReportCorners, assertGlassShowsContent, assertSoftDetailsEdges } = require('./helpers/report-corners.cjs');
+const { assertRoundedReportCorners, assertGlassShowsContent, assertSoftDetailsEdges, assertOverviewBackground } = require('./helpers/report-corners.cjs');
 const { assertHeaderGlass, assertSoftHeaderEdges } = require('./helpers/report-header-glass.cjs');
 
 const cleanup = [];
@@ -76,12 +76,12 @@ async function main() {
   assert.ok(Math.abs(alignment.toolbarRight - alignment.overviewRight) < 1, JSON.stringify(alignment));
   assert.ok(alignment.aiLeft >= alignment.workflowRight, JSON.stringify(alignment));
   await chooseAnswerView(page, 'table');
+  await assertOverviewBackground(page.locator('#report-overview'));
   await page.locator('#report-overview-pin').click();
   await page.locator('#shared-theme-toggle').click();
   await assertMenuAboveDetails(page, '#shared-theme-menu [data-report-theme="light"]', '#shared-theme-menu');
   await page.locator('#shared-theme-menu [data-report-theme="light"]').click();
   assert.equal(await page.locator('html').getAttribute('data-theme'), 'light');
-  assert.match(await page.locator('#report-overview').evaluate(el => getComputedStyle(el).backgroundColor), /0\.68/);
   await page.locator('.report-content').evaluate(async frame => {
     frame.scrollTop = 400;
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
@@ -128,7 +128,7 @@ async function main() {
     const gapMask = getComputedStyle(documentArea, '::before');
     return { viewportTop: viewport.top, detailsTop: details.top, detailsBottom: details.bottom,
       titleTop: title.top, titleBottom: title.bottom, headTop: head.top, panelTop: panel.top,
-      blur: getComputedStyle(overview).backdropFilter, background: getComputedStyle(overview).backgroundColor,
+      blur: getComputedStyle(overview).backdropFilter,
       leftRadius: getComputedStyle(titleNode).borderTopLeftRadius, rightRadius: getComputedStyle(titleNode).borderTopRightRadius,
       maskBottom: documentArea.getBoundingClientRect().top + parseFloat(gapMask.top) + parseFloat(gapMask.height) };
   });
@@ -138,7 +138,6 @@ async function main() {
   assert.ok(pinned.maskBottom >= pinned.titleTop, JSON.stringify(pinned));
   assert.ok(Math.abs(pinned.panelTop - pinned.detailsTop) < 1, JSON.stringify(pinned));
   assert.match(pinned.blur, /blur\(/);
-  assert.match(pinned.background, /0\.68/);
   assert.equal(pinned.leftRadius, '12px');
   assert.equal(pinned.rightRadius, '12px');
   if (visualProbes) {

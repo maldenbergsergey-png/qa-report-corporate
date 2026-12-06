@@ -39,6 +39,15 @@ async function main() {
   await open();
   assert.equal(await picker.locator('.exclusion-picker-row').count(), 30);
   assert.match(await picker.locator('.exclusion-picker-pager').textContent(), /1–30 из 3000/);
+  const previous = picker.getByRole('button', { name: 'Предыдущая страница пунктов' });
+  const next = picker.getByRole('button', { name: 'Следующая страница пунктов' });
+  assert.equal(await previous.isDisabled(), true);
+  assert.equal(await next.isEnabled(), true);
+  for (const button of [previous, next]) {
+    assert.equal(await button.locator('svg use').getAttribute('href'), '#icon-chevron-down');
+  }
+  assert.notEqual(await picker.getByRole('combobox', { name: 'Раздел чек-листа' })
+    .evaluate(select => getComputedStyle(select).backgroundImage), 'none');
   await check(0, 0).check();
   assert.equal(await page.evaluate(() => selectedSharedExclusions().length), 0);
   await search.press('Escape');

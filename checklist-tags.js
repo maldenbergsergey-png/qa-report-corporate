@@ -837,7 +837,7 @@
     refreshSummary(); return details;
   }
   // Publication controls expose both sets without making users cycle through states.
-  function createPublicationFilter(source, initial, changed, { editor = false, tagColumnCoverage = () => "all", library = [] } = {}) {
+  function createPublicationFilter(source, initial, changed, { editor = false, compact = false, tagColumnCoverage = () => "all", library = [] } = {}) {
     let current = scope(initial), mode = "include";
     const colors = source?.tagColors;
     const choices = filterChoices(source, current);
@@ -858,7 +858,7 @@
     const modeRow = editor ? node("div", "qa-tags-editor-mode-row") : root;
     if (editor) { modeRow.append(modes, reset); root.append(modeRow); }
     else root.append(modes);
-    const hint = node("p", "qa-tags-hint"); root.append(hint);
+    const hint = node("p", "qa-tags-hint"); hint.hidden = editor || compact; root.append(hint);
     const search = node("input", "qa-tags-search qa-tags-publication-search"); search.placeholder = "Найти метку"; search.setAttribute("aria-label", editor ? "Найти метку" : "Найти метку для публикации");
     search.hidden = choices.length <= 8; search.addEventListener("input", paint); root.append(search);
     const list = node("div", "qa-tags-publication-choices"); list.setAttribute("role", "group"); root.append(list);
@@ -932,8 +932,9 @@
       showTags.checked = current.showTags && coverage === "all";
       showTags.indeterminate = current.showTags && coverage === "some";
       reset.disabled = !active(current);
+      priority.hidden = editor || (compact && !(current.include.length && current.exclude.length));
       if (editor) {
-        modes.hidden = !choices.length; hint.hidden = true;
+        modes.hidden = !choices.length;
         options.hidden = !choices.length && current.untagged;
         showTags.nextElementSibling.textContent = coverage === "all" ? "Показывать столбец меток" : "Добавить столбец с метками";
         modeRow.hidden = !choices.length && !active(current); list.hidden = !choices.length;
@@ -944,7 +945,8 @@
       }
     }
     function emit(field) { changed(scope(current), field); paint(); }
-    const priority = node("p", "qa-tags-hint qa-tags-priority", "Исключение имеет приоритет, если у пункта несколько меток."); root.append(priority); priority.hidden = editor;
+    const priority = node("p", "qa-tags-hint qa-tags-priority", compact ? "Исключённые метки имеют приоритет." : "Исключение имеет приоритет, если у пункта несколько меток.");
+    root.append(priority);
     paint(); return root;
   }
   return { name, key, unique, tone, validColor, normalizeColors, normalizeLibrary, colorsForSections, jiraTone, read, entries, uniqueEntries, entryKey, filterValue, editEntries, refreshLibraryEntries, wiki, html, isColumn, isTitle, rowNames, allEntries, allNames, scope, active, matches, filter, normalizeSections, view, cell, picker, librarySettings, createFilter, createPublicationFilter, editorScope: scope() };

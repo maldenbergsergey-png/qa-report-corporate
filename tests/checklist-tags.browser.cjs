@@ -318,10 +318,20 @@ async function main() {
   assert.equal(await sharedStatuses.count(), 7);
   assert.equal(await sharedTags.isVisible(), false);
   assert.equal(await page.locator('#shareReportFiles').isVisible(), false);
+  const shareDialog = page.locator('#shareReportModal > .modal');
+  const shareFooter = page.locator('#shareReportFooter');
   for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 600 }]) {
     await page.setViewportSize(viewport);
-    assert.ok(await page.locator('#shareReportModal .share-report-body').evaluate(body =>
+    assert.ok(await shareDialog.locator('.share-report-body').evaluate(body =>
       body.scrollHeight === body.clientHeight && body.scrollWidth === body.clientWidth));
+    const dialogBounds = await shareDialog.boundingBox(), footerBounds = await shareFooter.boundingBox();
+    for (const summary of [tagSummary, attachmentSummary]) {
+      await summary.click();
+      assert.deepEqual(await shareDialog.boundingBox(), dialogBounds);
+      assert.deepEqual(await shareFooter.boundingBox(), footerBounds);
+      await summary.click();
+      assert.deepEqual(await shareDialog.boundingBox(), dialogBounds);
+    }
   }
   await page.screenshot({ path: path.join(artifacts, 'share-compact-mobile.png') });
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -334,8 +344,12 @@ async function main() {
   assert.equal(await sharedTags.isVisible(), false);
   assert.equal(await sharedStatuses.first().isChecked(), true);
   const files = page.locator('#shareReportFiles');
+  const dialogBounds = await shareDialog.boundingBox(), footerBounds = await shareFooter.boundingBox();
+  assert.equal(await files.evaluate(input => getComputedStyle(input.closest('label')).backgroundColor), 'rgba(0, 0, 0, 0)');
   await files.uncheck();
   assert.equal(await page.locator('#shareReportAttachmentSummary').textContent(), 'Только изображения');
+  assert.deepEqual(await shareDialog.boundingBox(), dialogBounds);
+  assert.deepEqual(await shareFooter.boundingBox(), footerBounds);
   await tagSummary.click();
   assert.equal(await files.isVisible(), false);
   assert.equal(await files.isChecked(), false);

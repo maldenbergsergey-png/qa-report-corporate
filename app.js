@@ -3,7 +3,7 @@ function mountTagScope(name, anchor, source, initial, changed = () => {}) {
   let host = document.getElementById(`tagScope-${name}`);
   if (!host) { host = document.createElement("div"); host.id = `tagScope-${name}`; host.className = "qa-tags-filter-host"; anchor.before(host); }
   tagScopes[name] = window.QaReportTags.scope(initial ?? window.QaReportTags.editorScope);
-  host.replaceChildren(window.QaReportTags.createPublicationFilter(source, tagScopes[name], value => { tagScopes[name] = value; changed(); }));
+  host.replaceChildren(window.QaReportTags.createPublicationFilter(source, tagScopes[name], value => { tagScopes[name] = value; changed(); }, { compact: name === "share" }));
 }
 function updateTagToolbar() {
   const button = document.getElementById("tagFilterButton");
@@ -8990,8 +8990,8 @@ let sharedExclusionPicker = null;
 
 function updateSharedAttachmentSummary() {
   const images = shareReport.Images.checked, files = shareReport.Files.checked;
-  shareReport.AttachmentSummary.textContent = images && files ? "Все вложения"
-    : images ? "Только изображения" : files ? "Только файлы" : "Без вложений";
+  shareReport.AttachmentSummary.textContent = images && files ? "Все"
+    : images ? "Только изображения" : files ? "Только другие файлы" : "Без вложений";
 }
 
 function setSharedOptions(publication) {
@@ -9028,7 +9028,8 @@ function selectedSharedExclusions() {
 
 function updateSharedExclusionCount() {
   const count = selectedSharedExclusions().length;
-  shareReport.ExclusionBadge.textContent = count ? `Исключено: ${count}` : "Выбрать";
+  shareReport.ExclusionBadge.hidden = count === 0;
+  shareReport.ExclusionBadge.textContent = count ? `Исключено: ${count}` : "";
   shareReport.ExclusionReset.hidden = count === 0;
   updateSharedTagCount();
 }
@@ -9055,7 +9056,7 @@ function renderSharedExclusions(excludedRows = []) {
   const valid = new Set(draft.sections.flatMap(section => section.rows.map(row => JSON.stringify([section.id, row.id]))));
   sharedExclusionPicker = window.QaReportExclusions.create({
     selected: sharedExcludedRows({ excludedRows }).filter(row => valid.has(JSON.stringify([row.sectionId, row.rowId]))),
-    returnFocus: shareReport.ExclusionSummary, notify: showToast,
+    returnFocus: shareReport.ExclusionSummary, notify: showToast, icon: createUiIcon,
     getSource: async cancelled => {
       const source = draft, numbers = ChecklistNumbering.rowNumbers(source), sections = [];
       let count = 0;
@@ -9649,7 +9650,7 @@ function updateShareReportControls() {
     : hasLatest ? context.latest.updatedAt ? "Отчёт обновлён" : "Отчёт опубликован" : "Поделиться по ссылке";
   shareReport.Hint.textContent = creatingNew ? "Прежняя ссылка останется доступной." : nextRound ? "Получатели откроют новую доработку по прежней ссылке. Предыдущий раунд сохранится в истории." : updating
     ? "Изменения и вложения появятся по той же ссылке после загрузки."
-    : "Открыть ссылку и ответить по пунктам можно после корпоративного входа.";
+    : "Для просмотра и ответов нужен корпоративный вход.";
   shareReport.Hint.hidden = waiting || showLatest;
   shareReport.TargetAuthor.hidden = !updating || !hasLatest;
   shareReport.Latest.hidden = !showLatest;
@@ -10254,6 +10255,11 @@ function editSharedSnapshot(mode) {
   setShareReportError();
   updateShareReportControls();
   if (context.enabled) shareReport.Statuses.querySelector("input").focus();
+}
+for (const disclosure of [shareReport.TagSettings, shareReport.AttachmentSettings]) {
+  disclosure.addEventListener("toggle", () => {
+    if (disclosure.open && !shareReport.Options.hidden) disclosure.scrollIntoView({ block: "nearest", inline: "nearest" });
+  });
 }
 shareReport.Images.addEventListener("change", updateSharedAttachmentSummary);
 shareReport.Files.addEventListener("change", updateSharedAttachmentSummary);

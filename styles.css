@@ -6053,6 +6053,13 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
   max-height: min(680px, 90dvh);
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
+.share-report-dialog:has(.share-report-settings:not([hidden])) { height: 580px; }
+.share-report-body:has(.share-report-settings:not([hidden])) {
+  align-content: start;
+  scrollbar-gutter: stable;
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-scroll-thumb) transparent;
+}
 .share-report-dialog .modal-header, .share-report-footer { padding-block: 12px; }
 .share-report-body {
   display: grid;
@@ -6111,7 +6118,7 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
   border-radius: var(--radius-control);
 }
 .share-report-options .publish-scope-option:hover { background: var(--ui-hover); }
-.share-report-options .publish-scope-option:has(input:checked) { background: var(--ui-accent-tint); }
+.share-report-statuses .publish-scope-option:has(input:checked) { background: var(--ui-accent-tint); }
 .share-report-options .publish-scope-option:focus-within { border-color: transparent; box-shadow: none; }
 .share-report-options .publish-scope-option span { font-size: 13px; line-height: 1.3; }
 .share-report-composition {
@@ -6145,7 +6152,11 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
 .share-report-setting-label { flex: 1; min-width: 0; font-weight: 650; }
 .share-report-setting-value { color: var(--muted); font-size: 12px; text-align: end; }
 .share-report-composition details[open] > summary .share-report-setting-arrow { transform: rotate(180deg); }
+.share-report-exclusion-control .share-report-setting-arrow { transform: rotate(-90deg); }
 .share-report-setting-body { padding: 4px 10px 10px; }
+.share-report-attachments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
+.share-report-attachments .publish-scope-option { padding-inline: 4px; }
+.share-report-attachments .publish-scope-option span { font-weight: 500; }
 #tagScope-share .qa-tags-publication { grid-template-columns: minmax(0, 1fr) auto; }
 #tagScope-share .qa-tags-publication > * { grid-column: 1 / -1; }
 #tagScope-share .qa-tags-publication-heading { display: contents; }

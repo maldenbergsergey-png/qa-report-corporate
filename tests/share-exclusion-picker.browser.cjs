@@ -64,7 +64,7 @@ async function main() {
   assert.match(await picker.locator('.exclusion-picker-total').textContent(), /50 из 3000/);
   await apply();
   assert.equal(await page.evaluate(() => selectedSharedExclusions().length), 50);
-  assert.equal(await page.locator('#shareReportExclusionBadge').textContent(), '50');
+  assert.equal(await page.locator('#shareReportExclusionBadge').textContent(), 'Исключено: 50');
   assert.match(await page.locator('#sharedTagCount').textContent(), /2950 из 3000/);
   await open();
   await picker.getByRole('combobox', { name: 'Раздел чек-листа' }).selectOption('section-1');

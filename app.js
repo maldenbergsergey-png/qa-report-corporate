@@ -8973,11 +8973,13 @@ async function exportReportFile() {
 }
 const shareReport = Object.fromEntries([
   "Modal", "Title", "Hint", "State", "Spinner", "Status", "Stage", "Detail", "Error", "Options", "Images", "Files", "Statuses",
+  "TagSettings", "TagSummary", "AttachmentSettings", "AttachmentSummary",
   "Exclusions", "ExclusionSummary", "ExclusionBadge", "ExclusionReset",
   "Links", "Latest", "DateLabel", "Date", "Author", "TargetAuthor", "Access", "Update", "Revoke", "Attempts", "AttemptList", "Open", "Copy", "CopyJira", "ChooseLink", "LinkSelect",
   "Close", "Minimize", "Dock", "DockStatus", "DockSpinner", "DockProgress", "Restore",
   "Footer", "Background", "CancelUpdate", "ReplacePending", "Publish", "SignOut",
 ].map(name => [name, document.getElementById(`shareReport${name}`)]));
+const sharedTagCount = document.getElementById("sharedTagCount");
 const SHARED_REPORTS_KEY = "qa-report-corporate-shared-publications-v1:";
 const sharedReportMemory = new Map();
 let shareReportContext = null;
@@ -8986,7 +8988,20 @@ let shareReportBusy = false;
 let shareReportOperation = null;
 let sharedExclusionPicker = null;
 
-function setSharedDefaultStatuses(statuses = []) {
+function updateSharedAttachmentSummary() {
+  const images = shareReport.Images.checked, files = shareReport.Files.checked;
+  shareReport.AttachmentSummary.textContent = images && files ? "Все вложения"
+    : images ? "Только изображения" : files ? "Только файлы" : "Без вложений";
+}
+
+function setSharedOptions(publication) {
+  const { includeImages, includeFiles } = window.QaReportJiraPublication.attachmentOptions(publication);
+  shareReport.TagSettings.open = false;
+  shareReport.AttachmentSettings.open = false;
+  shareReport.Images.checked = includeImages;
+  shareReport.Files.checked = includeFiles;
+  updateSharedAttachmentSummary();
+  const statuses = publication?.defaultStatuses;
   const selected = new Set(statuses);
   shareReport.Statuses.replaceChildren(...[...window.QaReportView.statuses.keys()].map(status => {
     const label = document.createElement("label");
@@ -9013,24 +9028,23 @@ function selectedSharedExclusions() {
 
 function updateSharedExclusionCount() {
   const count = selectedSharedExclusions().length;
-  shareReport.ExclusionBadge.textContent = count ? String(count) : "Выбрать";
-  shareReport.ExclusionSummary.dataset.active = String(count > 0);
+  shareReport.ExclusionBadge.textContent = count ? `Исключено: ${count}` : "Выбрать";
   shareReport.ExclusionReset.hidden = count === 0;
   updateSharedTagCount();
 }
 
 function updateSharedTagCount() {
-  const host = document.getElementById("tagScope-share"); if (!host) return;
-  let summary = document.getElementById("sharedTagCount");
-  if (!summary) { summary = document.createElement("p"); summary.id = "sharedTagCount"; summary.className = "qa-tags-hint"; summary.setAttribute("role", "status"); host.append(summary); }
-  const scope = window.QaReportTags.scope(tagScopes.share), excluded = new Set(selectedSharedExclusions().map(row => JSON.stringify([row.sectionId, row.rowId])));
+  const tags = window.QaReportTags;
+  const scope = tags.scope(tagScopes.share);
+  shareReport.TagSummary.textContent = tags.active(scope) ? "Есть отбор" : scope.showTags ? "Без отбора" : "Скрыты";
+  const excluded = new Set(selectedSharedExclusions().map(row => JSON.stringify([row.sectionId, row.rowId])));
   let total = 0, count = 0;
   for (const section of draft.sections) for (const row of section.rows) {
     if (!hasRowContent(row)) continue; total++;
     const content = row.status !== "НЕ ПРОВЕРЕНО" || row.bugs?.length || section.columns.some(column => (scope.showTags || column.type !== "tags") && (htmlToSpreadsheetText(row.cells[column.id] || "") || /<img|cell-file|jira-image|jira-file/i.test(row.cells[column.id] || "")));
     if (content && window.QaReportTags.matches(row, scope) && !excluded.has(JSON.stringify([section.id, row.id]))) count++;
   }
-  summary.textContent = `К публикации: ${count} из ${total} пунктов`;
+  sharedTagCount.textContent = `К публикации: ${count} из ${total} пунктов`;
   if (shareReportContext) { shareReportContext.tagRowCount = count; updateShareReportControls(); }
 }
 
@@ -9647,6 +9661,7 @@ function updateShareReportControls() {
   shareReport.Attempts.hidden = waiting || !shareReport.AttemptList.childElementCount;
   shareReport.Links.hidden = editing || (!showLatest && shareReport.Attempts.hidden);
   shareReport.Options.hidden = waiting || context?.paused || !publishing || !context?.enabled;
+  sharedTagCount.hidden = shareReport.Options.hidden;
   shareReport.Spinner.hidden = !waiting;
   shareReport.LinkSelect.disabled = waiting;
   shareReport.Update.hidden = waiting || !showLatest || Boolean(pending) || !context?.enabled || context.publicationPaused || context.publicationDenied || context.latest.attachmentsPending || ["ready", "retest"].includes(context.publicationPhases.get(context.latest.id));
@@ -9695,9 +9710,7 @@ async function openShareReport(event, mode = "") {
   shareReportContext = context;
   closeHeaderDropdowns();
   shareReport.Modal.hidden = false;
-  shareReport.Images.checked = true;
-  shareReport.Files.checked = true;
-  setSharedDefaultStatuses();
+  setSharedOptions();
   renderSharedExclusions();
   setShareReportError();
   renderSharedLinks();
@@ -10234,19 +10247,19 @@ function editSharedSnapshot(mode) {
   context.archivedPending = "";
   context.paused = false;
   context.preparation = null;
-  const scope = window.QaReportJiraPublication.attachmentOptions(mode === "new" ? null : context.latest);
-  shareReport.Images.checked = scope.includeImages;
-  shareReport.Files.checked = scope.includeFiles;
-  setSharedDefaultStatuses(mode === "new" ? [] : context.latest?.defaultStatuses);
+  setSharedOptions(mode === "new" ? null : context.latest);
   flushDraftFromDom();
   renderSharedExclusions(mode === "new" ? [] : sharedExcludedRows(context.latest));
   setShareReportStatus();
   setShareReportError();
   updateShareReportControls();
-  if (context.enabled) shareReport.Images.focus();
+  if (context.enabled) shareReport.Statuses.querySelector("input").focus();
 }
+shareReport.Images.addEventListener("change", updateSharedAttachmentSummary);
+shareReport.Files.addEventListener("change", updateSharedAttachmentSummary);
 shareReport.ExclusionSummary.addEventListener("click", () => sharedExclusionPicker?.open());
 shareReport.ExclusionReset.addEventListener("click", () => {
+  shareReport.ExclusionSummary.focus();
   sharedExclusionPicker?.clear(); updateSharedExclusionCount();
 });
 shareReport.Update.addEventListener("click", () => {
@@ -10271,7 +10284,8 @@ shareReport.Modal.addEventListener("keydown", event => {
     closeShareReport();
   }
   if (event.key !== "Tab") return;
-  const controls = [...shareReport.Modal.querySelectorAll("button, input, a, summary")].filter(node => !node.disabled && node.getClientRects().length);
+  const controls = [...shareReport.Modal.querySelectorAll("button, input, a, summary")].filter(node =>
+    !node.disabled && !node.closest("details:not([open]) > :not(summary)") && node.getClientRects().length);
   if (!controls.includes(document.activeElement)) {
     event.preventDefault();
     (event.shiftKey ? controls.at(-1) : controls[0])?.focus();

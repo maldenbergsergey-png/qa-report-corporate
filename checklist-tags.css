@@ -96,7 +96,6 @@
 .qa-tags-publication-options .qa-tags-check { margin: 0; }
 .qa-tags-priority { font-size: 11px; }
 #tagScope-share { margin-block: 0; }
-#sharedTagCount { margin: 10px 0 0; color: var(--ink, var(--text)); font-size: 12px; font-weight: 600; }
 @media (max-width: 520px) { .qa-tags-publication-options { flex-direction: column; } .qa-tags-publication-modes { width: 100%; } .qa-tags-publication-modes button { flex: 1; min-width: 0; } }
 
 /* The editor filter exposes modes and choices without a nested disclosure. */

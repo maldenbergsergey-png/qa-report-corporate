@@ -312,10 +312,37 @@ async function main() {
   await page.evaluate(() => openShareReport({ currentTarget: document.getElementById('shareReportButton') }));
   await page.waitForSelector('#shareReportOptions:not([hidden])');
   const sharedTags = page.locator('#tagScope-share');
-  assert.equal(await sharedTags.getByRole('heading', { name: 'Метки пунктов', exact: true }).isVisible(), true);
+  const tagSummary = page.locator('#shareReportTagSettings > summary');
+  const attachmentSummary = page.locator('#shareReportAttachmentSettings > summary');
+  const sharedStatuses = page.locator('#shareReportStatuses input');
+  assert.equal(await sharedStatuses.count(), 7);
+  assert.equal(await sharedTags.isVisible(), false);
+  assert.equal(await page.locator('#shareReportFiles').isVisible(), false);
+  for (const viewport of [{ width: 1280, height: 720 }, { width: 390, height: 600 }]) {
+    await page.setViewportSize(viewport);
+    assert.ok(await page.locator('#shareReportModal .share-report-body').evaluate(body =>
+      body.scrollHeight === body.clientHeight && body.scrollWidth === body.clientWidth));
+  }
+  await page.screenshot({ path: path.join(artifacts, 'share-compact-mobile.png') });
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await sharedStatuses.first().check();
+  await tagSummary.focus();
+  await page.keyboard.press('Enter');
+  assert.equal(await sharedTags.isVisible(), true);
+  await attachmentSummary.focus();
+  await page.keyboard.press('Space');
+  assert.equal(await sharedTags.isVisible(), false);
+  assert.equal(await sharedStatuses.first().isChecked(), true);
+  const files = page.locator('#shareReportFiles');
+  await files.uncheck();
+  assert.equal(await page.locator('#shareReportAttachmentSummary').textContent(), 'Только изображения');
+  await tagSummary.click();
+  assert.equal(await files.isVisible(), false);
+  assert.equal(await files.isChecked(), false);
   await sharedTags.getByRole('button', { name: 'Исключить метки', exact: true }).click();
   await sharedTags.getByRole('button', { name: 'Исключить: Backend', exact: true }).click();
   assert.match(await page.locator('#sharedTagCount').textContent(), /2 из 4/);
+  assert.equal(await page.locator('#shareReportTagSummary').textContent(), 'Есть отбор');
   await sharedTags.getByRole('button', { name: 'Включить метки', exact: true }).click();
   await sharedTags.getByRole('button', { name: 'Включить: Frontend', exact: true }).click();
   assert.match(await page.locator('#sharedTagCount').textContent(), /1 из 4/);
@@ -330,6 +357,9 @@ async function main() {
   await sharedTags.getByRole('button', { name: 'Сбросить', exact: true }).click();
   assert.equal(await page.locator('#shareReportPublish').isEnabled(), true);
   assert.match(await page.locator('#sharedTagCount').textContent(), /4 из 4/);
+  await tagSummary.click();
+  assert.equal(await page.locator('#sharedTagCount').isVisible(), true);
+  await tagSummary.click();
   await page.setViewportSize({ width: 390, height: 844 });
   assert.ok(await sharedTags.evaluate(node => { const r = node.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth; }));
   await page.screenshot({ path: path.join(artifacts, 'share-tags-mobile.png'), fullPage: false });

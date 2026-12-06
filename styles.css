@@ -6053,11 +6053,12 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
   max-height: min(680px, 90dvh);
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
+.share-report-dialog .modal-header, .share-report-footer { padding-block: 12px; }
 .share-report-body {
   display: grid;
-  gap: 16px;
+  gap: 12px;
   min-height: 0;
-  padding: 20px 22px;
+  padding: 14px var(--ui-dialog-padding);
   overflow: auto;
 }
 .share-report-hint {
@@ -6091,27 +6092,70 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
 .share-report-dock-status { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: 12px; line-height: 1.4; }
 .share-report-dock-status .share-report-spinner { flex-basis: 14px; height: 14px; margin-top: 0; }
 .share-report-dock-status .share-report-spinner[hidden] { display: none; }
-.share-report-settings { display: grid; gap: 16px; }
+.share-report-settings { display: grid; gap: 12px; }
 .share-report-options {
   min-width: 0;
   margin: 0;
   padding: 0;
   border: 0;
 }
-.share-report-options legend { padding: 0 0 4px; font-weight: 700; }
-.share-report-options .publish-scope-option { padding-inline: 0; }
-.share-report-options .publish-scope-option:hover { background: transparent; }
-.share-report-options .publish-scope-option:focus-within { border-color: transparent; box-shadow: none; }
-.share-report-options .publish-scope-option input:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
-.share-report-exclusions { min-width: 0; }
-.share-report-exclusions summary { cursor: pointer; font-weight: 700; }
-.share-report-exclusions > :not(summary) { margin-top: 10px; }
-.share-report-exclusions > input {
-  width: 100%; min-width: 0; min-height: 38px; padding: 8px 10px;
-  border: 1px solid var(--line); border-radius: 6px;
-  background: var(--canvas); color: var(--ink); font: inherit;
+.share-report-options legend { padding: 0; font-weight: 700; }
+.share-report-statuses .share-report-hint { margin: 4px 0 8px; font-size: 13px; }
+.share-report-statuses .publish-status-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.share-report-statuses .publish-status-list .publish-scope-option { padding: 6px 8px; }
+.share-report-statuses .publish-status-list .publish-scope-option span { font-size: 12px; }
+.share-report-options .publish-scope-option {
+  min-height: var(--ui-control-height);
+  padding: 6px 8px;
+  gap: 8px;
+  border-radius: var(--radius-control);
 }
-.share-report-exclusions > input:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
+.share-report-options .publish-scope-option:hover { background: var(--ui-hover); }
+.share-report-options .publish-scope-option:has(input:checked) { background: var(--ui-accent-tint); }
+.share-report-options .publish-scope-option:focus-within { border-color: transparent; box-shadow: none; }
+.share-report-options .publish-scope-option span { font-size: 13px; line-height: 1.3; }
+.share-report-composition {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+}
+.share-report-composition > * + * { border-top: 1px solid var(--line); }
+.share-report-setting {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: var(--ui-control-height);
+  min-width: 0;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  color: var(--ui-text);
+  text-align: start;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+  list-style: none;
+}
+.share-report-setting::-webkit-details-marker { display: none; }
+.share-report-setting:hover { background: var(--ui-hover); }
+.share-report-setting:active { background: var(--ui-pressed); }
+.share-report-setting:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+.share-report-setting > .ui-icon { flex: 0 0 16px; width: 16px; height: 16px; color: var(--muted); }
+.share-report-setting-label { flex: 1; min-width: 0; font-weight: 650; }
+.share-report-setting-value { color: var(--muted); font-size: 12px; text-align: end; }
+.share-report-composition details[open] > summary .share-report-setting-arrow { transform: rotate(180deg); }
+.share-report-setting-body { padding: 4px 10px 10px; }
+#tagScope-share .qa-tags-publication { grid-template-columns: minmax(0, 1fr) auto; }
+#tagScope-share .qa-tags-publication > * { grid-column: 1 / -1; }
+#tagScope-share .qa-tags-publication-heading { display: contents; }
+#tagScope-share .qa-tags-publication-heading :is(h3, .ui-icon) { display: none; }
+#tagScope-share .qa-tags-publication-heading .qa-tags-reset { grid-area: 1 / 2; align-self: center; }
+#tagScope-share .qa-tags-publication-modes { grid-area: 1 / 1; max-width: 100%; }
+#tagScope-share .qa-tags-publication-modes button { min-width: 0; padding-inline: 8px; }
+.share-report-exclusion-control { display: flex; align-items: center; }
+.share-report-exclusion-control > .share-report-setting { flex: 1; }
+.share-report-exclusion-control > .share-report-exclusion-reset { flex-shrink: 0; margin-inline-end: 4px; padding-inline: 8px; font-size: 12px; }
 .share-report-exclusion-list { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; }
 .share-report-exclusion-section + .share-report-exclusion-section { margin-top: 14px; }
 .share-report-exclusion-section h3 { margin: 0 0 6px; font-size: 14px; overflow-wrap: anywhere; }
@@ -6155,13 +6199,22 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
 .share-report-attempt { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; }
 .share-report-attempt :is(time, span) { color: var(--muted); }
 .share-report-footer { justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
+.share-report-count { margin: 0 auto 0 0; color: var(--ui-text); font-weight: 600; }
 @media (max-width: 520px) {
   #shareReportModal { padding: 12px; }
   .share-report-body { padding-inline: 16px; }
 }
 @media (max-width: 420px) {
+  .share-report-count { flex-basis: 100%; }
   .share-report-link-actions > .button,
   .share-report-footer > .button { flex: 1 0 100%; justify-content: center; }
+}
+@media (min-width: 361px) and (max-width: 420px) {
+  .share-report-count { flex: 1 1 92px; }
+  .share-report-footer:has(.share-report-count:not([hidden])) > #shareReportPublish { flex: 0 1 auto; }
+}
+@media (max-width: 360px) {
+  .share-report-statuses .publish-scope-option:has(input[value="ЗАБЛОКИРОВАНО"]) { grid-column: 1 / -1; }
 }
 
 /* Per-report column controls remain available in normal and focus modes. */

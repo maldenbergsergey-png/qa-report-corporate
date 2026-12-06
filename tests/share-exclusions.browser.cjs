@@ -150,7 +150,7 @@ async function main() {
   assert.equal(await page.locator('.exclusion-picker-empty').isVisible(), true);
   await page.fill('#shareReportExclusionSearch', '');
   await page.click('#applyShareExclusions');
-  assert.equal(await page.locator('#shareReportExclusionBadge').textContent(), '2');
+  assert.equal(await page.locator('#shareReportExclusionBadge').textContent(), 'Исключено: 2');
   await page.locator('#shareReportStatuses input[value="НЕ ОК"]').check();
   for (const width of [1280, 390]) {
     await page.setViewportSize({ width, height: 900 });

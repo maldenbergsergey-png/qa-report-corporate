@@ -2732,38 +2732,54 @@ function renderTable(fragment, section, rowNumbers) {
     clearRowDragState();
   });
   const revealEditor = (event) => {
-    const editor = event.target.closest(".cell-editor");
-    if (!editor || editor !== document.activeElement || !event.target.isContentEditable) return;
+    const scroll = event.currentTarget;
+    const target = event.target;
+    const editor = target.matches(".editable-column-header > input")
+      ? target
+      : target.isContentEditable && target.closest(".cell-editor");
+    if (!editor || editor !== document.activeElement) return;
     // Let the browser place the caret and perform its own focus scrolling first.
     requestAnimationFrame(() => {
-      if (editor === document.activeElement) revealChecklistCell(tableScroll, editor.closest(".editor-cell"));
+      if (editor !== document.activeElement) return;
+      const cell = editor.parentElement;
+      revealChecklistCell(scroll, cell, scroll === headerScroll ? editor : cell);
+      // Native focus can scroll the header before this callback runs.
+      if (scroll === headerScroll && tableScroll.scrollLeft !== headerScroll.scrollLeft) {
+        tableScroll.scrollLeft = headerScroll.scrollLeft;
+      }
     });
   };
-  tableScroll.addEventListener("focusin", revealEditor);
-  tableScroll.addEventListener("click", revealEditor);
+  for (const scroll of [tableScroll, headerScroll]) {
+    scroll.addEventListener("focusin", revealEditor);
+    scroll.addEventListener("click", revealEditor);
+  }
   tableScroll.addEventListener("scroll", () => {
     if (headerScroll) headerScroll.scrollLeft = tableScroll.scrollLeft;
     scheduleStickySectionUpdate();
   });
 }
 
-function revealChecklistCell(tableScroll, cell) {
-  if (tableScroll.scrollWidth <= tableScroll.clientWidth) return;
+function revealChecklistCell(scroll, cell, field) {
+  if (scroll.scrollWidth <= scroll.clientWidth) return;
   const row = cell.parentElement;
-  const viewportLeft = tableScroll.getBoundingClientRect().left + tableScroll.clientLeft;
-  const viewportRight = viewportLeft + tableScroll.clientWidth;
+  const viewportLeft = scroll.getBoundingClientRect().left + scroll.clientLeft;
+  const viewportRight = viewportLeft + scroll.clientWidth;
   const left = pinnedColumns.number
-    ? Math.max(viewportLeft, row.querySelector(".row-number").getBoundingClientRect().right)
+    ? Math.max(viewportLeft, row.querySelector(".row-number, .number-header").getBoundingClientRect().right)
     : viewportLeft;
-  const rightColumn = row.querySelector(pinnedColumns.status ? ".status-cell" : ".row-actions");
+  const rightColumn = row.querySelector(pinnedColumns.status
+    ? ".status-cell, .status-header"
+    : ".row-actions, .actions-header");
   const right = Math.min(viewportRight, rightColumn.getBoundingClientRect().left);
   if (right <= left) return;
 
-  const bounds = cell.getBoundingClientRect();
-  if (bounds.width > right - left || bounds.left < left) {
-    tableScroll.scrollLeft += bounds.left - left;
+  const width = right - left;
+  const cellBounds = cell.getBoundingClientRect();
+  const bounds = field !== cell && cellBounds.width > width ? field.getBoundingClientRect() : cellBounds;
+  if (bounds.width > width || bounds.left < left) {
+    scroll.scrollLeft += bounds.left - left;
   } else if (bounds.right > right) {
-    tableScroll.scrollLeft += bounds.right - right;
+    scroll.scrollLeft += bounds.right - right;
   }
 }
 

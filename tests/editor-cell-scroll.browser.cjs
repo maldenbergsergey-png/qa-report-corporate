@@ -14,7 +14,7 @@ const sections = ['first', 'second'].map(id => ({
 }));
 
 for (const engine of (process.env.QA_REPORT_SCROLL_BROWSERS || 'chromium').split(',')) {
-  test('checklist cell auto-scroll in ' + engine, { timeout: 30000 }, async t => {
+  test('checklist field auto-scroll in ' + engine, { timeout: 30000 }, async t => {
     const { server, origin } = await start(root);
     t.after(() => server.close());
     const browser = await browsers[engine].launch({ timeout: 10000 });
@@ -26,8 +26,10 @@ for (const engine of (process.env.QA_REPORT_SCROLL_BROWSERS || 'chromium').split
     await page.goto(origin);
     const first = page.locator('[data-section-id="first"]');
     const scroll = first.locator('.table-scroll');
+    const headerScroll = first.locator('.section-header-scroll');
     const otherScroll = page.locator('[data-section-id="second"] .table-scroll');
     const editor = index => first.locator('.cell-editor').nth(index);
+    const columnName = index => first.locator('.editable-column-header > input').nth(index);
     await page.locator('.check-section').first().waitFor();
     await page.evaluate(sections => {
       cloudHistoryEnabled = false;
@@ -38,34 +40,41 @@ for (const engine of (process.env.QA_REPORT_SCROLL_BROWSERS || 'chromium').split
     await scroll.evaluate(node => node.scrollIntoView({ block: 'center', inline: 'nearest' }));
     await otherScroll.evaluate(node => { node.scrollLeft = 75; });
 
-    const geometry = index => editor(index).evaluate(node => {
+    const geometry = field => field.evaluate(node => {
       const row = node.closest('tr');
-      const scroll = node.closest('.table-scroll');
-      const cell = node.closest('td').getBoundingClientRect();
+      const scroll = node.closest('.table-scroll, .section-header-scroll');
+      const viewport = scroll.getBoundingClientRect();
+      const cell = node.closest('td, th').getBoundingClientRect();
+      const field = node.getBoundingClientRect();
       const left = document.body.classList.contains('pin-number-columns')
-        ? row.querySelector('.row-number').getBoundingClientRect().right : scroll.getBoundingClientRect().left;
-      const rightSelector = document.body.classList.contains('pin-status-columns') ? '.status-cell' : '.row-actions';
+        ? row.querySelector('.row-number, .number-header').getBoundingClientRect().right : viewport.left;
+      const rightSelector = document.body.classList.contains('pin-status-columns')
+        ? '.status-cell, .status-header' : '.row-actions, .actions-header';
       return {
         left, right: row.querySelector(rightSelector).getBoundingClientRect().left,
-        cellLeft: cell.left, cellRight: cell.right, y: cell.top + 24,
+        cellLeft: cell.left, cellRight: cell.right, viewportRight: viewport.right,
+        fieldLeft: field.left, y: field.top + field.height / 2,
         scrollLeft: scroll.scrollLeft, pageY: window.scrollY, focused: document.activeElement === node,
       };
     });
     const paint = () => page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
-    const assertVisible = async index => {
+    const assertVisible = async field => {
       await paint();
-      const state = await geometry(index);
+      const state = await geometry(field);
       assert.ok(state.focused);
       assert.ok(state.cellLeft >= state.left - 1 && state.cellRight <= state.right + 1, JSON.stringify(state));
-      assert.ok(Math.abs(await first.locator('.section-header-scroll').evaluate(node => node.scrollLeft) - state.scrollLeft) < 1);
+      const [headerLeft, bodyLeft] = await Promise.all(
+        [headerScroll, scroll].map(locator => locator.evaluate(node => node.scrollLeft)),
+      );
+      assert.ok(Math.abs(headerLeft - bodyLeft) < 1);
       return state;
     };
     const clickClippedFromLeft = async () => {
       await scroll.evaluate(node => { node.scrollLeft = 75; });
-      const before = await geometry(0);
+      const before = await geometry(editor(0));
       assert.ok(before.cellLeft < before.left - 50 && before.cellRight > before.left + 25);
       await page.mouse.click(before.left + 25, before.y);
-      const after = await assertVisible(0);
+      const after = await assertVisible(editor(0));
       assert.equal(after.pageY, before.pageY);
       assert.equal(await otherScroll.evaluate(node => node.scrollLeft), 75);
     };
@@ -78,32 +87,65 @@ for (const engine of (process.env.QA_REPORT_SCROLL_BROWSERS || 'chromium').split
 
     await editor(3).focus();
     await paint();
-    const beforeTab = await geometry(4);
+    const beforeTab = await geometry(editor(4));
     assert.ok(beforeTab.cellRight > beforeTab.right + 30, JSON.stringify(beforeTab));
     await page.keyboard.press('Tab');
-    const afterTab = await assertVisible(4);
+    const afterTab = await assertVisible(editor(4));
     assert.ok(afterTab.scrollLeft > beforeTab.scrollLeft);
 
     // A visible cell leaves the scroll position as is.
     await page.mouse.click(afterTab.cellLeft + 25, afterTab.y);
-    assert.equal((await assertVisible(4)).scrollLeft, afterTab.scrollLeft);
+    assert.equal((await assertVisible(editor(4))).scrollLeft, afterTab.scrollLeft);
 
     await page.keyboard.press('Tab');
     await paint();
-    const wide = await geometry(5);
+    const wide = await geometry(editor(5));
     assert.ok(wide.focused);
     assert.ok(Math.abs(wide.cellLeft - wide.left) <= 1 && wide.cellRight > wide.right, JSON.stringify(wide));
+
+    // Click a title partially covered by the pinned status, then rename it.
+    const title = columnName(4);
+    const fromTitle = await geometry(title);
+    await scroll.evaluate((node, offset) => { node.scrollLeft += offset; }, fromTitle.cellRight - fromTitle.right - 75);
+    await paint();
+    const clippedTitle = await geometry(title);
+    assert.ok(clippedTitle.fieldLeft < clippedTitle.right - 25 && clippedTitle.cellRight > clippedTitle.right + 50);
+    await page.mouse.click(clippedTitle.right - 25, clippedTitle.y);
+    const shownTitle = await assertVisible(title);
+    assert.equal(shownTitle.pageY, clippedTitle.pageY);
+    assert.equal(await otherScroll.evaluate(node => node.scrollLeft), 75);
+    await page.keyboard.press('End');
+    await page.keyboard.insertText(' — обновлено');
+    assert.equal(await title.inputValue(), 'Колонка 5 — обновлено');
+
+    // Native keyboard focus can move the header scroller independently.
+    await first.locator('.editable-column-header > .column-menu-button').nth(3)
+      .evaluate(node => node.focus({ preventScroll: true }));
+    await scroll.evaluate(node => { node.scrollLeft = 0; });
+    await paint();
+    const hiddenTitle = await geometry(title);
+    assert.ok(hiddenTitle.cellLeft > hiddenTitle.viewportRight, JSON.stringify(hiddenTitle));
+    await page.keyboard.press('Tab');
+    await assertVisible(title);
+
+    // A wide title exposes the start of the input, including on narrow screens.
+    await first.locator('.editable-column-header > .column-menu-button').nth(4)
+      .evaluate(node => node.focus({ preventScroll: true }));
+    await page.keyboard.press('Tab');
+    await paint();
+    const wideTitle = await geometry(columnName(5));
+    assert.ok(wideTitle.focused && Math.abs(wideTitle.fieldLeft - wideTitle.left) <= 1, JSON.stringify(wideTitle));
 
     // Row actions still cover the right edge when status and number are unpinned.
     await page.evaluate(() => {
       draft.pinnedColumns = { number: false, status: false };
       applyPinnedColumns();
     });
-    const unpinned = await geometry(4);
+    const unpinned = await geometry(editor(4));
     await scroll.evaluate((node, offset) => { node.scrollLeft += offset; }, unpinned.cellRight - unpinned.right - 75);
-    const clipped = await geometry(4);
+    const clipped = await geometry(editor(4));
     assert.ok(clipped.cellLeft < clipped.right - 25 && clipped.cellRight > clipped.right + 50);
     await page.mouse.click(clipped.right - 25, clipped.y);
-    await assertVisible(4);
+    await assertVisible(editor(4));
   });
 }

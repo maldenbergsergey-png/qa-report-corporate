@@ -60,7 +60,7 @@ async function main() {
     if (process.env.QA_REPORT_TRANSFER_SCREENSHOT) {
       await openChecklist.screenshot({ path: process.env.QA_REPORT_TRANSFER_SCREENSHOT + "-report.png" });
     }
-    await openChecklist.getByRole("button", { name: "Открыть чек-лист" }).click();
+    await openChecklist.getByRole("button", { name: "Перенести результаты" }).click();
 
     const confirmation = page.locator("#confirmModal");
     const [verified, pending] = report.sections[0].rows;
@@ -76,7 +76,7 @@ async function main() {
     assert.ok(await confirmation.isHidden());
     assert.equal(await status(verified).inputValue(), "НЕ ОК");
     await page.goto(`${origin}/shared-report/${id}#${token}`);
-    await page.getByRole("button", { name: "Обновить основной чек-лист", exact: true }).click();
+    await page.getByRole("button", { name: "Перенести результаты", exact: true }).click();
     await accept.click();
     await page.waitForFunction(rowId => !document.getElementById("confirmModal").hidden ||
       document.querySelector(`tr[data-row-id="${rowId}"] .status-select`)?.value === "OK", verified.id);
@@ -93,7 +93,7 @@ async function main() {
     report.workflow.rounds = [1, 2];
     report.workflow.results[0].comment = "Повторная проверка";
     await page.goto(`${origin}/shared-report/${id}#${token}`);
-    await page.getByRole("button", { name: "Обновить основной чек-лист", exact: true }).click();
+    await page.getByRole("button", { name: "Перенести результаты", exact: true }).click();
     await confirmation.getByRole("button", { name: "Сохранить историю" }).click();
     await page.getByText("Повторная проверка", { exact: true }).waitFor();
     assert.equal(await status(verified).inputValue(), "OK");

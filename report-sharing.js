@@ -1249,16 +1249,21 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     if (returning) {
       const state = report.workflow, review = Retest.review(state);
       const fingerprints = pointFingerprints(row);
-      const corrections = [...review.issues, ...review.pending];
-      if (!corrections.length) {
-        const scoped = Retest.scopedPoints(snapshot.sections, snapshot.defaultStatuses, state.handoff);
-        const verified = state.results.filter(Retest.hasRetestEntry).map(result => [result.sectionId, result.rowId]);
-        corrections.push(...(scoped.length ? scoped : verified.length ? verified : Retest.scopedPoints(snapshot.sections, [], state.handoff)));
-      }
-      handoff = JSON.stringify({
+      const next = {
         points: Retest.effectiveResults(state, answers).map(result => ({ ...result, fingerprint: fingerprints.get(Retest.key(result.sectionId, result.rowId)) })),
-        pending: review.pending, corrections,
-      });
+        pending: review.pending,
+      };
+      // A finished retest can be reopened for any point in the published checklist.
+      if (!state.finishedAt) {
+        const corrections = [...review.issues, ...review.pending];
+        if (!corrections.length) {
+          const scoped = Retest.scopedPoints(snapshot.sections, snapshot.defaultStatuses, state.handoff);
+          const verified = state.results.filter(Retest.hasRetestEntry).map(result => [result.sectionId, result.rowId]);
+          corrections.push(...(scoped.length ? scoped : verified.length ? verified : Retest.scopedPoints(snapshot.sections, [], state.handoff)));
+        }
+        next.corrections = corrections;
+      }
+      handoff = JSON.stringify(next);
       state.returnedAt = now;
     }
     connection.prepare("INSERT INTO shared_retest_rounds VALUES(?,?,?)").run(row.id, row.round_no, JSON.stringify(report));
@@ -1412,7 +1417,8 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
         connection.prepare("UPDATE shared_publications SET retest_started_at=COALESCE(retest_started_at,?) WHERE id=?").run(now, id);
       } else if (!row.retest_started_at) fail(409, "Сначала начните ретест.");
       else if (action === "return-to-corrections") {
-        if (row.retest_finished_at) fail(409, "Ретест уже завершён. Следующий раунд доступен в окне публикации.");
+        if ((body.reopenFinished === true) !== Boolean(row.retest_finished_at))
+          fail(409, "Этап изменился. Обновите страницу перед возвратом.");
         const state = workflowState(row, account, canReply);
         if (body.revision !== state.results.reduce((sum, result) => sum + result.revision, 0))
           fail(409, "Результаты изменились. Обновите страницу перед возвратом.");

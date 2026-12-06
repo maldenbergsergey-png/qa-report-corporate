@@ -2199,6 +2199,7 @@
   }
 
   const correctionLabel = round => "Доработка " + round;
+  const transferResultsLabel = "Перенести результаты";
   const workflowLabels = { corrections: "Доработка", ready: "Готов к ретесту", retest: "Ретест", finished: "Ретест пройден" };
   let workflow;
   let requestedRound;
@@ -2323,7 +2324,7 @@
     success.checked = !rework.checked;
     dialog.querySelector("#success-help").textContent = review.issues.length || review.pending.length
       ? "Результаты и открытые замечания сохранятся. Пропущенные пункты сохранят прежние статусы."
-      : "После завершения можно обновить основной чек-лист.";
+      : "После завершения можно перенести результаты в основной чек-лист.";
     dialog.querySelector("#return-help").textContent = review.issues.length || review.pending.length
       ? "В доработку вернутся пункты с замечаниями и без результата. Ссылка останется прежней."
       : "Пункты текущей доработки снова откроются для ответов.";
@@ -2402,7 +2403,7 @@
     }
     const ready = workflow.author && workflow.phase === "ready";
     const primary = ready ? "Начать ретест" : workflow.canClose ? "Завершить доработку" : canRetest() ? "Завершить ретест" :
-      transfer ? "Обновить основной чек-лист" : signInToTransfer ? "Войти как автор" : "";
+      transfer ? transferResultsLabel : signInToTransfer ? "Войти как автор" : "";
     workflowAction.textContent = primary;
     workflowAction.hidden = !primary;
     workflowAction.setAttribute("aria-label", primary + (transfer || ready || signInToTransfer ? "" : " по всему отчёту"));
@@ -2414,6 +2415,32 @@
     };
     login.onclick = signIn;
     progress();
+    async function changeStage(action, details, trigger) {
+      trigger.disabled = true;
+      try {
+        rememberReportView();
+        await request("/" + action, { method: "POST", accountToken: await getSessionToken(), body: {
+          edition: report.edition?.version, ...details } });
+        if (action === "finish-retest" && workflow.editorPath && await confirmStage("Ретест завершён",
+          "В редакторе можно перенести результаты в основной чек-лист.", transferResultsLabel, "Позже")) openOriginal();
+        else location.reload();
+      } catch (error) {
+        trigger.disabled = false;
+        await confirmStage("Не удалось выполнить действие", error.message);
+      }
+    }
+    const retestRevision = () => [...retests.values()].reduce((sum, item) => sum + item.revision, 0);
+    const reopen = document.getElementById("workflow-reopen");
+    if (finished && workflow.author) {
+      const next = workflow.round + 1;
+      reopen.textContent = "Начать доработку " + next;
+      reopen.hidden = false;
+      reopen.onclick = async () => {
+        if (!await confirmStage("Начать доработку " + next + "?",
+          "По этой же ссылке откроется новый раунд. Результаты завершённого ретеста сохранятся в архиве.", reopen.textContent)) return;
+        await changeStage("return-to-corrections", { reopenFinished: true, revision: retestRevision() }, reopen);
+      };
+    }
     workflowAction.onclick = async () => {
       if (signInToTransfer) { await signIn(); return; }
       if (pendingAnswers.size || view.querySelector("[data-answer-upload]")) {
@@ -2430,20 +2457,8 @@
       if (closing && !await confirmStage("Завершить доработку?",
         "Ответы сохранятся в истории. Автор сможет начать ретест.", primary)) return;
       if (!closing && !ready && !outcome) return;
-      workflowAction.disabled = true;
-      try {
-        rememberReportView();
-        const action = closing ? "close-corrections" : ready ? "start-retest" : outcome === "rework" ? "return-to-corrections" : "finish-retest";
-        await request("/" + action, { method: "POST", accountToken: await getSessionToken(), body: {
-          edition: report.edition?.version,
-          ...(outcome && { outcome, revision: [...retests.values()].reduce((sum, item) => sum + item.revision, 0) }) } });
-        if (action === "finish-retest" && workflow.editorPath && await confirmStage("Ретест завершён",
-          "В редакторе можно перенести результаты в основной чек-лист.", "Открыть чек-лист", "Позже")) openOriginal();
-        else location.reload();
-      } catch (error) {
-        workflowAction.disabled = false;
-        await confirmStage("Не удалось выполнить действие", error.message);
-      }
+      const action = closing ? "close-corrections" : ready ? "start-retest" : outcome === "rework" ? "return-to-corrections" : "finish-retest";
+      await changeStage(action, outcome && { outcome, revision: retestRevision() }, workflowAction);
     };
   }
 

@@ -128,6 +128,54 @@ test("one publication keeps each round, rejects stale edits and only accepts ret
   assert.equal((await call(url + "?round=1", undefined, p.readToken, outsider)).status, 404);
 });
 
+test("the author can reopen a finished retest on the same link and work on a previously passed point", async t => {
+  const call = sharingFixture(t);
+  const author = "author";
+  const rows = [["verified", "НЕ ОК"], ["pending", "НЕ ОК"], ["passed", "OK"]].map(([id, status]) =>
+    ({ id, status, cells: { check: { text: id } } }));
+  const snapshot = { defaultStatuses: ["НЕ ОК"], sections: [{ id: "s", columns: [{ id: "check", label: "Проверка" }], rows }] };
+  const { data: { publication: pub } } = await call("", { snapshot, files: [], publishKey: key() }, null, author);
+  const url = "/" + pub.id;
+  const post = (action, body, user = author, round = 1) => call(url + "/" + action, body, pub.replyToken, user, round);
+  const read = async (query = "") => (await call(url + query, undefined, pub.replyToken, author)).data.report;
+
+  for (const action of ["close-corrections", "start-retest"]) assert.equal((await post(action, {})).status, 200);
+  for (const rowId of ["verified", "passed"]) {
+    const body = { sectionId: "s", rowId, status: "OK", revision: 0, comment: "Проверено" };
+    assert.equal((await post("retest-result", body)).status, 200);
+  }
+  const reopen = { reopenFinished: true, revision: 2, edition: (await read()).edition.version };
+  assert.equal((await post("return-to-corrections", reopen)).status, 409);
+  assert.equal((await post("finish-retest", { revision: 2, outcome: "passed" })).status, 200);
+  const finished = (await read()).workflow;
+  assert.equal((await post("return-to-corrections", reopen, "other")).status, 403);
+  assert.equal((await post("return-to-corrections", { revision: 2 })).status, 409);
+  assert.equal((await post("return-to-corrections", { ...reopen, revision: 1 })).status, 409);
+  assert.equal((await post("return-to-corrections", reopen)).status, 200);
+  assert.equal((await post("return-to-corrections", reopen)).status, 409);
+
+  const current = await read();
+  assert.equal(current.workflow.phase, "corrections");
+  assert.equal(current.workflow.round, 2);
+  assert.equal(current.canReply, true);
+  assert.deepEqual(current.workflow.results, []);
+  assert.deepEqual(current.workflow.handoff.pending, [["s", "pending"]]);
+  assert.deepEqual(Retest.effectiveResults(current.workflow, current.answers).map(result => result.rowId).sort(), ["passed", "verified"]);
+  assert.equal(current.workflow.history.find(point => point.rowId === "passed").rounds[0].round, 1);
+  const archived = (await read("?round=1")).workflow;
+  assert.equal(archived.archived, true);
+  assert.equal(archived.phase, "finished");
+  assert.equal(archived.finishedAt, finished.finishedAt);
+  assert.equal(archived.outcome, "passed");
+  assert.ok(archived.returnedAt);
+  assert.deepEqual(archived.results, finished.results);
+
+  const answer = { sectionId: "s", rowId: "passed", status: "fixed", revision: 0, comment: "Исправлено повторно" };
+  assert.equal((await post("answers", answer, author, 2)).status, 200);
+  assert.equal((await post("close-corrections", {}, author, 2)).status, 200);
+  assert.deepEqual((await read()).workflow.required, [["s", "pending"], ["s", "passed"]]);
+});
+
 test("new checklist points join the current round without changing prior results or archived rounds", async t => {
   const call = sharingFixture(t);
   const owner = "publisher";

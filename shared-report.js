@@ -171,7 +171,6 @@
   const toolbarLayout = document.getElementById("report-toolbar-layout");
   const toolbarRow = toolbarSettings.parentElement;
   const toolbarIdentity = toolbarRow.querySelector(".toolbar-identity");
-  const theme = toolbarIdentity.querySelector(".shared-theme");
   const details = document.getElementById("report-overview-toggle");
   const toolbarAi = document.getElementById("shared-mcp-open");
   const toolbarWorkflow = document.getElementById("workflow-controls");
@@ -184,11 +183,11 @@
     const compact = compactToolbar.matches, narrow = narrowToolbar.matches;
     if (compact) toolbarMenu.prepend(toolbarLayout);
     else toolbarSettings.before(toolbarLayout);
-    if (narrow) toolbarMenu.append(details, theme, toolbarAi, toolbarHistory);
+    if (narrow) toolbarMenu.append(details, toolbarAi, toolbarHistory);
     else {
       toolbarIdentity.append(details);
       toolbarWorkflow.prepend(toolbarHistory);
-      toolbarWorkflow.after(toolbarAi, theme);
+      toolbarWorkflow.after(toolbarAi);
     }
     toolbarSettings.hidden = !compact;
     if (!compact) toolbarSettings.open = false;
@@ -198,7 +197,7 @@
   document.addEventListener("click", event => {
     if (toolbarHistory.open && !toolbarHistory.contains(event.target)) toolbarHistory.open = false;
     if (!toolbarSettings.contains(event.target) ||
-      event.target.closest("button[data-answer-view], button[data-report-theme], #report-overview-toggle")) toolbarSettings.open = false;
+      event.target.closest("button[data-answer-view], #report-overview-toggle")) toolbarSettings.open = false;
   });
   toolbarHistory.addEventListener("keydown", event => {
     if (event.key !== "Escape" || !toolbarHistory.open) return;

@@ -64,6 +64,8 @@ async function main() {
   assert.equal(await history.getAttribute("open"), null, "Escape closes history");
   assert.equal(await historyTrigger.evaluate(el => el === document.activeElement), true);
   assert.equal(await page.locator(".answer-view-control > span").textContent(), "Ответы:");
+  const themeToggle = page.locator("#shared-theme-toggle");
+  assert.equal(await themeToggle.evaluate(el => el.closest(".toolbar-brand")?.contains(document.getElementById("saveState"))), true);
   const alignment = await page.evaluate(() => {
     const toolbar = document.querySelector("#report > .toolbar").getBoundingClientRect();
     const overview = document.querySelector("#report-overview").getBoundingClientRect();
@@ -204,6 +206,12 @@ async function main() {
   }
   await chooseAnswerView(page, "table");
   assert.equal(await page.locator("button[data-answer-view=table]").getAttribute("aria-pressed"), "true");
+  const answerSelection = await page.locator(".answer-view-options").evaluate(element => {
+    const group = getComputedStyle(element);
+    const selection = getComputedStyle(element, "::before");
+    return [group.borderTopWidth, selection.borderTopWidth, selection.backgroundColor];
+  });
+  assert.deepEqual(answerSelection, ["0px", "0px", "rgb(50, 56, 65)"], "The graphite selection uses fill without a border");
   const fullWidth = await page.evaluate(() => {
     const toolbar = document.querySelector('#report > .toolbar').getBoundingClientRect();
     const frame = document.querySelector('.report-scroll-frame').getBoundingClientRect();
@@ -219,6 +227,17 @@ async function main() {
   }
   if (process.env.QA_REPORT_DEBUG_SCROLL) await page.screenshot({ path: '/private/tmp/qa-shared-full.png' });
   await page.setViewportSize({ width: 390, height: 844 });
+  await themeToggle.press("Enter");
+  const themeBounds = await page.evaluate(() => {
+    const toggle = document.getElementById("shared-theme-toggle").getBoundingClientRect();
+    const menu = document.getElementById("shared-theme-menu");
+    return { offset: menu.offsetLeft, right: toggle.left + menu.offsetWidth };
+  });
+  assert.equal(themeBounds.offset, 0, JSON.stringify(themeBounds));
+  assert.ok(themeBounds.right <= 390, JSON.stringify(themeBounds));
+  await page.locator('#shared-theme-menu [aria-pressed="true"]').press("Escape");
+  assert.equal(await themeToggle.getAttribute("aria-expanded"), "false");
+  assert.equal(await themeToggle.evaluate(el => el === document.activeElement), true);
   await page.locator("#report-toolbar-settings > summary").click();
   await historyTrigger.click();
   assert.notEqual(await history.getAttribute("open"), null);

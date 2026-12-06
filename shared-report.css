@@ -112,8 +112,9 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 #shared-theme-menu {
   position: absolute;
   z-index: 2;
+  --popup-origin: top left;
   inset-block-start: calc(100% + 6px);
-  inset-inline-end: 0;
+  inset-inline-start: 0;
   display: grid;
   min-width: 150px;
   gap: 3px;
@@ -687,11 +688,8 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 #report-filter summary { display: flex; align-items: center; gap: 5px; min-height: 36px; padding-inline-start: 10px; font-size: .84rem; }
 #report-filter-value { font-variant-numeric: tabular-nums; white-space: nowrap; }
 .qa-report-view .toolbar-info { gap: 10px; margin-inline-start: 0; }
-.answer-view-control { display: flex; flex: none; align-items: center; gap: 6px; min-height: 36px; padding: 2px 2px 2px 10px; border: 1px solid var(--line); border-radius: 7px; font-size: .84rem; }
+.answer-view-control { display: flex; flex: none; align-items: center; gap: 6px; min-height: 34px; padding-inline-start: 8px; font-size: .84rem; }
 .answer-view-control > span { color: var(--muted); }
-.answer-view-options { display: flex; }
-.answer-view-options button { min-height: 30px; padding: 3px 8px; border: 0; background: transparent; font-size: .84rem; white-space: nowrap; }
-.answer-view-options button[aria-pressed="true"] { background: var(--surface-subtle); font-weight: 650; }
 .toolbar .save-state { display: grid; flex: 0 0 20px; height: 20px; place-items: center; }
 .toolbar .save-dot { width: 8px; height: 8px; box-shadow: none; }
 .shared-workspace { display: grid; grid-template-columns: minmax(0, 1fr); min-height: 0; min-width: 0; }
@@ -818,8 +816,6 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
   .qa-report-view .toolbar-identity h1 { flex: 1; }
   .qa-report-view .toolbar-control :is(.toolbar-caption, .toolbar-order-trigger), #report-filter summary { font-size: .78rem; }
   .qa-report-view .toolbar-info { gap: 8px; }
-  .answer-view-control { gap: 3px; padding-inline-start: 6px; font-size: .78rem; }
-  .answer-view-options button { padding-inline: 4px; font-size: .78rem; }
   .qa-report-view .correction-status { min-width: 230px; }
   .qa-report-view .correction-comment { min-width: 220px; }
   .qa-report-view[data-answer-view="table"] :is(th, td).qa-status,
@@ -988,7 +984,6 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 #report .report-home { padding: 0; }
 #report .report-home .brand-mark { width: 47px; height: 31px; }
 #report #report-overview-toggle { gap: 5px; font-size: .84rem; white-space: nowrap; }
-#report .shared-theme { flex: none; }
 #report :is(#shared-theme-toggle, #shared-mcp-open, .toolbar-settings > summary) {
   height: 34px;
   min-height: 34px;
@@ -1018,8 +1013,6 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 #report .toolbar-select-order { width: auto; }
 #report .toolbar-order-trigger { min-height: 34px; }
 #report .toolbar-select-order .toolbar-caption { display: none; }
-#report .answer-view-control { min-height: 34px; padding: 2px; }
-#report .answer-view-options button { min-height: 30px; padding: 3px 9px; font-size: .84rem; }
 #report .workflow-actions { display: flex; flex: none; align-items: center; gap: 10px; }
 #report .workflow-actions[hidden], #report .toolbar-settings[hidden] { display: none; }
 #report #workflow summary {
@@ -1078,17 +1071,14 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
   grid-template-columns: minmax(0, 1fr);
   align-items: stretch;
 }
-#report .toolbar-settings-panel .answer-view-control { width: auto; }
 #report .toolbar-settings-panel #report-overview-toggle { justify-content: space-between; padding-inline: 10px; }
-#report .toolbar-settings-panel .shared-theme { text-align: center; }
-#report .toolbar-settings-panel #shared-theme-toggle { width: 100%; }
 #report .toolbar-settings-panel #report-filter summary .toolbar-chevron { margin-inline-start: auto; }
 #report .toolbar-settings-panel #workflow summary { padding-inline: 10px; }
 #report .toolbar-settings-panel #workflow summary .toolbar-chevron { margin-inline-start: auto; }
 #report .toolbar-settings-panel .toolbar-select-order .toolbar-caption { display: inline; white-space: nowrap; }
-#report .toolbar-settings-panel .answer-view-options > button { flex: 1; }
-#report .toolbar-settings-panel :is(.toolbar-select, .shared-theme, #shared-mcp-open, #report-overview-toggle) { width: 100%; }
-#report .toolbar-settings-panel :is(.toolbar-popover, .workflow-popover, #shared-theme-menu) {
+#report .toolbar-settings-panel .answer-view-options { flex: 1; }
+#report .toolbar-settings-panel :is(.toolbar-select, #shared-mcp-open, #report-overview-toggle) { width: 100%; }
+#report .toolbar-settings-panel :is(.toolbar-popover, .workflow-popover) {
   position: static;
   width: auto;
   min-width: 0;
@@ -1313,7 +1303,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 #report .toolbar-layout { flex: 0 0 auto; margin-inline-end: auto; }
 #report .workflow-actions { margin-inline-start: auto; }
 #report .toolbar-order-trigger { border: 0; background: transparent; }
-#report :is(#report-filter summary, .answer-view-control,
+#report :is(#report-filter summary,
   #shared-theme-toggle, #shared-mcp-open, .toolbar-settings > summary) {
   border: 0;
   background: transparent;
@@ -1322,16 +1312,12 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 #report :is(#shared-theme-toggle, #shared-mcp-open, .toolbar-settings > summary):hover,
 #report .toolbar-order-trigger:is(:hover, [aria-expanded="true"]) { background: var(--surface-subtle); }
 #report .toolbar-select-order .toolbar-caption { display: inline; }
-#report .answer-view-control { gap: 6px; padding-inline: 8px 0; }
-#report .answer-view-options button { border-radius: 6px; }
 #report .workflow-stage-caption { display: none; }
 #report #workflow-action { border-color: transparent; }
 #report #shared-mcp-open { margin-inline-start: 2px; }
 #report #workflow-controls[hidden] ~ #shared-mcp-open { margin-inline-start: auto; }
-#report .shared-theme { margin-inline-start: -7px; }
 #report .toolbar-settings-panel .toolbar-layout { display: grid; }
 #report .toolbar-settings-panel .toolbar-layout { margin: 0; }
-#report .toolbar-settings-panel .shared-theme { margin: 0; }
 
 /* Preserve the separate overview; once it is collapsed, the scrollport
    extends behind the toolbar and the column headings stop just below it. */

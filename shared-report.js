@@ -983,7 +983,7 @@
           preview.replaceChildren(image);
           if (attachment) {
             const expand = element("span", "answer-image-expand");
-            expand.append(objectIcon("resize"));
+            expand.append(objectIcon("expand"));
             preview.append(expand);
           }
         }
@@ -1041,8 +1041,12 @@
       item.classList.add("answer-attachment");
       item.dataset.answerAttachment = file.id;
       item.contentEditable = "false";
-      if (imageFile) applyAnswerImageLayout(item, attachment);
-      if (editor) addAnswerAttachmentActions({ item, object, file, path, editor, actions, message, imageFile });
+      if (imageFile) {
+        // Keep the saved layout metadata when a comment with an older image is edited.
+        item.dataset.align = attachment.align || "left";
+        item.dataset.width = attachment.width || 100;
+      }
+      if (editor) addAnswerAttachmentActions({ item, file, path, editor, actions, message });
     }
     object.append(card, unavailable, actions);
     if (attachment && imageFile) {
@@ -1054,83 +1058,7 @@
     return item;
   }
 
-  function applyAnswerImageLayout(item, { align = "left", width = 100 }) {
-    item.dataset.align = align;
-    item.dataset.width = width;
-    item.style.setProperty("--answer-image-width", `${width}%`);
-  }
-
-  function addAnswerImageResize(item, object, options, changed) {
-    const handle = element("span", "answer-image-resize");
-    handle.tabIndex = 0;
-    handle.title = "Потяните угол, чтобы изменить размер";
-    handle.setAttribute("role", "slider");
-    handle.setAttribute("aria-label", "Ширина изображения");
-    handle.setAttribute("aria-valuemin", "25");
-    handle.setAttribute("aria-valuemax", "100");
-    handle.setAttribute("aria-valuenow", item.dataset.width);
-    handle.append(objectIcon("resize"));
-    object.append(handle);
-    let drag;
-
-    function resize(value) {
-      const width = Math.min(100, Math.max(25, Math.round(value)));
-      applyAnswerImageLayout(item, { align: item.dataset.align, width });
-      handle.setAttribute("aria-valuenow", String(width));
-    }
-
-    handle.addEventListener("pointerdown", event => {
-      if (event.button !== 0 || drag) return;
-      event.preventDefault();
-      options.open = false;
-      const width = Number(item.dataset.width);
-      const containerWidth = item.getBoundingClientRect().width * 100 / width;
-      if (!containerWidth) return;
-      const direction = item.dataset.align === "right" ? -1 : item.dataset.align === "center" ? 2 : 1;
-      drag = { id: event.pointerId, start: event.clientX, width, scale: direction * 100 / containerWidth };
-      item.draggable = false;
-      handle.focus({ preventScroll: true });
-      handle.setPointerCapture(event.pointerId);
-    });
-    handle.addEventListener("pointermove", event => {
-      if (drag?.id === event.pointerId) resize(drag.width + (event.clientX - drag.start) * drag.scale);
-    });
-    function stop(event) {
-      if (drag?.id !== event.pointerId) return;
-      const { width } = drag;
-      drag = null;
-      item.draggable = true;
-      if (event.type !== "pointerup") resize(width);
-      else if (Number(item.dataset.width) !== width) changed();
-    }
-    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) handle.addEventListener(type, stop);
-    handle.addEventListener("keydown", event => {
-      const width = Number(item.dataset.width);
-      const next = { ArrowLeft: width - 5, ArrowDown: width - 5, ArrowRight: width + 5, ArrowUp: width + 5,
-        Home: 25, End: 100 }[event.key];
-      if (next === undefined) return;
-      event.preventDefault();
-      resize(next);
-      changed();
-    });
-    return () => resize(100);
-  }
-
-  async function copyAnswerImage(path) {
-    const bytes = await (await request(path)).blob();
-    const bitmap = await createImageBitmap(bytes);
-    const canvas = element("canvas");
-    canvas.width = bitmap.width;
-    canvas.height = bitmap.height;
-    canvas.getContext("2d").drawImage(bitmap, 0, 0);
-    bitmap.close();
-    const image = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
-    if (!image) throw new Error("Не удалось скопировать изображение.");
-    await navigator.clipboard.write([new ClipboardItem({ "image/png": image })]);
-  }
-
-  function addAnswerAttachmentActions({ item, object, file, path, editor, actions, message, imageFile }) {
-    const changed = () => editor.dispatchEvent(new Event("input", { bubbles: true }));
+  function addAnswerAttachmentActions({ item, file, path, editor, actions, message }) {
     const remove = objectAction("close", `Удалить ${file.name}`, async () => {
       if (remove.disabled) return;
       remove.disabled = true;
@@ -1173,47 +1101,6 @@
       event.dataTransfer.effectAllowed = "move";
     });
     item.addEventListener("dragend", () => { draggedAnswerAttachment = undefined; });
-
-    const copy = objectAction("copy", `Копировать ${file.name}`, async () => {
-      message.textContent = "";
-      try {
-        if (imageFile) {
-          await copyAnswerImage(path);
-          message.textContent = "Изображение скопировано.";
-        } else {
-          message.textContent = await copyAnswerFile(file, path, copy);
-        }
-      } catch {
-        message.textContent = "Не удалось скопировать вложение.";
-      }
-    });
-    copy.classList.add("attachment-content-action");
-    actions.prepend(copy);
-    if (!imageFile) return;
-    const options = element("details", "answer-image-options");
-    const toggle = element("summary", "object-action-button");
-    toggle.setAttribute("aria-label", "Ещё действия с изображением");
-    toggle.title = "Ещё действия с изображением";
-    toggle.textContent = "⋯";
-    const menu = element("span", "answer-image-menu");
-    const align = element("select");
-    align.setAttribute("aria-label", "Выравнивание изображения");
-    for (const [value, label] of [["left", "Слева"], ["center", "По центру"], ["right", "Справа"]]) {
-      const option = element("option", "", label);
-      option.value = value;
-      align.append(option);
-    }
-    align.value = item.dataset.align;
-    align.addEventListener("change", () => {
-      applyAnswerImageLayout(item, { align: align.value, width: Number(item.dataset.width) });
-      changed();
-    });
-    const fullWidth = addAnswerImageResize(item, object, options, changed);
-    const stretch = button("По ширине ячейки");
-    stretch.addEventListener("click", () => { fullWidth(); changed(); options.open = false; });
-    menu.append(align, stretch);
-    options.append(toggle, menu);
-    actions.append(options);
   }
 
   async function copyCode(text, language, trigger) {
@@ -1409,26 +1296,6 @@
       reader.addEventListener("error", () => reject(new Error("Не удалось прочитать файл.")));
       reader.readAsDataURL(file);
     });
-  }
-
-  async function copyAnswerFile(file, path, trigger) {
-    if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
-      const bytes = await (await request(path)).blob();
-      const card = element("figure", "cell-file", file.name);
-      card.dataset.fileName = file.name;
-      card.dataset.fileSize = file.size;
-      card.dataset.mimeType = file.type;
-      card.dataset.dataUrl = `data:${file.type};base64,${await readFileData(bytes)}`;
-      try {
-        await navigator.clipboard.write([new ClipboardItem({
-          "text/plain": new Blob([file.name], { type: "text/plain" }),
-          "text/html": new Blob([card.outerHTML], { type: "text/html" }),
-        })]);
-        return "Файл скопирован.";
-      } catch { /* Fall back to the file name in browsers that restrict rich clipboard data. */ }
-    }
-    await copyText(file.name, document.body, trigger);
-    return "Имя файла скопировано.";
   }
 
   function uploadErrorMessage(error) {

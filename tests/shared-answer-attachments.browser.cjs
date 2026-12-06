@@ -48,10 +48,10 @@ async function main() {
   const panel = page.locator("#answer-panel-comment");
   assert.ok((await field.boundingBox()).height < 200);
 
-  const picker = panel.locator('input[type="file"]');
+  const picker = page.locator('.answer-comment-editor input[type="file"]');
   const pending = panel.locator("[data-answer-upload]");
-  const saved = panel.locator("[data-answer-attachment]");
-  const remove = name => panel.getByRole("button", { name: `Удалить ${name}`, exact: true });
+  const saved = field.locator("[data-answer-attachment]");
+  const remove = name => field.getByRole("button", { name: `Удалить ${name}`, exact: true });
   await field.fill("Комментарий к проверке");
   const uploadStarted = page.waitForRequest(request => request.method() === "POST" && request.url().endsWith("/answer-files"));
   await picker.setInputFiles([image("отмена.png"), textFile("очередь.txt")]);
@@ -78,10 +78,15 @@ async function main() {
   assert.deepEqual(uploads, ["отмена.png"]);
   assert.deepEqual((await f.read()).data.report.answerFiles, []);
 
+  await chooseAnswerView(page, "table");
   await picker.setInputFiles([image("проверка.png"), textFile("результат.txt")]);
-  const openImage = panel.getByRole("button", { name: "Открыть проверка.png", exact: true });
+  const openImage = field.getByRole("button", { name: "Открыть проверка.png", exact: true });
   await openImage.locator(".answer-image-expand").waitFor();
-  assert.equal(await panel.locator(".answer-image-resize:visible").count(), 0);
+  const { width, height } = await openImage.boundingBox();
+  assert.deepEqual([width, height], [144, 80]);
+  const imageCard = saved.filter({ has: page.getByRole("button", { name: "Открыть проверка.png", exact: true }) });
+  assert.equal(await imageCard.getByRole("button").count(), 3);
+  assert.equal(await imageCard.getByRole("slider").count(), 0);
   await openImage.click();
   const viewer = page.getByRole("dialog", { name: "Просмотр изображения" });
   await viewer.waitFor();
@@ -91,25 +96,42 @@ async function main() {
   await viewer.waitFor({ state: "hidden" });
   await openImage.waitFor();
   assert.equal(await openImage.evaluate(node => document.activeElement === node), true);
-  await panel.getByRole("button", { name: "Скачать проверка.png", exact: true }).waitFor();
+  await field.getByRole("button", { name: "Скачать проверка.png", exact: true }).waitFor();
   const download = page.waitForEvent("download");
-  await panel.getByRole("button", { name: "Скачать результат.txt", exact: true }).click();
+  await field.getByRole("button", { name: "Скачать результат.txt", exact: true }).click();
   assert.equal((await download).suggestedFilename(), "результат.txt");
+  if (process.env.QA_REPORT_ATTACHMENT_SCREENSHOT) {
+    await imageCard.screenshot({ path: process.env.QA_REPORT_ATTACHMENT_SCREENSHOT });
+  }
   const deleted = page.waitForResponse(response =>
     response.request().method() === "DELETE" && response.url().includes("/answer-files/") && response.ok());
   await remove("результат.txt").click();
   await deleted;
   await remove("результат.txt").waitFor({ state: "hidden" });
   await page.waitForFunction(() => document.querySelector("#saveState").dataset.state === "saved");
+  const report = (await f.read()).data.report;
+  assert.deepEqual(report.answerFiles.map(file => file.name), ["проверка.png"]);
+  const [answer] = report.answers;
+  const [attachment] = report.answerFiles;
+  const updated = await f.json(`/${f.publication.id}/answers`, {
+    method: "POST", token: f.publication.replyToken,
+    body: {
+      sectionId: answer.sectionId, rowId: answer.rowId, revision: answer.revision, status: answer.status,
+      comment: "Комментарий к проверке",
+      commentDocument: ["Комментарий к проверке", { tag: "attachment", id: attachment.id, align: "right", width: 25 }],
+    },
+  });
+  assert.equal(updated.status, 200);
   await page.reload();
+  await chooseAnswerView(page, "table");
+  await openImage.locator(".answer-image-expand").waitFor();
+  assert.equal(await imageCard.getAttribute("data-width"), "25");
+  assert.equal((await openImage.boundingBox()).width, width);
   await chooseAnswerView(page, "side");
   await openImage.locator(".answer-image-expand").waitFor();
+  assert.equal((await openImage.boundingBox()).width, width);
   assert.match(await field.textContent(), /Комментарий к проверке/);
-  assert.deepEqual((await f.read()).data.report.answerFiles.map(file => file.name), ["проверка.png"]);
   assert.deepEqual(errors, []);
-  if (process.env.QA_REPORT_ATTACHMENT_SCREENSHOT) {
-    await panel.screenshot({ path: process.env.QA_REPORT_ATTACHMENT_SCREENSHOT });
-  }
   await page.setViewportSize({ width: 390, height: 850 });
   await openImage.scrollIntoViewIfNeeded();
   await remove("проверка.png").waitFor();

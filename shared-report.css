@@ -377,62 +377,11 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
   .point-snapshot-header, .point-snapshot-body, .point-snapshot-footer { padding-inline: 12px; }
   .point-snapshot-header h2 { font-size: 1.25rem; }
 }
-.answer-attachment {
-  display: block;
-  width: var(--answer-image-width, 100%);
-  max-width: 520px;
-  margin-block: 6px;
-  white-space: normal;
-}
-.answer-attachment[data-align="center"] { margin-inline: auto; }
-.answer-attachment[data-align="right"] { margin-inline-start: auto; }
-.answer-attachment > .file-object { display: block; }
-.answer-attachment[data-width] { max-width: none; }
-.answer-attachment[data-width] > .image-object { width: 100%; }
-.answer-image-options > summary { cursor: pointer; font-weight: 750; list-style: none; }
-.answer-image-options > summary::-webkit-details-marker { display: none; }
-.answer-image-options[open] { z-index: 2; }
-.object-action-panel:has(.answer-image-options[open]) { opacity: 1; pointer-events: auto; z-index: 2; }
-.answer-image-menu {
-  position: absolute;
-  inset: calc(100% + 4px) 0 auto auto;
-  display: grid;
-  width: 160px;
-  gap: 6px;
-  padding: 8px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--surface);
-  font-size: .75rem;
-}
-.answer-image-menu button { font-size: inherit; }
-.answer-image-resize {
-  position: absolute;
-  z-index: 1;
-  inset-inline-end: 0;
-  inset-block-end: 0;
-  display: grid;
-  place-items: center;
-  width: 24px;
-  height: 24px;
-  border: 1px solid var(--line);
-  border-radius: 8px 0 5px 0;
-  background: var(--surface);
-  color: var(--muted);
-  cursor: nwse-resize;
-  touch-action: none;
-  user-select: none;
-  opacity: 0;
-}
-.answer-attachment[data-align="right"] .answer-image-resize { inset-inline: 0 auto; cursor: nesw-resize; }
-.answer-image-resize svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; }
-.answer-attachment:is(:hover, :focus-within) .answer-image-resize { opacity: 1; }
-@media (hover: none) { .answer-image-resize { opacity: 1; } }
 .object-action-button.object-action-danger:hover { color: var(--negative, #d63d37); }
 .answer-upload-notice:empty { display: none; }
 .answer-upload-notice { margin: 0 9px 8px; }
 .answer-upload,
-.answer-comment-slot .answer-attachment {
+.answer-attachment {
   --answer-preview-height: 5rem;
   display: block;
   width: min(100%, 9rem);
@@ -440,9 +389,12 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
   margin-block: 6px;
   white-space: normal;
 }
+.answer-attachment[data-align="center"] { margin-inline: auto; }
+.answer-attachment[data-align="right"] { margin-inline-start: auto; }
+.answer-attachment[data-align="right"] .answer-image-resize { inset-inline: 0 auto; cursor: nesw-resize; }
 .answer-upload-preview,
-.answer-comment-slot .answer-attachment .file-preview,
-.answer-comment-slot .answer-attachment .file-object:not(.image-object)::before {
+.answer-attachment .file-preview,
+.answer-attachment .file-object:not(.image-object)::before {
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
@@ -454,9 +406,9 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
   background: var(--surface-subtle);
 }
 .answer-upload-preview > :not(.answer-attachment-remove),
-.answer-comment-slot .answer-attachment .file-preview > * { grid-area: 1 / 1; }
+.answer-attachment .file-preview > * { grid-area: 1 / 1; }
 .answer-upload-preview img,
-.answer-comment-slot .answer-attachment .file-preview img {
+.answer-attachment .file-preview img {
   width: 100%;
   height: 100%;
   min-height: 0;
@@ -467,19 +419,17 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
   background: var(--surface);
 }
 .answer-upload-preview .file-retry { z-index: 1; }
-.answer-image-expand, .answer-image-name { display: none; }
-.answer-comment-slot .answer-attachment .file-object { width: 100%; }
-.answer-comment-slot .answer-attachment :is(.answer-image-menu, .answer-image-options, .answer-image-resize, .attachment-content-action) { display: none; }
-.answer-comment-slot .answer-attachment .object-action-panel { display: contents; opacity: 1; pointer-events: auto; }
-.answer-comment-slot .answer-attachment .answer-image-expand,
-.answer-comment-slot .answer-attachment .answer-attachment-download,
+.answer-attachment .file-object { width: 100%; }
+.answer-attachment .object-action-panel { display: contents; opacity: 1; pointer-events: auto; }
+.answer-attachment .answer-image-expand,
+.answer-attachment .answer-attachment-download,
 .answer-upload-preview .answer-attachment-remove,
-.answer-comment-slot .answer-attachment .answer-attachment-remove {
+.answer-attachment .answer-attachment-remove {
   z-index: 1;
   border: 1px solid var(--line);
   background: var(--surface);
 }
-.answer-comment-slot .answer-attachment .answer-image-expand {
+.answer-attachment .answer-image-expand {
   display: grid;
   place-items: center;
   width: 2rem;
@@ -489,36 +439,37 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 }
 .answer-image-expand svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
 .answer-upload-preview .answer-attachment-remove,
-.answer-comment-slot .answer-attachment .answer-attachment-remove {
+.answer-attachment .answer-attachment-remove {
   position: absolute;
   inset: 4px 4px auto auto;
   width: 24px;
   height: 24px;
 }
-.answer-comment-slot .answer-attachment .answer-attachment-download {
+.answer-attachment .answer-attachment-download {
   position: absolute;
   inset: calc(var(--answer-preview-height) - 32px) 4px auto auto;
 }
-.answer-comment-slot .answer-attachment[data-load-failed] .image-object .answer-attachment-download { inset: auto 4px 4px auto; }
-.answer-comment-slot .answer-attachment[data-load-failed] .image-object .file-unavailable { padding: 8px 32px 32px 8px; }
-.answer-comment-slot .answer-attachment:not([data-load-failed]) .answer-image-name,
+.answer-attachment[data-load-failed] .image-object .answer-attachment-download { inset: auto 4px 4px auto; }
+.answer-attachment[data-load-failed] .image-object .file-unavailable { padding: 8px 32px 32px 8px; }
+.answer-attachment[data-load-failed] .answer-image-name { display: none; }
+.answer-image-name,
 .answer-upload > .file-name { display: block; margin-block-start: 4px; }
-.answer-comment-slot .answer-attachment .file-object:not(.image-object)::before { content: ""; }
-.answer-comment-slot .answer-attachment .file-object:not(.image-object) .answer-attachment-download {
+.answer-attachment .file-object:not(.image-object)::before { content: ""; }
+.answer-attachment .file-object:not(.image-object) .answer-attachment-download {
   inset: calc((var(--answer-preview-height) - 32px) / 2) auto auto 50%;
   width: 32px;
   height: 32px;
   transform: translateX(-50%);
 }
-.answer-comment-slot .answer-attachment .file-card {
+.answer-attachment .file-card {
   display: block;
   min-height: 0;
   padding: 4px 0 0;
   border: 0;
   background: transparent;
 }
-.answer-comment-slot .answer-attachment .file-type-badge { display: none; }
-.answer-comment-slot .answer-attachment button.file-card:hover .file-name { text-decoration: underline; }
+.answer-attachment .file-type-badge { display: none; }
+.answer-attachment button.file-card:hover .file-name { text-decoration: underline; }
 [data-tone="positive"] { color: var(--positive); background: var(--positive-bg); }
 [data-tone="warning"] { color: var(--warning); background: var(--warning-bg); }
 [data-tone="clarification"] { color: var(--clarification); background: var(--clarification-bg); }
@@ -600,7 +551,7 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 .file-unavailable > * { max-width: 100%; }
 .file-retry { min-height: 28px; padding: 3px 8px; font-size: .8rem; }
 .file-retry[aria-busy="true"] { cursor: progress; }
-.file[data-load-failed] :is(.attachment-content-action, .answer-image-options, .answer-image-resize) { display: none; }
+.file[data-load-failed] .attachment-content-action { display: none; }
 .answer-comment-input .file-unavailable { padding-inline-end: 42px; }
 .file-card[aria-busy="true"] { cursor: progress; }
 .object-action-panel {

@@ -6385,13 +6385,6 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
 .context-trigger { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; max-width: 100%; padding: 0; border: 0; border-radius: 5px; color: var(--ink); background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
 .context-trigger .ui-icon { width: 16px; height: 16px; flex: none; color: var(--muted); }
 .context-trigger:hover { color: var(--blue); }
-:root[data-theme="graphite"] :is(.report-context-task, .report-status-filter-picker) {
-  --button-primary-bg: var(--blue);
-  --button-primary-hover-bg: #73a4ff;
-  --button-secondary-bg: #26344b;
-  --button-secondary-hover-bg: #303f57;
-  --button-secondary-text: #b2ceff;
-}
 .context-task-trigger { color: var(--button-primary-bg); }
 #reportContextKey { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #reportContextTitle { display: none; flex: 0 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 650; line-height: 20px; }

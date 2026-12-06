@@ -50,8 +50,13 @@ async function main() {
   page.setDefaultTimeout(10000);
   await page.goto(origin);
   await page.waitForSelector('#settingsButton');
-  await page.evaluate(() => applyTheme('graphite'));
-  for (const width of [1440, 390]) {
+  const taskColors = {
+    graphite: { accent: 'rgb(239, 68, 68)', done: 'rgb(42, 31, 34)', fetch: 'rgba(0, 0, 0, 0)' },
+    dark: { accent: 'rgb(87, 157, 255)', done: 'rgb(87, 157, 255)', fetch: 'rgb(36, 59, 90)' },
+  };
+  for (const [theme, width] of [['graphite', 1440], ['graphite', 390], ['dark', 1440]]) {
+    await page.evaluate(theme => applyTheme(theme), theme);
+    const colors = taskColors[theme];
     await page.setViewportSize({ width, height: 900 });
     await page.click('#reportContextEdit');
     const panel = page.locator('#taskDetailsPanel');
@@ -61,10 +66,11 @@ async function main() {
     assert.deepEqual(await issue.evaluate(input => {
       const focusStyle = getComputedStyle(input);
       return [input === document.activeElement, focusStyle.outlineColor, focusStyle.outlineOffset];
-    }), [true, 'rgb(79, 140, 255)', '-2px']);
-    assert.equal(await panel.locator('.context-done').evaluate(button => getComputedStyle(button).backgroundColor), 'rgb(79, 140, 255)');
+    }), [true, colors.accent, '-2px']);
+    assert.equal(await panel.locator('.context-done').evaluate(button => getComputedStyle(button).backgroundColor), colors.done);
     await issue.fill('QA-123');
     assert.equal(await fetch.isEnabled(), true);
+    assert.equal(await fetch.evaluate(button => getComputedStyle(button).backgroundColor), colors.fetch);
     const [fieldBox, buttonBox] = await Promise.all([issue.boundingBox(), fetch.boundingBox()]);
     assert.equal(fieldBox.height, buttonBox.height);
     if (width === 1440) assert.equal(fieldBox.y, buttonBox.y);
@@ -72,13 +78,14 @@ async function main() {
       const bounds = element.getBoundingClientRect();
       return bounds.left >= 0 && bounds.right <= innerWidth && element.scrollWidth <= element.clientWidth + 1;
     }), 'The task form and buttons fit inside the viewport');
-    await panel.screenshot({ path: path.join(temp, `task-${width}.png`) });
+    await panel.screenshot({ path: path.join(temp, `task-${theme}-${width}.png`) });
     await issue.fill('');
     const closeName = width === 1440 ? 'Готово' : 'Закрыть форму задачи';
     await panel.getByRole('button', { name: closeName }).click();
     assert.equal(await panel.isHidden(), true);
     assert.equal(await page.locator('#reportContextEdit').evaluate(button => button === document.activeElement), true);
   }
+  await page.evaluate(() => applyTheme('graphite'));
   await page.setViewportSize({ width: 1440, height: 1000 });
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
 
@@ -349,7 +356,7 @@ async function main() {
     await page.evaluate(theme => applyTheme(theme), theme);
     await page.setViewportSize({ width, height: 900 });
     await page.click('#selectionFilterButton');
-    const accent = { light: 'rgb(12, 102, 228)', dark: 'rgb(87, 157, 255)', graphite: 'rgb(79, 140, 255)' }[theme];
+    const accent = { light: 'rgb(12, 102, 228)', dark: 'rgb(87, 157, 255)', graphite: 'rgb(239, 68, 68)' }[theme];
     assert.equal(await page.locator('#selectionFilterApply').evaluate(button => getComputedStyle(button).backgroundColor), accent);
     await page.mouse.move(0, 0);
     assert.deepEqual(await page.locator('#selectionFilterButton').evaluate(button => {

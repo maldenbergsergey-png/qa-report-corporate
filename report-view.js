@@ -921,7 +921,9 @@
     };
     imageDialog.addEventListener("close", () => image.removeAttribute("src"));
     imageDialog.querySelector("button").addEventListener("click", () => imageDialog.close());
-    dialog.querySelector(".report-home").addEventListener("click", () => dialog.close());
+    dialog.querySelectorAll("[data-preview-close]").forEach(button => {
+      button.addEventListener("click", () => dialog.close());
+    });
     // The editor's undo, save and object editing shortcuts do not apply in the viewer.
     dialog.addEventListener("keydown", event => event.stopPropagation());
     dialog.addEventListener("close", () => {

@@ -14,7 +14,7 @@
     <link rel="stylesheet" href="/retest-timeline.css?v=1" />
     <link rel="stylesheet" href="/share-exclusions.css?v=1" />
     <link rel="stylesheet" href="/checklist-tags.css?v=20" />
-    <link rel="stylesheet" href="/report-view.css?v=16" />
+    <link rel="stylesheet" href="/report-view.css?v=17" />
     <link rel="stylesheet" href="/status-palette.css?v=2" />
     <link rel="stylesheet" href="/bug-wizard.css?v=27" />
     <link rel="stylesheet" href="/mcp-settings.css?v=6" />
@@ -700,14 +700,17 @@
       </section>
     </div>
 
-    <dialog class="qa-report-view report-preview" id="previewModal" aria-labelledby="previewTitle">
+    <dialog class="qa-report-view report-preview" id="previewModal" aria-labelledby="previewTitle" aria-describedby="previewMode">
       <header class="toolbar">
         <div class="container toolbar-inner">
           <div class="toolbar-identity">
-            <button class="report-home" id="closePreviewButton" type="button" aria-label="К редактору" title="К редактору" autofocus>
+            <button class="report-home" id="closePreviewButton" type="button" aria-label="К редактору" title="К редактору" data-preview-close autofocus>
               <span class="brand-mark" aria-hidden="true"></span>
             </button>
-            <h1 id="previewTitle"></h1>
+            <div class="preview-heading">
+              <h1 id="previewTitle"></h1>
+              <p class="preview-mode" id="previewMode">Режим просмотра</p>
+            </div>
             <button class="overview-toggle" type="button" aria-expanded="true" aria-controls="previewOverview" hidden>
               Сведения<svg aria-hidden="true" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></svg>
             </button>
@@ -776,6 +779,10 @@
           </div>
         </div>
       </div>
+      <button class="button button-primary preview-exit" type="button" data-preview-close>
+        <svg class="ui-icon" aria-hidden="true"><use href="#icon-arrow-left"></use></svg>
+        К редактору
+      </button>
       <dialog class="report-image-dialog" aria-labelledby="previewImageTitle">
         <header>
           <h2 id="previewImageTitle"></h2>
@@ -1455,7 +1462,7 @@
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
     <script src="/checklist-numbering.js?v=4"></script>
-    <script src="/release-notes.js?v=194"></script>
+    <script src="/release-notes.js?v=195"></script>
     <script src="/jira-upload-client.js?v=1"></script>
     <script src="/jira-attachment-reuse.js?v=5"></script>
     <script src="/attachment-limits.js?v=1"></script>
@@ -1556,7 +1563,7 @@
     <script src="/bug-rich-editor.js?v=9"></script>
     <script src="/bug-report-ui.js?v=40"></script>
     <script src="/shared-table-layout.js?v=9"></script>
-    <script src="/report-view.js?v=30"></script>
+    <script src="/report-view.js?v=31"></script>
     <dialog id="personalCloudDialog" class="cloud-dialog" aria-labelledby="personalCloudTitle" aria-describedby="personalCloudHint">
       <header class="cloud-heading"><div><h2 id="personalCloudTitle">Мои облачные отчёты</h2><p id="personalCloudAccount"></p></div><button id="personalCloudClose" class="button button-ghost" type="button" aria-label="Закрыть облачные отчёты">Закрыть</button></header>
       <p id="personalCloudHint">Откройте отчёт на другом устройстве через свой профиль. Работа идёт в браузере; новые правки выбранных отчётов сохраняются в облако раз в минуту.</p>

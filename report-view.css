@@ -447,7 +447,12 @@
 }
 
 /* The editor preview follows the compact shared-report header. */
-.report-preview { --preview-panel-gap: 12px; --report-toolbar-inset: 16px; --report-header-overlap: var(--preview-toolbar-overlap, 0px); }
+.report-preview {
+  --preview-panel-gap: 12px;
+  --preview-exit-bottom: max(24px, env(safe-area-inset-bottom));
+  --report-toolbar-inset: 16px;
+  --report-header-overlap: var(--preview-toolbar-overlap, 0px);
+}
 .report-preview > .toolbar, :root[data-theme] .report-preview > .toolbar {
   width: calc(100% - 32px);
   margin: 8px 16px 0;
@@ -469,7 +474,9 @@
 }
 .report-preview > .toolbar .toolbar-inner { width: 100%; min-height: 46px; padding: 5px 10px; }
 .report-preview .toolbar-identity { flex: 0 1 auto; min-width: 0; gap: 10px; }
+.report-preview .preview-heading { min-width: 0; }
 .report-preview .toolbar-identity h1 { font-size: .95rem; }
+.report-preview .preview-mode { margin: 0; color: var(--muted); font-size: .78rem; line-height: 1.25; }
 .report-preview .report-home { padding: 0 8px 0 0; }
 .report-preview .report-home .brand-mark { width: 47px; height: 31px; }
 .report-preview .toolbar-filters { flex: none; margin-inline-start: auto; gap: 8px; }
@@ -482,6 +489,26 @@
 .report-preview .toolbar-order-trigger { min-height: 34px; border: 0; background: transparent; }
 .report-preview .toolbar-order-trigger:is(:hover, [aria-expanded="true"]) { background: var(--reading-subtle); }
 .report-preview > .report-document { margin-inline: 16px; gap: var(--preview-panel-gap); padding: var(--preview-panel-gap) 0 16px; }
+:root .report-preview > .preview-exit {
+  --preview-exit-glow: var(--button-primary-bg);
+  position: absolute;
+  z-index: 9;
+  inset-inline-end: max(24px, env(safe-area-inset-right));
+  inset-block-end: var(--preview-exit-bottom);
+  border-radius: 99px;
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--preview-exit-glow) 34%, transparent),
+    0 0 22px color-mix(in srgb, var(--preview-exit-glow) 23%, transparent);
+}
+.report-preview > .preview-exit:is(:hover, :focus-visible) {
+  --preview-exit-glow: var(--button-primary-hover-bg);
+  box-shadow: 0 4px 12px color-mix(in srgb, var(--preview-exit-glow) 42%, transparent),
+    0 0 22px color-mix(in srgb, var(--preview-exit-glow) 32%, transparent);
+}
+.report-preview .report-content:has(> .report-view-empty[hidden]) {
+  --preview-exit-clearance: calc(var(--ui-control-height, 38px) + var(--preview-exit-bottom));
+  padding-block-end: var(--preview-exit-clearance);
+  scroll-padding-block-end: var(--preview-exit-clearance);
+}
 .report-preview .preview-toolbar-settings { position: relative; flex: none; margin-inline-start: auto; }
 .report-preview .preview-toolbar-settings > summary {
   display: grid; width: 34px; height: 34px; place-items: center; list-style: none;

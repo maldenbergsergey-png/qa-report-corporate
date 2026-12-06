@@ -10,7 +10,7 @@
     <script src="/pwa.js?v=7" defer></script>
     <script src="/usage.js?v=2" defer></script>
     <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=204" />
+    <link rel="stylesheet" href="/styles.css?v=205" />
     <link rel="stylesheet" href="/retest-timeline.css?v=1" />
     <link rel="stylesheet" href="/share-exclusions.css?v=5" />
     <link rel="stylesheet" href="/checklist-tags.css?v=21" />
@@ -170,6 +170,13 @@
               <svg class="ui-icon" aria-hidden="true"><use href="#icon-history"></use></svg>
               <span>История</span>
             </button>
+            <div class="checklist-runs-control">
+              <button class="header-action" id="checklistRunsButton" type="button" aria-label="Новый прогон" aria-haspopup="dialog" aria-controls="checklistRunCreateDialog" aria-describedby="checklistRunsHint">
+                <svg class="ui-icon" aria-hidden="true"><use href="#icon-layers"></use></svg>
+                <span id="checklistRunsLabel">Новый прогон</span>
+              </button>
+              <span class="checklist-runs-hint" id="checklistRunsHint" role="tooltip">Создать отдельный прогон для выбранного окружения</span>
+            </div>
           </div>
           <div class="header-action-group">
             <button class="header-icon-button" id="undoButton" type="button" title="Отменить" aria-label="Отменить" disabled>
@@ -322,7 +329,6 @@
             </div>
                   </div>
                 </div>
-                <button class="context-trigger" id="checklistRunsButton" type="button" aria-haspopup="dialog"><svg class="ui-icon" aria-hidden="true"><use href="#icon-history"></use></svg><span id="checklistRunsLabel">Новый прогон</span></button>
                 <div class="report-context-status">
                   <button class="context-trigger" id="reportStatusButton" type="button" aria-expanded="false" aria-haspopup="listbox" aria-controls="overallStatusPanel" aria-describedby="overallStatusError"><span class="context-label">Итог</span><span id="reportContextStatus">Выбрать</span><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
                   <div class="context-popover context-choice-panel" id="overallStatusPanel" role="listbox" aria-label="Итог проверки" hidden>
@@ -960,11 +966,14 @@
           <button class="icon-button" type="button" data-close-run aria-label="Закрыть"><svg class="ui-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
         </header>
         <div class="checklist-run-body">
-          <label class="field">
-            <span>Окружение</span>
-            <input id="checklistRunEnvironment" list="checklistRunEnvironments" placeholder="Выберите или введите" autocomplete="off" required />
-            <datalist id="checklistRunEnvironments"></datalist>
-          </label>
+          <div class="field environment-field checklist-run-environment">
+            <label for="checklistRunEnvironment">Окружение</label>
+            <div class="environment-input">
+              <input id="checklistRunEnvironment" type="text" role="combobox" aria-autocomplete="list" aria-expanded="false" aria-controls="checklistRunEnvironments" placeholder="Найти или ввести окружение" autocomplete="off" required />
+              <button class="environment-toggle" type="button" id="checklistRunEnvironmentToggle" aria-label="Показать окружения" aria-controls="checklistRunEnvironments" aria-expanded="false"><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
+            </div>
+            <div id="checklistRunEnvironments" class="environment-options" role="listbox" aria-label="Окружения" hidden></div>
+          </div>
           <fieldset>
             <legend>Какие поля заполнить заново?</legend>
             <p>Отмеченные столбцы откроются пустыми, включая файлы в их ячейках.</p>
@@ -1561,7 +1570,7 @@
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
     <script src="/checklist-numbering.js?v=4"></script>
-    <script src="/release-notes.js?v=215"></script>
+    <script src="/release-notes.js?v=216"></script>
     <script src="/jira-upload-client.js?v=1"></script>
     <script src="/jira-attachment-reuse.js?v=5"></script>
     <script src="/attachment-limits.js?v=1"></script>
@@ -1705,7 +1714,7 @@
     <script src="/task-context-ui.js?v=8"></script>
     <script src="/retest.js?v=7"></script>
     <script src="/ui-select.js?v=3"></script>
-    <script src="/app.js?v=242"></script>
+    <script src="/app.js?v=243"></script>
     <script src="/corporate-profile.js?v=1"></script>
     <script src="/shared-mcp-setup.js?v=8"></script>
     <script src="/local-import-client.js?v=14"></script>

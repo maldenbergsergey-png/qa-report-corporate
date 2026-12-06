@@ -73,6 +73,9 @@ async function main() {
     window.sourceReport = { id: draft.reportId, url: location.pathname, publicationPrefix: sharedReportPrefix(draft.reportId) };
   });
   const opener = page.locator('#checklistRunsButton');
+  assert.equal(await opener.evaluate(node => Boolean(node.closest('.header-report-actions'))), true);
+  await opener.hover();
+  await page.getByRole('tooltip', { name: 'Создать отдельный прогон для выбранного окружения' }).waitFor();
   await opener.click();
   const form = page.locator('#checklistRunForm');
   await form.waitFor();
@@ -82,8 +85,16 @@ async function main() {
     const rect = node.getBoundingClientRect();
     return rect.left >= 0 && rect.right <= innerWidth;
   }));
+  const environments = form.getByRole('listbox', { name: 'Окружения' });
+  await form.getByRole('combobox', { name: 'Окружение' }).press('ArrowDown');
+  await environments.waitFor();
+  await page.keyboard.press('Escape');
+  await environments.waitFor({ state: 'hidden' });
+  assert.ok(await form.isVisible());
   await page.keyboard.press('Escape');
   await form.waitFor({ state: 'hidden' });
+  assert.ok(await page.locator('.header-report-actions').evaluate(nav =>
+    [...nav.querySelectorAll('button')].every(button => button.getBoundingClientRect().right <= innerWidth)));
   assert.equal(await page.evaluate(async () => (await getChecklistRuns(draft.reportId)).length), 0);
   await page.setViewportSize({ width: 1440, height: 1000 });
 
@@ -96,7 +107,8 @@ async function main() {
   assert.equal(await first.isChecked(), true);
   assert.equal(await second.isChecked(), false);
   await second.check();
-  await form.locator('#checklistRunEnvironment').fill('STAGE');
+  await form.getByRole('button', { name: 'Показать окружения' }).click();
+  await environments.getByRole('option', { name: 'STAGE', exact: true }).click();
   await form.locator('#checklistRunResetStatuses').uncheck();
   await form.getByRole('button', { name: 'Начать прогон' }).click();
   await page.waitForFunction(() => document.querySelector('#checklistRunsLabel').textContent === 'Прогон 2');
@@ -140,13 +152,15 @@ async function main() {
   await page.locator('#newChecklistRun').click();
   await groups.nth(1).locator('summary').click();
   assert.equal(await second.isChecked(), true, 'last choice is remembered per section and column');
-  await form.locator('#checklistRunEnvironment').fill('STAGE');
+  await form.getByRole('combobox', { name: 'Окружение' }).fill('Ручной стенд QA');
+  await environments.getByRole('option', { name: /Нет совпадений/ }).waitFor();
   await form.getByRole('button', { name: 'Начать прогон' }).click();
   await page.waitForFunction(() => draft.checklistRun?.number === 3);
   assert.equal(await page.locator('.checklist-run-status-hint').count(), 0);
   await opener.click();
   await page.locator('#checklistRunsDialog').waitFor();
-  assert.equal(await page.locator('#checklistRunsList').getByRole('button', { name: /STAGE · Прогон/ }).count(), 2);
+  assert.equal(await page.evaluate(() => draft.environment), 'Ручной стенд QA');
+  assert.equal(await page.locator('#checklistRunsList').getByRole('button', { name: 'STAGE · Прогон 2' }).count(), 1);
   assert.deepEqual(errors, []);
   console.log('Миграция истории, очистка полей, перенос статусов, сравнение, сохранение и переключение прогонов проверены.');
 }

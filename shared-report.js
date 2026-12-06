@@ -94,9 +94,7 @@
     if (target instanceof Node) {
       if (activeComment.closest(".answer-comment-field")?.contains(target) || commentToolbar.contains(target)) return;
       if (panelComment.contains(activeComment) && target instanceof Element) {
-        const panelHistory = target.closest(".retest-panel-history-heading, #answer-panel-timeline");
-        const historyMenu = answerStatusSelect.list.contains(target) && answerStatusSelect.trigger?.closest(".retest-panel-history-heading");
-        if (panelHistory || historyMenu) return;
+        if (target.closest(".retest-panel-history-heading, #answer-panel-timeline")) return;
       }
     }
     endCommentEdit();
@@ -2439,25 +2437,26 @@
   }
 
   function addTimelineSort(container) {
-    const select = element("select");
-    select.setAttribute("aria-label", "Порядок истории проверки");
-    select.add(new Option("Сначала новые", "newest"));
-    select.add(new Option("Сначала старые", "oldest"));
-    select.value = timelineOrder;
-    container.append(select);
-    const control = answerStatusSelect.enhance(select, { variant: "field-select-trigger", minWidth: 150 });
-    control.trigger.classList.add("retest-history-sort");
-    timelineSorts.push({ select, sync: control.sync });
-    select.addEventListener("change", () => {
-      timelineOrder = select.value;
+    const control = button(undefined, "retest-history-sort");
+    control.append(objectIcon("history-chevron"));
+    function sync() {
+      const newest = timelineOrder === "newest";
+      const current = newest ? "Сначала новые" : "Сначала старые";
+      const next = newest ? "сначала старые" : "сначала новые";
+      control.dataset.order = timelineOrder;
+      control.title = current + ". Показать " + next;
+      control.setAttribute("aria-label", "История проверки. " + control.title);
+    }
+    timelineSorts.push(sync);
+    sync();
+    control.addEventListener("click", () => {
+      timelineOrder = timelineOrder === "newest" ? "oldest" : "newest";
       try { sessionStorage.setItem(timelineOrderKey, timelineOrder); } catch {}
-      for (const item of timelineSorts) {
-        item.select.value = timelineOrder;
-        item.sync();
-      }
+      for (const update of timelineSorts) update();
       for (const record of answerRows.values()) refreshTimeline(record);
       syncReportLayout();
     });
+    container.append(control);
   }
 
   function appendTimelineAttachments(node, files, round) {
@@ -2594,7 +2593,20 @@
       conflictActions.append(keepRemote, keepLocal);
       conflict.append(element("p", "", "Сохранённая версия изменилась. Ваши правки остались в полях."), remoteText, conflictActions);
       statusCell.append(select);
-      const statusControl = answerStatusSelect.enhance(select, { variant: "field-select-trigger", minWidth: 240 });
+      const statusControl = answerStatusSelect.enhance(select, {
+        variant: "field-select-trigger",
+        minWidth: 240,
+        optionMarker(option) {
+          const marker = element("span", "retest-status-marker");
+          marker.dataset.tone = statusMeta(option.value).tone;
+          marker.setAttribute("aria-hidden", "true");
+          return marker;
+        },
+        syncTrigger(trigger) {
+          if (select.value) trigger.querySelector(".ui-select-label").replaceChildren(statusTag(select.value));
+        },
+      });
+      statusControl.trigger.classList.add("retest-status-trigger");
       const commentEditor = element("div", "retest-comment-editor");
       const commentField = element("div", "answer-comment-field");
       commentField.append(comment);
@@ -3096,8 +3108,16 @@
         head.querySelector(".qa-status").before(spacer);
       }
       pins.attach(table);
-      const historyHeader = head.querySelector(".retest-history-column");
-      if (historyHeader) addTimelineSort(historyHeader);
+      if (workflow) {
+        for (const header of head.cells) {
+          if (header.querySelector(":scope > .report-column-heading")) continue;
+          const heading = element("span", "report-column-heading");
+          heading.append(...header.childNodes);
+          header.append(heading);
+        }
+        const historyHeading = head.querySelector(".retest-history-column .report-column-heading");
+        if (historyHeading) addTimelineSort(historyHeading);
+      }
       const columnSizing = createColumnResizers(table, labels.length, syncReportLayout);
       root.append(node);
       layoutObserver.observe(table);

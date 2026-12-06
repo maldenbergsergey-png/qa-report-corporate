@@ -45,6 +45,16 @@ async function main() {
     await waitStage("Ретест · 1");
     assert.deepEqual(await visible(), ["1.1", "1.2", "1.3"]);
     await chooseAnswerView(page, "table");
+    const headerLines = await page.locator("thead").first().evaluate(thead =>
+      [...thead.querySelectorAll("th:is(.report-cell, .qa-status):not([hidden]) .report-column-heading")].map(heading => {
+        const label = [...heading.childNodes].find(node => node.textContent.trim() && node.nodeName !== "BUTTON");
+        if (!label) return null;
+        const range = document.createRange();
+        range.selectNodeContents(label);
+        return range.getBoundingClientRect().top;
+      }).filter(top => top !== null));
+    assert.ok(headerLines.length >= 4 && Math.max(...headerLines) - Math.min(...headerLines) <= 1,
+      "Header label positions: " + headerLines.join(", "));
     const result = page.getByRole("combobox", { name: "Результат ретеста пункта 1.1", exact: true });
     const comment = page.getByRole("textbox", { name: "Комментарий ретеста пункта 1.1", exact: true });
     const menu = page.locator("#answer-status-options");
@@ -56,6 +66,7 @@ async function main() {
     assert.deepEqual(await menu.getByRole("option").allTextContents(), [
       "OK", "НЕ ОК", "ПОЧТИ ОК", "ТРЕБУЕТ УТОЧНЕНИЯ", "ЗАБЛОКИРОВАНО", "ЧАСТИЧНО ПРОВЕРЕНО", "НЕ ПРОВЕРЕНО",
     ]);
+    assert.equal(await menu.locator(".retest-status-marker").count(), 7);
     await result.press("Escape");
     await menu.waitFor({ state: "hidden" });
     const tableHistory = page.locator("tbody tr").nth(2).locator(".retest-event-tester");
@@ -122,15 +133,16 @@ async function main() {
     await statusSave;
     await tester.getByText("Комментарий из другой вкладки", { exact: true }).waitFor();
     assert.match(await liveHistory.innerText(), /Тестировщик.*OK.*Доработка завершена/s);
-    const sortHistory = page.getByRole("combobox", { name: "Порядок истории проверки", exact: true });
-    assert.equal(await sortHistory.textContent(), "Сначала новые");
-    async function sortHistoryBy(label) {
-      await sortHistory.click();
-      await menu.getByRole("option", { name: label, exact: true }).click();
-    }
-    await sortHistoryBy("Сначала старые");
+    assert.equal(await result.locator(".report-tag").getAttribute("data-tone"), "positive");
+    assert.equal(await result.evaluate(node => getComputedStyle(node).getPropertyValue("--ui-field").trim()),
+      await result.evaluate(node => getComputedStyle(node).getPropertyValue("--surface").trim()));
+    const sortHistory = page.getByRole("button", { name: /^История проверки\. Сначала/ });
+    assert.equal(await sortHistory.getAttribute("data-order"), "newest");
+    await sortHistory.click();
+    assert.equal(await sortHistory.getAttribute("data-order"), "oldest");
     assert.match(await liveHistory.innerText(), /Доработка завершена.*Тестировщик.*OK/s);
-    await sortHistoryBy("Сначала новые");
+    await sortHistory.click();
+    assert.equal(await sortHistory.getAttribute("data-order"), "newest");
     await comment.focus();
     assert.notEqual(await tester.locator(".retest-event-date").textContent(), "");
 

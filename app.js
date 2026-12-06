@@ -2058,8 +2058,14 @@ function renderReportContext() {
   title.hidden = !title.textContent;
   environment.textContent = draft.environment || "Не задано";
   environment.title = draft.environment;
-  const runLabel = document.getElementById("checklistRunsLabel");
-  if (runLabel) runLabel.textContent = draft.checklistRun ? `Прогон ${draft.checklistRun.number}` : "Новый прогон";
+  const runButton = document.getElementById("checklistRunsButton");
+  const run = draft.checklistRun;
+  const runLabel = run ? `Прогон ${run.number}` : "Новый прогон";
+  document.getElementById("checklistRunsLabel").textContent = runLabel;
+  document.getElementById("checklistRunsHint").textContent = run
+    ? "Переключить прогон или начать новый" : "Создать отдельный прогон для выбранного окружения";
+  runButton.setAttribute("aria-label", runLabel);
+  runButton.setAttribute("aria-controls", run ? "checklistRunsDialog" : "checklistRunCreateDialog");
   status.textContent = draft.overallStatus || "Выбрать";
   status.title = draft.overallStatus;
   setStatusClass(status, draft.overallStatus);
@@ -10921,13 +10927,16 @@ function initChecklistRuns() {
   const form = document.getElementById("checklistRunForm");
   const createDialog = form.closest("dialog");
   const environment = document.getElementById("checklistRunEnvironment");
+  const environmentToggle = document.getElementById("checklistRunEnvironmentToggle");
+  const runEnvironmentPicker = createEnvironmentPicker(environment, { toggle: environmentToggle });
   const columns = document.getElementById("checklistRunColumns");
   const error = document.getElementById("checklistRunError");
   const submit = document.getElementById("createChecklistRun");
   const resetStatuses = document.getElementById("checklistRunResetStatuses");
   let sourceId, workspace, busy = false;
   const current = () => sourceId === draft.reportId && workspace === settingsWorkspaceKey;
-  const blocked = () => publishInProgress || importBusy || reportFileBusy || pwaPendingOperations;
+  const blocked = () => document.documentElement.dataset.cloudAccess === "locked" ||
+    publishInProgress || importBusy || reportFileBusy || pwaPendingOperations;
   const reportError = error => showToast(error.message || "Не удалось открыть прогон.", 9000);
 
   async function loadRuns() {
@@ -10950,7 +10959,6 @@ function initChecklistRuns() {
       const savedColumns = new Map(reference?.checklistRun?.columns || []);
       document.getElementById("checklistRunSource").textContent =
         `Из ${checklistRunLabel(draft.environment, draft.checklistRun?.number || 1)}`;
-      document.getElementById("checklistRunEnvironments").replaceChildren(...loadEnvironments().map(value => new Option(value)));
       form.reset();
       error.textContent = "";
       environment.setCustomValidity("");
@@ -11062,6 +11070,7 @@ function initChecklistRuns() {
     finally { submit.disabled = false; pwaPendingOperations--; busy = false; }
   });
   environment.addEventListener("input", () => environment.setCustomValidity(""));
+  environment.addEventListener("click", () => runEnvironmentPicker.open());
   document.querySelectorAll(".checklist-run-dialog [data-close-run]").forEach(control => {
     control.addEventListener("click", () => {
       if (!busy) control.closest("dialog").close();
@@ -11070,7 +11079,10 @@ function initChecklistRuns() {
   for (const dialog of [listDialog, createDialog]) {
     dialog.addEventListener("cancel", event => { if (busy) event.preventDefault(); });
   }
-  createDialog.addEventListener("close", () => { if (current()) button.focus(); });
+  createDialog.addEventListener("close", () => {
+    runEnvironmentPicker.close();
+    if (current()) button.focus();
+  });
 }
 
 async function compareChecklistRunPoint(section, row) {
@@ -11553,9 +11565,9 @@ function loadEnvironments() {
   return normalizeEnvironments([...DEFAULT_ENVIRONMENTS, ...previous]);
 }
 
-const environmentPicker = (() => {
-  const input = elements.environment;
-  const menu = document.getElementById("environmentOptions"), field = input.closest(".environment-field");
+function createEnvironmentPicker(input, { onComplete, onTab, toggle } = {}) {
+  const menu = document.getElementById(input.getAttribute("aria-controls"));
+  const field = input.closest(".environment-field");
   let query = "", values = [], activeIndex = -1, selecting = false;
   const isOpen = () => !menu.hidden;
   function activate(index, scroll = true) {
@@ -11572,7 +11584,7 @@ const environmentPicker = (() => {
     menu.replaceChildren();
     values.forEach((value, index) => {
       const option = document.createElement("div"); option.className = "environment-option";
-      option.id = "environment-option-" + index; option.dataset.value = value; option.setAttribute("role", "option");
+      option.id = `${menu.id}-option-${index}`; option.dataset.value = value; option.setAttribute("role", "option");
       const selected = value.toLocaleLowerCase() === input.value.trim().toLocaleLowerCase();
       option.setAttribute("aria-selected", String(selected));
       const label = document.createElement("div"); label.className = "environment-option-label"; label.textContent = value;
@@ -11594,11 +11606,18 @@ const environmentPicker = (() => {
   function close() {
     const filtered = Boolean(query); query = ""; menu.hidden = true; activeIndex = -1;
     input.setAttribute("aria-expanded", "false"); input.removeAttribute("aria-activedescendant");
+    toggle?.setAttribute("aria-expanded", "false");
     if (filtered) refresh();
   }
   function open(all = true) {
     query = all ? "" : input.value.trim(); menu.hidden = false;
-    input.setAttribute("aria-expanded", "true"); refresh();
+    input.setAttribute("aria-expanded", "true");
+    toggle?.setAttribute("aria-expanded", "true");
+    refresh();
+  }
+  function complete() {
+    close();
+    onComplete?.();
   }
   function choose(index) {
     if (index < 0 || index >= values.length) return;
@@ -11608,9 +11627,16 @@ const environmentPicker = (() => {
       input.dispatchEvent(new Event("input", { bubbles: true }));
       input.dispatchEvent(new Event("change", { bubbles: true }));
     } finally { selecting = false; }
-    openContextPanel(null);
-    document.getElementById("reportEnvironmentButton").focus({ preventScroll: true });
+    complete();
   }
+  toggle?.addEventListener("pointerdown", event => event.preventDefault());
+  toggle?.addEventListener("click", () => {
+    if (isOpen()) close();
+    else {
+      input.focus({ preventScroll: true });
+      open();
+    }
+  });
   input.addEventListener("input", event => { if (!selecting && !event.isComposing) open(false); });
   input.addEventListener("compositionend", () => { if (!selecting) open(false); });
   input.addEventListener("keydown", event => {
@@ -11624,15 +11650,28 @@ const environmentPicker = (() => {
     } else if (isOpen() && event.key === "Enter") {
       event.preventDefault();
       if (activeIndex >= 0) choose(activeIndex);
-      else { openContextPanel(null); document.getElementById("reportEnvironmentButton").focus({ preventScroll: true }); }
+      else complete();
     } else if (isOpen() && event.key === "Escape") {
-      event.preventDefault(); event.stopPropagation(); openContextPanel(null); document.getElementById("reportEnvironmentButton").focus({ preventScroll: true });
-    } else if (event.key === "Tab") openContextPanel(null);
+      event.preventDefault();
+      event.stopPropagation();
+      complete();
+    } else if (event.key === "Tab") {
+      close();
+      onTab?.();
+    }
   });
   field.addEventListener("focusout", () => queueMicrotask(() => { if (!field.contains(document.activeElement)) close(); }));
   document.addEventListener("pointerdown", event => { if (!field.contains(event.target)) close(); });
   return { refresh, close, open };
-})();
+}
+
+const environmentPicker = createEnvironmentPicker(elements.environment, {
+  onComplete() {
+    openContextPanel(null);
+    document.getElementById("reportEnvironmentButton").focus({ preventScroll: true });
+  },
+  onTab: () => openContextPanel(null),
+});
 
 function renderEnvironmentOptions() {
   environmentPicker.refresh();

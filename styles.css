@@ -6249,6 +6249,35 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
   background: color-mix(in srgb, #82b0ea 10%, var(--surface));
 }
 
+.checklist-runs-control { position: relative; }
+:root[data-cloud-access="locked"] .checklist-runs-control { display: none; }
+.checklist-runs-hint {
+  position: absolute;
+  z-index: 160;
+  inset: calc(100% + 4px) auto auto 50%;
+  display: none;
+  width: max-content;
+  max-width: min(230px, calc(100vw - 24px));
+  padding: 7px 10px;
+  transform: translateX(-50%);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-control);
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--shadow);
+  font-size: 12px;
+  line-height: 1.4;
+  pointer-events: none;
+}
+.checklist-runs-control:hover .checklist-runs-hint,
+.checklist-runs-control:has(button:focus-visible) .checklist-runs-hint { display: block; }
+@media (min-width: 901px) and (max-width: 1520px) {
+  .topbar .header-report-actions #checklistRunsButton { width: 36px; min-width: 36px; padding: 0; }
+  .topbar .header-report-actions #checklistRunsLabel { display: none; }
+}
+@media (max-width: 420px) {
+  .topbar .header-report-actions #clearButton > span { display: none; }
+}
 .checklist-run-dialog {
   width: min(490px, calc(100vw - 24px));
   max-height: calc(100dvh - 24px);
@@ -6266,6 +6295,14 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
 .checklist-run-dialog .modal-footer { justify-content: flex-end; gap: 8px; }
 .checklist-run-dialog .checklist-run-body { padding: 16px 22px; }
 .checklist-run-body > .field { max-width: none; margin-bottom: 18px; }
+.checklist-run-environment { position: relative; }
+.checklist-run-environment #checklistRunEnvironment { width: 100%; padding-inline-end: 42px; }
+.checklist-run-environment .environment-options {
+  position: absolute;
+  z-index: 2;
+  inset: calc(100% + 4px) 0 auto;
+  max-height: 126px;
+}
 .checklist-run-body fieldset { min-width: 0; padding: 0; margin: 0; border: 0; }
 .checklist-run-body legend { font-weight: 650; }
 .checklist-run-body fieldset > p { margin: 6px 0 12px; color: var(--muted); font-size: 13px; }

@@ -67,8 +67,16 @@ async function main() {
   assert.equal(await toolbar.textContent().then(text => text.includes("QA Report Connect")), false);
   assert.equal((await toolbar.boundingBox()).height, idleToolbarHeight);
   assert.equal(await assertToolbarFits(), true);
+  const settings = toast.getByRole("button", {name:"Настройки", exact:true});
+  const message = toast.locator(".toast-message");
+  assert.equal(await message.textContent(), "QA Report Connect не подключён");
+  assert.equal(await settings.locator("use").getAttribute("href"), "#icon-settings");
+  const [messageBox, settingsBox, toastBox] = await Promise.all([message.boundingBox(), settings.boundingBox(), toast.boundingBox()]);
+  assert.ok(settingsBox.x >= messageBox.x + messageBox.width);
+  assert.ok(Math.abs(settingsBox.y + settingsBox.height / 2 - (messageBox.y + messageBox.height / 2)) <= 1);
+  assert.ok(settingsBox.x + settingsBox.width < toastBox.x + toastBox.width);
   await toast.screenshot({path:path.join(temp,"connect-error-narrow.png")});
-  await toast.getByRole("button", {name:"Настроить Connect"}).click();
+  await settings.click();
   await page.waitForSelector('#jiraSettingsModal:not([hidden]) [data-settings-section="connect"][aria-current="page"]');
   await page.click("#closeJiraSettingsButton");
   await page.setViewportSize({width:1440,height:1000});

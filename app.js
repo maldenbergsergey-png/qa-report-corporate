@@ -10345,18 +10345,24 @@ function escapeHtml(value) {
 
 function showToast(message, duration = 2500, action) {
   clearTimeout(toastTimer);
-  elements.toast.textContent = message;
-  elements.toast.title = message;
+  elements.toast.title = action ? "" : message;
   if (action) {
+    const text = document.createElement("span");
+    text.className = "toast-message";
+    text.textContent = message;
     const button = document.createElement("button");
     button.type = "button";
-    button.textContent = action.label;
+    button.className = "button button-secondary toast-action";
+    if (action.icon) button.append(createUiIcon(action.icon));
+    button.append(action.label);
     button.addEventListener("click", () => {
       clearTimeout(toastTimer);
       elements.toast.classList.remove("visible");
       action.run();
     }, { once: true });
-    elements.toast.append(button);
+    elements.toast.replaceChildren(text, button);
+  } else {
+    elements.toast.textContent = message;
   }
   elements.toast.classList.add("visible");
   toastTimer = setTimeout(() => elements.toast.classList.remove("visible"), duration);

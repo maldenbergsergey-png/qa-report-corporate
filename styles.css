@@ -4700,8 +4700,24 @@ body.pin-number-columns .section-header-table .number-header::before,
 
 .toast.visible:has(button) { pointer-events: auto; }
 .toast:not(.visible) button { visibility: hidden; }
-.toast button { display: inline-block; margin-left: 12px; padding: 4px 0; border: 0; background: transparent; color: white; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
-.toast button:focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.toast button:not(.toast-action) { display: inline-block; margin-left: 12px; padding: 4px 0; border: 0; background: transparent; color: white; font: inherit; font-weight: 600; text-decoration: underline; cursor: pointer; }
+.toast button:not(.toast-action):focus-visible { outline: 2px solid white; outline-offset: 3px; }
+.toast:has(> .toast-action) {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  max-width: 420px;
+}
+.toast-message { min-width: 0; overflow-wrap: anywhere; }
+.toast .toast-action {
+  flex: none;
+  gap: 6px;
+  padding: 0 10px;
+  font-size: 13px;
+  white-space: nowrap;
+}
+.toast-action .ui-icon { width: 16px; height: 16px; }
 tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
 @keyframes import-row-highlight { from { background-color: color-mix(in srgb, var(--primary) 18%, var(--surface)); } }
 @media (prefers-reduced-motion: reduce) { tr.import-added > td { animation: none; outline: 1px solid var(--primary); } }

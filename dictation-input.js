@@ -40,7 +40,7 @@
     }
     function fail(message, offerSetup = false) {
       state("error");
-      const action = offerSetup ? { label: "Настроить Connect", run: setup } : undefined;
+      const action = offerSetup ? { label: "Настройки", icon: "settings", run: setup } : undefined;
       notify(message, offerSetup ? 8000 : 5000, action);
     }
     async function job(path, payload, id) {

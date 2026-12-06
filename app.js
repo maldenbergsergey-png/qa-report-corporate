@@ -2278,11 +2278,11 @@ function renderSelectionDestinations() {
 }
 
 // Record a bulk operation as its own undo step, including when text was just edited.
-function commitSelectionMutation(mutate) {
+function commitSelectionMutation(mutate, movedPoints) {
   clearTimeout(historyTimer);
   const before = serializeDraft();
   mutate();
-  const confirmation = guardPublishedEdit();
+  const confirmation = guardPublishedEdit(draft, null, movedPoints);
   if (confirmation) return confirmation;
   if (historyCurrent !== before) undoStack.push(historyCurrent);
   renderSections();
@@ -2333,6 +2333,10 @@ async function transferSelectedRows(targetId, newTitle = "", action = selectionT
   }
   if (!draft.sections.some((section) => (copying || section.id !== targetId) && section.rows.some((row) => ids.has(row.id)))) return;
   if (!copying && !window.QaReportTable.canMove(draft.sections, ids, targetId)) return;
+  const movedPoints = copying ? null : draft.sections
+    .filter(section => section.id !== targetId)
+    .flatMap(section => section.rows.filter(row => ids.has(row.id))
+      .map(row => publishedPointId(section.id, row.id)));
   let destinationId = targetId;
   let transferredCount = 0;
   const transferred = await commitSelectionMutation(() => {
@@ -2345,7 +2349,7 @@ async function transferSelectedRows(targetId, newTitle = "", action = selectionT
     transferredCount = copying
       ? window.QaReportSelection.copyRows(draft.sections, ids, destinationId, () => crypto.randomUUID())
       : window.QaReportSelection.moveRows(draft.sections, ids, destinationId, () => crypto.randomUUID(), createRow);
-  });
+  }, movedPoints);
   if (!transferred) return;
   if (!copying) { selectedRowIds.clear(); updateSelectionUi(); }
   const destination = [...elements.sections.children].find((section) => section.dataset.sectionId === destinationId);
@@ -2760,12 +2764,7 @@ function renderTable(fragment, section, rowNumbers) {
     event.preventDefault();
     event.stopPropagation();
     tbody.classList.remove("row-drop-empty");
-    const targetRow = section.rows.at(-1);
-    if (targetRow) {
-      moveRowTo(section, sourceId, targetRow.id, true);
-    } else {
-      moveRowToSectionEnd(section, sourceId);
-    }
+    moveRowTo(section, sourceId);
     clearRowDragState();
   });
   const revealEditor = (event) => {
@@ -3636,33 +3635,23 @@ function moveRowTo(targetSectionRef, sourceId, targetId, placeAfter = false) {
   const sourceSection = draft.sections.find((item) => item.rows.some((row) => row.id === sourceId));
   if (!targetSection || !sourceSection) return;
   const sourceIndex = sourceSection.rows.findIndex((row) => row.id === sourceId);
-  const targetIndex = targetSection.rows.findIndex((row) => row.id === targetId);
+  const targetIndex = targetId == null ? targetSection.rows.length
+    : targetSection.rows.findIndex((row) => row.id === targetId);
   if (sourceIndex < 0 || targetIndex < 0) return;
   let insertionIndex = targetIndex + (placeAfter ? 1 : 0);
   if (sourceSection.id === targetSection.id) {
     if (sourceIndex < insertionIndex) insertionIndex -= 1;
     if (sourceIndex === insertionIndex) return;
   }
+  moveChecklistRow(sourceSection, sourceIndex, targetSection, insertionIndex);
+}
+
+function moveChecklistRow(sourceSection, sourceIndex, targetSection, insertionIndex) {
   const [row] = sourceSection.rows.splice(sourceIndex, 1);
   adaptRowCellsForSection(row, sourceSection, targetSection);
   targetSection.rows.splice(insertionIndex, 0, row);
-  renderSections();
-  renderSummary();
-  saveLocalMutationNow();
-}
-
-function moveRowToSectionEnd(targetSectionRef, sourceId) {
-  if (!window.QaReportTable.canMove(draft.sections, new Set([sourceId]), targetSectionRef.id)) return;
-  flushDraftFromDom();
-  const targetSection = draft.sections.find((item) => item.id === targetSectionRef.id);
-  const sourceSection = draft.sections.find((item) => item.rows.some((row) => row.id === sourceId));
-  if (!targetSection || !sourceSection) return;
-  const sourceIndex = sourceSection.rows.findIndex((row) => row.id === sourceId);
-  if (sourceIndex < 0) return;
-  if (sourceSection.id === targetSection.id && sourceIndex === sourceSection.rows.length - 1) return;
-  const [row] = sourceSection.rows.splice(sourceIndex, 1);
-  adaptRowCellsForSection(row, sourceSection, targetSection);
-  targetSection.rows.push(row);
+  const movedPoints = [publishedPointId(sourceSection.id, row.id)];
+  if (guardPublishedEdit(draft, null, movedPoints)) return;
   renderSections();
   renderSummary();
   saveLocalMutationNow();
@@ -3737,10 +3726,10 @@ function applyRowAction(section, rowId, action) {
   } else if (action === "split") {
     splitSectionAtRow(currentSection, index);
     return;
-  } else if (action === "move-up" && index > 0) {
-    [currentSection.rows[index - 1], currentSection.rows[index]] = [currentSection.rows[index], currentSection.rows[index - 1]];
-  } else if (action === "move-down" && index < currentSection.rows.length - 1) {
-    [currentSection.rows[index + 1], currentSection.rows[index]] = [currentSection.rows[index], currentSection.rows[index + 1]];
+  } else if (action === "move-up" || action === "move-down") {
+    const target = index + (action === "move-up" ? -1 : 1);
+    if (currentSection.rows[target]) moveChecklistRow(currentSection, index, currentSection, target);
+    return;
   } else if (action === "delete") {
     if (currentSection.rows.length === 1) {
       showToast("В разделе должна остаться хотя бы одна строка");
@@ -3764,20 +3753,30 @@ function deleteSection(sectionId) {
   scheduleSave();
 }
 
-function moveSection(sectionId, offset) {
+async function moveSection(sectionId, offset) {
   const index = draft.sections.findIndex((section) => section.id === sectionId);
   const next = index + offset;
   if (index < 0 || next < 0 || next >= draft.sections.length) return;
   const moveButton = offset < 0 ? ".move-section-up" : ".move-section-down";
   const restoreFocus = document.activeElement?.matches(`${moveButton}:focus-visible`);
-  [draft.sections[index], draft.sections[next]] = [draft.sections[next], draft.sections[index]];
-  renderSections();
+  const confirmation = reorderSection(index, next);
+  if (confirmation) await confirmation;
   if (restoreFocus) {
     const sectionElement = elements.sections.querySelector(`[data-section-id="${CSS.escape(sectionId)}"]`);
     const button = sectionElement?.querySelector(`${moveButton}:enabled`) ||
       sectionElement?.querySelector(".section-actions .icon-button:enabled");
     button?.focus({ preventScroll: true });
   }
+}
+
+function reorderSection(source, target) {
+  flushDraftFromDom();
+  const [section] = draft.sections.splice(source, 1);
+  draft.sections.splice(target, 0, section);
+  const movedPoints = section.rows.map(row => publishedPointId(section.id, row.id));
+  const confirmation = guardPublishedEdit(draft, null, movedPoints);
+  if (confirmation) return confirmation;
+  renderSections();
   scheduleSave();
 }
 
@@ -3808,10 +3807,7 @@ function enableSectionDragging(sectionElement, sectionId) {
     const source = draft.sections.findIndex((section) => section.id === sourceId);
     const target = draft.sections.findIndex((section) => section.id === sectionId);
     if (source < 0 || target < 0 || source === target) return;
-    const [moved] = draft.sections.splice(source, 1);
-    draft.sections.splice(target, 0, moved);
-    renderSections();
-    scheduleSave();
+    reorderSection(source, target);
   });
 }
 
@@ -9247,8 +9243,12 @@ function rememberSharedPublication(reportId, publication) {
 // Keep consent and publication membership local to the editor, outside the shared document.
 const acceptedPublishedEdits = new Set();
 let publishedEditGuard;
+function publishedPointId(sectionId, rowId) {
+  return JSON.stringify([sectionId, rowId]);
+}
+
 function publishedPointIds(snapshot) {
-  return snapshot.sections.flatMap(section => section.rows.map(row => JSON.stringify([section.id, row.id])));
+  return snapshot.sections.flatMap(section => section.rows.map(row => publishedPointId(section.id, row.id)));
 }
 
 function resetPublishedEditGuard() {
@@ -9279,7 +9279,7 @@ function resetPublishedEditGuard() {
       try { localStorage.setItem(cacheKey, JSON.stringify({ stamp, points })); } catch {}
     }).catch(error => {
       if (error.status === 404 || error.status === 410) return;
-      const excluded = new Set(sharedExcludedRows(link).map(({ sectionId, rowId }) => JSON.stringify([sectionId, rowId])));
+      const excluded = new Set(sharedExcludedRows(link).map(({ sectionId, rowId }) => publishedPointId(sectionId, rowId)));
       for (const key of localPoints) if (!excluded.has(key)) state.points.add(key);
     }));
   }
@@ -9295,7 +9295,7 @@ function publishedEditSnapshot(source = draft) {
 
 function changedPublishedPoints(before, after, points) {
   const scoped = value => value.sections.map(section => ({
-    section, rows: section.rows.filter(row => points.has(JSON.stringify([section.id, row.id]))),
+    section, rows: section.rows.filter(row => points.has(publishedPointId(section.id, row.id))),
   })).filter(group => group.rows.length);
   const oldGroups = scoped(before), groups = scoped(after);
   if (!oldGroups.length && !groups.length) return false;
@@ -9347,18 +9347,22 @@ function publishedEditFocus() {
   };
 }
 
-function guardPublishedEdit(next = draft, resume) {
+function guardPublishedEdit(next = draft, resume, movedPoints) {
   const state = publishedEditGuard;
   if (!state?.before || state.reportId !== draft.reportId || applyingRemoteDraft || acceptedPublishedEdits.has(state.reportId)) return false;
   const before = state.before;
-  const knownChange = changedPublishedPoints(before, next, state.points);
-  if (!knownChange && !(state.unverified && changedPublishedPoints(before, next, state.unverified))) {
+  // A reorder can look identical whether the published point or its unpublished neighbor was moved.
+  const affectsPublishedPoints = (candidate, points) => movedPoints
+    ? movedPoints.some(key => points.has(key))
+    : changedPublishedPoints(before, candidate, points);
+  const knownChange = affectsPublishedPoints(next, state.points);
+  if (!knownChange && !(state.unverified && affectsPublishedPoints(next, state.unverified))) {
     if (!resume) state.before = publishedEditSnapshot();
     return false;
   }
   // While looking up an older link, keep typed text in the live editor. Saves see
   // the last accepted model. Recollect the whole input when membership is known.
-  if (!resume && state.unverified && !knownChange && document.activeElement?.matches(".cell-editor, .section-title, .row-number-input")) {
+  if (!resume && !movedPoints && state.unverified && !knownChange && document.activeElement?.matches(".cell-editor, .section-title, .row-number-input")) {
     Object.assign(draft, copyDraftValue(before));
     if (!state.pendingInput) state.pendingInput = state.loading.then(() => {
       if (publishedEditGuard !== state) return false;
@@ -9379,14 +9383,14 @@ function guardPublishedEdit(next = draft, resume) {
     renderSummary();
   }
   const generation = localEditGeneration;
-  const stillCurrent = () => publishedEditGuard === state && (localEditGeneration === generation ||
+  const stillCurrent = () => publishedEditGuard === state && ((!movedPoints && localEditGeneration === generation) ||
     (before.numberingMode === draft.numberingMode && before.sectionNumberingMode === draft.sectionNumberingMode &&
       JSON.stringify(before.sections) === JSON.stringify(draft.sections)));
   return (async () => {
     if (state.unverified) await state.loading;
     if (!stillCurrent()) return false;
-    if (changedPublishedPoints(before, candidate, state.points)) {
-      const accepted = await askConfirmation("Правка сохранится в редакторе. Когда вы обновите отчёт по ссылке, читатели увидят новую версию. Прежние ответы могут относиться к старому тексту пункта.", {
+    if (affectsPublishedPoints(candidate, state.points)) {
+      const accepted = await askConfirmation("Правка сохранится в редакторе. Когда вы обновите отчёт по ссылке, читатели увидят новую версию. Прежние ответы могут относиться к предыдущей версии пункта.", {
         title: "Изменить опубликованный чек-лист?", confirmText: "Продолжить редактирование", cancelText: "Отменить редактирование",
       });
       if (!stillCurrent()) return false;
@@ -9396,7 +9400,7 @@ function guardPublishedEdit(next = draft, resume) {
       state.before = null;
     }
     if (resume) resume();
-    else commitSelectionMutation(() => Object.assign(draft, candidate));
+    else commitSelectionMutation(() => Object.assign(draft, candidate), movedPoints);
     restoreFocus?.();
     return true;
   })().catch(error => { showToast(error.message); return false; });

@@ -5,6 +5,92 @@ const { chromium } = require(process.env.QA_REPORT_PLAYWRIGHT || "playwright");
 const { start } = require("./fixtures/bug-wizard-preview.cjs");
 const { fixture, chooseAnswerView } = require("./helpers/shared-report-server.cjs");
 
+async function checkMoves(page, { section, row, excluded }) {
+  const modal = page.locator("#confirmModal");
+  const rowNode = id => page.locator(`tr[data-row-id="${id}"]`);
+  const sectionNode = id => page.locator(`.check-section[data-section-id="${id}"]`);
+  const rowOrder = id => sectionNode(id).locator("tr[data-row-id]").evaluateAll(rows => rows.map(row => row.dataset.rowId));
+  const sectionOrder = () => page.locator(".check-section").evaluateAll(sections => sections.map(section => section.dataset.sectionId));
+  const rowAction = async (id, name) => {
+    await rowNode(id).locator(".row-menu-button").click();
+    await page.locator(".floating-context-menu").getByRole("button", { name }).click();
+  };
+  const drop = (target, type, id) => target.evaluate((node, { type, id }) => {
+    const dataTransfer = new DataTransfer();
+    dataTransfer.setData(type, id);
+    const rect = node.getBoundingClientRect();
+    node.dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer, clientY: rect.top + 1 }));
+  }, { type, id });
+  const cancelMove = async () => {
+    await modal.waitFor();
+    assert.equal(await modal.getByRole("heading").textContent(), "Изменить опубликованный чек-лист?");
+    await modal.getByRole("button", { name: "Отменить редактирование" }).click();
+  };
+
+  await sectionNode(section).locator(".add-row-button").click();
+  const newRow = (await rowOrder(section)).at(-1);
+  await page.click("#addSectionButton");
+  const newSection = (await sectionOrder()).at(-1);
+  assert.ok(await modal.isHidden());
+
+  await rowAction(newRow, "Поднять выше");
+  await drop(rowNode(row), "text/row-id", newRow);
+  assert.deepEqual(await rowOrder(section), [newRow, row, excluded]);
+  assert.ok(await modal.isHidden());
+
+  await rowAction(row, "Поднять выше");
+  await page.evaluate(() => flushPendingDraftSave());
+  await cancelMove();
+  assert.deepEqual(await rowOrder(section), [newRow, row, excluded]);
+  await drop(rowNode(newRow), "text/row-id", row);
+  await cancelMove();
+  assert.deepEqual(await rowOrder(section), [newRow, row, excluded]);
+
+  await sectionNode(newSection).locator(".move-section-up").click();
+  assert.ok(await modal.isHidden());
+  assert.deepEqual(await sectionOrder(), [newSection, section]);
+  await sectionNode(section).locator(".move-section-up").click();
+  await cancelMove();
+  await drop(sectionNode(newSection), "text/plain", section);
+  await cancelMove();
+  assert.deepEqual(await sectionOrder(), [newSection, section]);
+  await drop(sectionNode(section), "text/plain", newSection);
+  assert.ok(await modal.isHidden());
+  assert.deepEqual(await sectionOrder(), [section, newSection]);
+
+  await drop(sectionNode(newSection).locator("tbody"), "text/row-id", row);
+  await cancelMove();
+  assert.deepEqual(await rowOrder(section), [newRow, row, excluded]);
+  await drop(sectionNode(newSection).locator("tbody"), "text/row-id", newRow);
+  assert.ok(await modal.isHidden());
+  assert.deepEqual(await rowOrder(section), [row, excluded]);
+  assert.ok((await rowOrder(newSection)).includes(newRow));
+
+  await page.evaluate(async ({ newSection, newRow, section }) => {
+    const source = draft.sections.find(item => item.id === newSection);
+    insertColumn(source, source.columns.length);
+    await flushPendingDraftSave();
+    setSelectionMode(true);
+    selectedRowIds = new Set([newRow]);
+    updateSelectionUi();
+    void moveSelectedRows(section);
+  }, { newSection, newRow, section });
+  await modal.getByRole("button", { name: "Перенести", exact: true }).click();
+  await page.waitForFunction(({ section, newRow }) =>
+    draft.sections.find(item => item.id === section).rows.some(item => item.id === newRow), { section, newRow });
+  assert.ok(await modal.isHidden());
+  await page.evaluate(({ newSection, row, newRow }) => {
+    selectedRowIds = new Set([row, newRow]);
+    updateSelectionUi();
+    void moveSelectedRows(newSection);
+  }, { newSection, row, newRow });
+  await modal.getByRole("button", { name: "Перенести", exact: true }).click();
+  await cancelMove();
+  assert.deepEqual(await rowOrder(section), [row, excluded, newRow]);
+
+  await page.evaluate(() => setSelectionMode(false));
+}
+
 async function checkEditor(page) {
   const { server, origin } = await start(path.resolve(__dirname, ".."));
   try {
@@ -23,13 +109,12 @@ async function checkEditor(page) {
       rememberSharedPublication(doc.reportId, link);
       return { row: row.id, section: section.id, col, excluded: excluded.id, reportId: doc.reportId };
     }, { legacy });
-    const { row, col, excluded, reportId } = await setup(false);
+    const source = await setup(false);
+    const { row, col, excluded, reportId } = source;
+    await checkMoves(page, source);
     const editor = (id, column = col) => page.locator(`tr[data-row-id="${id}"] .cell-editor[data-column-id="${column}"]`);
     const modal = page.locator("#confirmModal");
     await editor(excluded).fill("Локальная правка");
-    await page.locator(".add-row-button").first().click();
-    await page.locator("tr[data-row-id]").last().locator(".cell-editor").first().fill("Новая проверка");
-    await page.click("#addSectionButton");
     assert.ok(await modal.isHidden());
     await editor(row).fill("Отменяемая правка");
     await modal.waitFor();
@@ -72,6 +157,11 @@ async function checkEditor(page) {
     await editor(legacySection.row, legacySection.col).fill("Другая публикация");
     await modal.waitFor();
     await modal.getByRole("button", { name: "Отменить редактирование" }).click();
+    const publishedRow = page.locator(`tr[data-row-id="${legacySection.row}"]`);
+    await publishedRow.locator(".row-menu-button").click();
+    await page.locator(".floating-context-menu").getByRole("button", { name: "Опустить ниже" }).click();
+    await modal.getByRole("button", { name: "Продолжить редактирование" }).click();
+    assert.equal(await page.locator("tr[data-row-id]").last().getAttribute("data-row-id"), legacySection.row);
   } finally {
     await page.close();
     server.closeAllConnections();
@@ -183,7 +273,7 @@ async function main() {
       await check(page);
       assert.deepEqual(errors, []);
     }
-    console.log("Passed published edits, reader updates, and explicit retest start.");
+    console.log("Passed published edits and moves, reader updates, and explicit retest start.");
   } finally { await browser.close(); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

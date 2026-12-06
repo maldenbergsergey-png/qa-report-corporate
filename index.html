@@ -10,9 +10,9 @@
     <script src="/pwa.js?v=7" defer></script>
     <script src="/usage.js?v=2" defer></script>
     <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=192" />
+    <link rel="stylesheet" href="/styles.css?v=193" />
     <link rel="stylesheet" href="/retest-timeline.css?v=1" />
-    <link rel="stylesheet" href="/share-exclusions.css?v=3" />
+    <link rel="stylesheet" href="/share-exclusions.css?v=4" />
     <link rel="stylesheet" href="/checklist-tags.css?v=21" />
     <link rel="stylesheet" href="/report-view.css?v=20" />
     <link rel="stylesheet" href="/status-palette.css?v=2" />
@@ -607,8 +607,9 @@
           </span>
         </header>
         <div class="share-report-body">
-          <p id="shareReportHint" class="share-report-hint">Для просмотра и ответов нужен корпоративный вход.</p>
+          <p id="shareReportHint" class="share-report-hint">Просмотр отчёта и ответы доступны после корпоративного входа.</p>
           <p id="shareReportTargetAuthor" class="share-report-hint share-report-author" role="status" hidden></p>
+          <p class="publish-error" id="shareReportError" role="alert" hidden></p>
           <div class="share-report-settings" id="shareReportOptions" hidden>
             <fieldset class="share-report-options share-report-statuses" aria-describedby="shareReportStatusHint">
               <legend>Статусы при открытии отчёта</legend>
@@ -657,7 +658,6 @@
               <p class="share-report-state-detail" id="shareReportDetail" hidden></p>
             </div>
           </div>
-          <p class="publish-error" id="shareReportError" role="alert" hidden></p>
           <button class="share-report-text-action" id="shareReportSignOut" type="button" hidden>Выйти из аккаунта</button>
           <div id="shareReportLinks" class="share-report-links" hidden>
             <div class="share-report-result" id="shareReportLatest" hidden>
@@ -670,7 +670,7 @@
                 <time id="shareReportDate"></time>
               </div>
               <p class="share-report-hint share-report-author" id="shareReportAuthor" role="status"></p>
-              <p class="share-report-hint" id="shareReportAccess">По ссылке можно посмотреть отчёт и ответить по пунктам.</p>
+              <p class="share-report-hint" id="shareReportAccess">Просмотр отчёта и ответы доступны после корпоративного входа.</p>
               <div class="share-report-link-actions">
                 <a class="button button-ghost" id="shareReportOpen" rel="noreferrer">
                   Открыть отчёт <svg class="ui-icon" aria-hidden="true"><use href="#icon-external"></use></svg>
@@ -690,13 +690,14 @@
           </div>
         </div>
         <footer class="modal-footer share-report-footer" id="shareReportFooter" hidden>
+          <span id="shareReportAvailabilityStatus" class="sr-only" role="status"></span>
           <p id="sharedTagCount" class="share-report-count" role="status" hidden></p>
           <button class="button button-ghost" id="shareReportBackground" type="button" hidden>Свернуть в панель</button>
           <button class="button button-ghost" id="shareReportRevoke" type="button" hidden>Отозвать ссылку</button>
           <button class="button button-primary" id="shareReportUpdate" type="button" hidden>Обновить отчёт по ссылке</button>
           <button class="share-report-text-action" id="shareReportCancelUpdate" type="button" hidden>Назад</button>
           <button class="share-report-text-action" id="shareReportReplacePending" type="button" hidden>Создать новую публикацию</button>
-          <button class="button button-primary" id="shareReportPublish" type="button" disabled>Опубликовать отчёт</button>
+          <button class="button button-primary" id="shareReportPublish" type="button" disabled><span id="shareReportPublishLabel">Опубликовать отчёт</span><span class="share-report-spinner share-report-publish-spinner" aria-hidden="true"></span></button>
         </footer>
       </section>
     </div>
@@ -1487,7 +1488,7 @@
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
     <script src="/checklist-numbering.js?v=4"></script>
-    <script src="/release-notes.js?v=198"></script>
+    <script src="/release-notes.js?v=199"></script>
     <script src="/jira-upload-client.js?v=1"></script>
     <script src="/jira-attachment-reuse.js?v=5"></script>
     <script src="/attachment-limits.js?v=1"></script>
@@ -1617,7 +1618,7 @@
     <script src="/personal-cloud-client.js?v=3"></script>
     <script src="/task-context-ui.js?v=7"></script>
     <script src="/retest.js?v=5"></script>
-    <script src="/app.js?v=227"></script>
+    <script src="/app.js?v=228"></script>
     <script src="/corporate-profile.js?v=1"></script>
     <script src="/shared-mcp-setup.js?v=8"></script>
     <script src="/local-import-client.js?v=14"></script>

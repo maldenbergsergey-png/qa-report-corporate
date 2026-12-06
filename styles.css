@@ -6053,8 +6053,8 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
   max-height: min(680px, 90dvh);
   grid-template-rows: auto minmax(0, 1fr) auto;
 }
-.share-report-dialog:has(.share-report-settings:not([hidden])) { height: 580px; }
-.share-report-body:has(.share-report-settings:not([hidden])) {
+#shareReportModal.is-configuring .share-report-dialog { height: 580px; }
+#shareReportModal.is-configuring .share-report-body {
   align-content: start;
   scrollbar-gutter: stable;
   scrollbar-width: thin;
@@ -6071,7 +6071,15 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
 .share-report-hint {
   margin: 0;
   color: var(--muted);
-  font-size: 14px;
+  font-size: 12px;
+  line-height: 1.5;
+}
+.share-report-body .publish-error {
+  margin: 0;
+  border-radius: var(--radius-control);
+  color: var(--ui-error);
+  background: var(--qa-negative-bg);
+  font-size: 13px;
   line-height: 1.5;
 }
 .share-report-state {
@@ -6084,7 +6092,7 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
 }
 .share-report-state-text { min-width: 0; overflow-wrap: anywhere; }
 .share-report-state-text p { margin: 0; }
-.share-report-state-detail { padding-top: 4px; color: var(--muted); font-size: 14px; }
+.share-report-state-detail { padding-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.5; }
 .share-report-spinner {
   flex: 0 0 17px;
   height: 17px;
@@ -6093,6 +6101,18 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
   border-top-color: var(--primary);
   border-radius: 50%;
   animation: publish-step-spin .8s linear infinite;
+}
+#shareReportPublish .share-report-publish-spinner { display: none; }
+#shareReportPublish[aria-busy="true"] { position: relative; }
+#shareReportPublish[aria-busy="true"] #shareReportPublishLabel { opacity: 0; }
+#shareReportPublish[aria-busy="true"] .share-report-publish-spinner {
+  display: block;
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 16px;
+  height: 16px;
+  margin: -8px 0 0 -8px;
 }
 @media (prefers-reduced-motion: reduce) { .share-report-spinner { animation: none; } }
 #shareReportDock .bug-dock-heading { padding-right: 0; }
@@ -6107,7 +6127,7 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
   border: 0;
 }
 .share-report-options legend { padding: 0; font-weight: 700; }
-.share-report-statuses .share-report-hint { margin: 4px 0 8px; font-size: 13px; }
+.share-report-statuses .share-report-hint { margin: 4px 0 8px; }
 .share-report-statuses .publish-status-list { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .share-report-statuses .publish-status-list .publish-scope-option { padding: 6px 8px; }
 .share-report-statuses .publish-status-list .publish-scope-option span { font-size: 12px; }

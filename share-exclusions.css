@@ -6,7 +6,9 @@
   border: 1px solid var(--line);
 }
 .exclusion-picker:not([open]), .exclusion-picker [hidden] { display: none; }
-.exclusion-picker::backdrop { background: rgb(9 30 66 / 36%); }
+/* The publication backdrop stays in place while its panel is covered. */
+body:has(.exclusion-picker[open]) #shareReportModal > .share-report-dialog { visibility: hidden; }
+.exclusion-picker::backdrop { background: transparent; }
 .exclusion-picker :is(.modal-header, .modal-footer) { padding-block: 12px; }
 
 .exclusion-picker-controls {

@@ -8977,9 +8977,11 @@ const shareReport = Object.fromEntries([
   "Exclusions", "ExclusionSummary", "ExclusionBadge", "ExclusionReset",
   "Links", "Latest", "DateLabel", "Date", "Author", "TargetAuthor", "Access", "Update", "Revoke", "Attempts", "AttemptList", "Open", "Copy", "CopyJira", "ChooseLink", "LinkSelect",
   "Close", "Minimize", "Dock", "DockStatus", "DockSpinner", "DockProgress", "Restore",
-  "Footer", "Background", "CancelUpdate", "ReplacePending", "Publish", "SignOut",
+  "Footer", "Background", "CancelUpdate", "ReplacePending", "Publish", "PublishLabel", "AvailabilityStatus", "SignOut",
 ].map(name => [name, document.getElementById(`shareReport${name}`)]));
 const sharedTagCount = document.getElementById("sharedTagCount");
+const SHARED_REPORT_ACCESS_HINT = "Просмотр отчёта и ответы доступны после корпоративного входа.";
+const SHARED_PUBLICATION_DENIED = "У вашего аккаунта нет доступа к публикации по ссылке. Обратитесь к администратору.";
 const SHARED_REPORTS_KEY = "qa-report-corporate-shared-publications-v1:";
 const sharedReportMemory = new Map();
 let shareReportContext = null;
@@ -9557,7 +9559,7 @@ function renderSharedLinks() {
   renderSharedAuthor(context, latest);
   shareReport.Access.textContent = latest?.attachmentsPending
     ? "Отчёт уже доступен. Вложения появятся по этой ссылке по мере загрузки."
-    : "По ссылке можно посмотреть отчёт и ответить после корпоративного входа.";
+    : SHARED_REPORT_ACCESS_HINT;
   const phase = context.publicationPhases.get(latest?.id);
   if (phase === "corrections") shareReport.Access.textContent = "Доработка. По ссылке можно ответить на замечания и передать их на ретест.";
   if (["ready", "retest"].includes(phase)) shareReport.Access.textContent = retestStageLabels[phase] + ". Откройте ссылку в аккаунте автора.";
@@ -9593,6 +9595,7 @@ function setShareReportError(message = "") {
 
 function sharedReportErrorMessage(error, fallback) {
   const code = error?.code || error?.errors?.[0]?.code;
+  if (code === "REPORT_USER_PUBLICATION_DENIED") return SHARED_PUBLICATION_DENIED;
   if (error?.name === "TimeoutError") return "Сервер не ответил вовремя. Проверьте подключение и попробуйте ещё раз.";
   if (error?.name === "TypeError") return "Не удалось связаться с сервером. Проверьте подключение и попробуйте ещё раз.";
   if (code === "REPORT_SIGN_IN_REQUIRED") {
@@ -9633,6 +9636,7 @@ function nextShareReportRound(context) {
 
 function updateShareReportControls() {
   const context = shareReportContext;
+  const checkingAvailability = context?.checkingAvailability === true;
   const waiting = shareReportBusy || Boolean(context?.accountBusy);
   const pending = context && (context.archivedPending || sharedReportPending(context.reportId));
   const editing = Boolean(context?.editingSnapshot);
@@ -9650,7 +9654,7 @@ function updateShareReportControls() {
     : hasLatest ? context.latest.updatedAt ? "Отчёт обновлён" : "Отчёт опубликован" : "Поделиться по ссылке";
   shareReport.Hint.textContent = creatingNew ? "Прежняя ссылка останется доступной." : nextRound ? "Получатели откроют новую доработку по прежней ссылке. Предыдущий раунд сохранится в истории." : updating
     ? "Изменения и вложения появятся по той же ссылке после загрузки."
-    : "Для просмотра и ответов нужен корпоративный вход.";
+    : SHARED_REPORT_ACCESS_HINT;
   shareReport.Hint.hidden = waiting || showLatest;
   shareReport.TargetAuthor.hidden = !updating || !hasLatest;
   shareReport.Latest.hidden = !showLatest;
@@ -9661,7 +9665,10 @@ function updateShareReportControls() {
   }
   shareReport.Attempts.hidden = waiting || !shareReport.AttemptList.childElementCount;
   shareReport.Links.hidden = editing || (!showLatest && shareReport.Attempts.hidden);
-  shareReport.Options.hidden = waiting || context?.paused || !publishing || !context?.enabled;
+  const configuring = publishing && !shareReportBusy && !context?.paused;
+  shareReport.Modal.classList.toggle("is-configuring", configuring);
+  shareReport.Options.hidden = waiting || !configuring || !(checkingAvailability || context?.enabled);
+  shareReport.Options.inert = checkingAvailability;
   sharedTagCount.hidden = shareReport.Options.hidden;
   shareReport.Spinner.hidden = !waiting;
   shareReport.LinkSelect.disabled = waiting;
@@ -9678,7 +9685,9 @@ function updateShareReportControls() {
   shareReport.CancelUpdate.disabled = waiting;
   shareReport.ReplacePending.disabled = waiting;
   shareReport.Publish.hidden = !hasAction || shareReportBusy;
-  shareReport.Publish.textContent = context?.paused ? "Продолжить загрузку" : recovering
+  shareReport.Publish.setAttribute("aria-busy", String(checkingAvailability));
+  shareReport.AvailabilityStatus.textContent = checkingAvailability && !shareReport.Publish.hidden ? "Проверяем доступность публикации" : "";
+  shareReport.PublishLabel.textContent = context?.paused ? "Продолжить загрузку" : recovering
     ? sharedAttemptScope(context.reportId, pending) && !context.archivedPending ? "Продолжить загрузку" : "Восстановить ссылку"
     : creatingNew ? "Создать ссылку" : nextRound ? "Начать доработку " + nextRound : updating ? "Обновить отчёт" : "Опубликовать отчёт";
   shareReport.Publish.disabled = shareReportBusy || context?.accountBusy || !context?.enabled || (publishing && context?.tagRowCount === 0) || context.publicationDenied || (context.publicationPaused && !recovering);
@@ -9706,7 +9715,7 @@ async function openShareReport(event, mode = "") {
   flushDraftFromDom();
   const returnFocus = trigger.id === "shareReportExportButton"
     ? elements.copyMenuButton : document.getElementById("publicationMenuButton");
-  const context = { reportId: draft.reportId, returnFocus, enabled: false,
+  const context = { reportId: draft.reportId, returnFocus, enabled: false, checkingAvailability: true,
     allowNew: false, editingSnapshot: "", archivedPending: "", publicationAccounts: new Map(), publicationPhases: new Map(), publicationRounds: new Map() };
   shareReportContext = context;
   closeHeaderDropdowns();
@@ -9720,7 +9729,7 @@ async function openShareReport(event, mode = "") {
     editSharedSnapshot("update");
   }
   const showingPublished = context.latest && !context.editingSnapshot && !sharedReportPending(context.reportId);
-  setShareReportStatus(showingPublished ? "" : "Проверяем доступность публикации");
+  setShareReportStatus();
   updateShareReportControls();
   syncBodyModalOverflow();
   shareReport.Close.focus();
@@ -9732,8 +9741,9 @@ async function openShareReport(event, mode = "") {
     context.enabled = data?.ok === true && data.enabled === true && (data.requiresPublishToken === false || Boolean(context.accountKey));
     context.publicationPaused = data?.publicationPaused === true;
     context.publicationDenied = data?.publicationDenied === true;
+    if (context.publicationDenied && !context.publicationPaused) setShareReportError(SHARED_PUBLICATION_DENIED);
     setShareReportStatus(context.publicationPaused ? "Публикация и обновление по ссылке приостановлены" :
-      context.publicationDenied ? "Для вашего аккаунта отключена публикация и обновление отчётов по ссылке" :
+      context.publicationDenied ? "" :
       data?.uploadsPaused && context.enabled && !showingPublished ? "Загрузка новых вложений приостановлена" :
       context.enabled || showingPublished ? "" : data?.enabled ? "Откройте приглашение автора в этом браузере"
       : "Публикация по ссылке пока недоступна на этом сервере");
@@ -9741,8 +9751,12 @@ async function openShareReport(event, mode = "") {
     if (shareReportContext !== context) return;
     if (!showingPublished) setShareReportError("Не удалось проверить доступность публикации. Откройте окно ещё раз при подключении к сети.");
     setShareReportStatus();
+  } finally {
+    if (shareReportContext === context) {
+      context.checkingAvailability = false;
+      updateShareReportControls();
+    }
   }
-  updateShareReportControls();
 }
 
 function minimizeShareReport() {
@@ -10291,7 +10305,7 @@ shareReport.Modal.addEventListener("keydown", event => {
   }
   if (event.key !== "Tab") return;
   const controls = [...shareReport.Modal.querySelectorAll("button, input, a, summary")].filter(node =>
-    !node.disabled && !node.closest("details:not([open]) > :not(summary)") && node.getClientRects().length);
+    !node.disabled && !node.closest("[inert], details:not([open]) > :not(summary)") && node.getClientRects().length);
   if (!controls.includes(document.activeElement)) {
     event.preventDefault();
     (event.shiftKey ? controls.at(-1) : controls[0])?.focus();

@@ -14,7 +14,11 @@ async function main() {
   const page = await context.newPage(), errors = [];
   page.setDefaultTimeout(20000); page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => new URL(route.request().url()).origin === fixture.origin ? route.continue() : route.abort());
-  await page.route('**/api/shared-reports/availability', route => route.fulfill({ json: { ok: true, enabled: true, requiresPublishToken: false } }));
+  const availability = Promise.withResolvers();
+  await page.route('**/api/shared-reports/availability', async route => {
+    await availability.promise;
+    await route.fulfill({ json: { ok: true, enabled: true, requiresPublishToken: false } });
+  });
   await page.goto(fixture.origin); await page.waitForSelector('#settingsButton');
   await page.evaluate(() => {
     cloudHistoryEnabled = false;
@@ -28,15 +32,39 @@ async function main() {
     }));
     applyDraftLocally(normalizeDraft({ ...clone(DEFAULT_DRAFT), draftId: crypto.randomUUID(), reportId: crypto.randomUUID(), issueUrl: '', environment: 'STAGE', overallStatus: 'НЕ ОК', numberingMode: 'hierarchical', sections }));
   });
-  await page.evaluate(() => openShareReport({ currentTarget: document.getElementById('shareReportButton') }));
-  await page.waitForSelector('#shareReportOptions:not([hidden])');
+  await page.evaluate(() => { void openShareReport({ currentTarget: document.getElementById('shareReportButton') }); });
+  const shareDialog = page.locator('#shareReportModal > .share-report-dialog');
+  const publish = shareDialog.locator('#shareReportPublish');
+  await publish.locator('.share-report-publish-spinner').waitFor();
+  assert.equal(await publish.isDisabled(), true);
+  assert.equal(await shareDialog.locator('#shareReportState').isHidden(), true);
+  assert.equal(await shareDialog.locator('#shareReportOptions').evaluate(node => node.inert), true);
+  const desktopViewport = page.viewportSize();
+  const desktopBounds = await shareDialog.boundingBox();
+  const desktopButton = await publish.boundingBox();
+  await page.setViewportSize({ width: 390, height: 600 });
+  const mobileBounds = await shareDialog.boundingBox();
+  const mobileButton = await publish.boundingBox();
+  availability.resolve();
+  await publish.locator('.share-report-publish-spinner').waitFor({ state: 'hidden' });
+  assert.deepEqual(await shareDialog.boundingBox(), mobileBounds);
+  assert.deepEqual(await publish.boundingBox(), mobileButton);
+  await page.setViewportSize(desktopViewport);
+  assert.deepEqual(await shareDialog.boundingBox(), desktopBounds);
+  assert.deepEqual(await publish.boundingBox(), desktopButton);
+  assert.equal(await publish.isEnabled(), true);
+  assert.equal(await shareDialog.locator('#shareReportOptions').evaluate(node => node.inert), false);
   assert.equal(await page.locator('#shareReportExclusionList input').count(), 0);
   const picker = page.locator('#shareExclusionPicker');
   const open = async () => { await page.click('#shareReportExclusionSummary'); await page.waitForFunction(() => document.getElementById('applyShareExclusions')?.disabled === false); };
   const apply = async () => { await page.click('#applyShareExclusions'); await picker.waitFor({ state: 'hidden' }); };
   const check = (s, r) => picker.locator(`input[data-section-id="section-${s}"][data-row-id="row-${s}-${r}"]`);
   const search = picker.getByRole('searchbox', { name: 'Найти пункт или раздел' });
+  const backdropColor = await page.locator('#shareReportModal').evaluate(node => getComputedStyle(node).backgroundColor);
   await open();
+  assert.equal(await picker.evaluate(node => getComputedStyle(node, '::backdrop').backgroundColor), 'rgba(0, 0, 0, 0)');
+  assert.equal(await shareDialog.evaluate(node => getComputedStyle(node).visibility), 'hidden');
+  assert.equal(await page.locator('#shareReportModal').evaluate(node => getComputedStyle(node).backgroundColor), backdropColor);
   assert.equal(await picker.locator('.exclusion-picker-row').count(), 30);
   assert.match(await picker.locator('.exclusion-picker-pager').textContent(), /1–30 из 3000/);
   const previous = picker.getByRole('button', { name: 'Предыдущая страница пунктов' });
@@ -98,6 +126,17 @@ async function main() {
   assert.equal(await page.evaluate(() => selectedSharedExclusions().length), 0);
   assert.match(await page.locator('#sharedTagCount').textContent(), /3000 из 3000/);
   assert.equal(await page.evaluate(() => draft.sections.reduce((count, section) => count + section.rows.length, 0)), 3000);
+  await page.keyboard.press('Escape');
+  await page.setViewportSize({ width: 390, height: 600 });
+  await page.route('**/api/shared-reports/availability', route => route.fulfill({
+    json: { ok: true, enabled: true, requiresPublishToken: false, publicationDenied: true },
+  }));
+  await page.evaluate(() => openShareReport({ currentTarget: document.getElementById('shareReportButton') }));
+  const error = shareDialog.getByRole('alert');
+  await error.waitFor();
+  assert.equal(await error.textContent(), 'У вашего аккаунта нет доступа к публикации по ссылке. Обратитесь к администратору.');
+  assert.deepEqual(await shareDialog.boundingBox(), mobileBounds);
+  assert.equal(await publish.isDisabled(), true);
   assert.deepEqual(errors, []);
   console.log(JSON.stringify({ version: path.basename(root), rows: 3000, sections: 60, renderedRows: 30, stagedSelection: true, sectionBatch: true, crossPage: true, fullSearch: true, selectedOnly: true, mobile: true, screenshots: artifacts }));
 }

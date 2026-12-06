@@ -2012,7 +2012,11 @@ body.focus-mode-active .floating-help-button {
   height: auto;
 }
 
+#confirmModalTitle { margin: 0; }
+#confirmModalTitle:focus { outline: none; }
+
 .confirm-modal-body {
+  overflow-wrap: anywhere;
   padding: 22px;
   color: var(--ink);
   font-size: 14px;

@@ -24,7 +24,7 @@ async function checkMoves(page, { section, row, excluded }) {
   const cancelMove = async () => {
     await modal.waitFor();
     assert.equal(await modal.getByRole("heading").textContent(), "Изменить опубликованный чек-лист?");
-    await modal.getByRole("button", { name: "Отменить редактирование" }).click();
+    await modal.getByRole("button", { name: "Отмена", exact: true }).click();
   };
 
   await sectionNode(section).locator(".add-row-button").click();
@@ -101,6 +101,7 @@ async function checkEditor(page) {
       const doc = createBlankChecklist();
       const section = doc.sections[0], [row, excluded] = section.rows, col = section.columns[0].id;
       row.cells[col] = "Исходная проверка";
+      row.status = "OK";
       excluded.cells[col] = "Ещё не опубликован";
       applyDraftLocally(doc);
       const link = { id: legacy ? "b".repeat(32) : "a".repeat(32), replyToken: "r".repeat(43),
@@ -118,19 +119,36 @@ async function checkEditor(page) {
     assert.ok(await modal.isHidden());
     await editor(row).fill("Отменяемая правка");
     await modal.waitFor();
-    await page.setViewportSize({ width: 320, height: 720 });
-    assert.ok(await modal.getByRole("alertdialog").evaluate(node =>
-      node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth));
+    const dialog = modal.getByRole("alertdialog");
+    const cancel = modal.getByRole("button", { name: "Отмена", exact: true });
+    const proceed = modal.getByRole("button", { name: "Продолжить", exact: true });
+    assert.equal(await page.locator(":focus").getAttribute("id"), "confirmModalTitle");
+    for (const width of [320, 390, 1440]) {
+      await page.setViewportSize({ width, height: 900 });
+      assert.ok(await dialog.evaluate(node =>
+        node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth));
+      const [left, right] = await Promise.all([cancel.boundingBox(), proceed.boundingBox()]);
+      assert.equal(left.y, right.y);
+      assert.ok(left.x + left.width < right.x);
+      if (process.env.QA_REPORT_CONFIRM_SCREENSHOT) {
+        await dialog.screenshot({ path: process.env.QA_REPORT_CONFIRM_SCREENSHOT + "-" + width + ".png" });
+      }
+    }
+    await page.keyboard.press("Shift+Tab");
+    assert.equal(await page.locator(":focus").getAttribute("id"), "acceptConfirmButton");
+    assert.equal(await proceed.evaluate(node => getComputedStyle(node).outlineStyle), "solid");
+    await page.keyboard.press("Tab");
+    assert.equal(await page.locator(":focus").getAttribute("id"), "closeConfirmButton");
     await page.evaluate(() => flushPendingDraftSave());
     assert.equal(await editor(row).innerText(), "Исходная проверка");
     assert.ok(!(await page.evaluate(() => serializeDraft())).includes("Отменяемая правка"));
-    await modal.getByRole("button", { name: "Отменить редактирование" }).click();
+    await modal.getByRole("button", { name: "Отмена", exact: true }).click();
     await page.setViewportSize({ width: 1440, height: 900 });
     assert.equal(await editor(excluded).innerText(), "Локальная правка");
     await editor(row).fill("Принятая правка");
     await modal.waitFor();
     await page.evaluate(() => flushPendingDraftSave());
-    await modal.getByRole("button", { name: "Продолжить редактирование" }).click();
+    await modal.getByRole("button", { name: "Продолжить", exact: true }).click();
     await page.waitForFunction(() => serializeDraft().includes("Принятая правка"));
     await page.evaluate(() => flushPendingDraftSave());
     await page.reload();
@@ -156,12 +174,76 @@ async function checkEditor(page) {
     assert.ok(await modal.isHidden());
     await editor(legacySection.row, legacySection.col).fill("Другая публикация");
     await modal.waitFor();
-    await modal.getByRole("button", { name: "Отменить редактирование" }).click();
+    await modal.getByRole("button", { name: "Отмена", exact: true }).click();
     const publishedRow = page.locator(`tr[data-row-id="${legacySection.row}"]`);
     await publishedRow.locator(".row-menu-button").click();
     await page.locator(".floating-context-menu").getByRole("button", { name: "Опустить ниже" }).click();
-    await modal.getByRole("button", { name: "Продолжить редактирование" }).click();
+    await modal.getByRole("button", { name: "Продолжить", exact: true }).click();
     assert.equal(await page.locator("tr[data-row-id]").last().getAttribute("data-row-id"), legacySection.row);
+
+    async function chooseMenuAction(trigger, name) {
+      await trigger.scrollIntoViewIfNeeded();
+      await trigger.click();
+      await page.locator(".floating-context-menu").getByRole("button", { name, exact: true }).click();
+    }
+
+    async function checkDestructiveAction({ title, action, trigger, outcome }) {
+      const current = await setup(false);
+      const before = await page.evaluate(() => serializeDraft());
+      const open = () => trigger(current);
+      await open();
+      await modal.waitFor();
+      assert.equal(await modal.getByRole("heading").textContent(), title);
+      assert.match(await modal.locator("#confirmModalMessage").textContent(), /после обновления отчёта по ссылке/);
+      assert.equal(await page.evaluate(() => serializeDraft()), before);
+      await cancel.click();
+      assert.equal(await page.evaluate(() => serializeDraft()), before);
+      await open();
+      await modal.waitFor();
+      await page.evaluate(() => flushPendingDraftSave());
+      assert.equal(await page.evaluate(() => serializeDraft()), before);
+      await modal.getByRole("button", { name: action, exact: true }).click();
+      await outcome(current);
+      assert.ok(await modal.isHidden());
+      assert.equal(await page.evaluate(() => acceptedPublishedEdits.has(draft.reportId)), true);
+    }
+
+    const columnAction = label => ({ col }) =>
+      chooseMenuAction(page.locator(`th[data-column-id="${col}"] .column-menu-button`), label);
+    await checkDestructiveAction({
+      title: "Очистить столбец?", action: "Очистить", trigger: columnAction("Очистить столбец"),
+      outcome: async ({ row, col }) => assert.equal(await editor(row, col).innerText(), ""),
+    });
+    await checkDestructiveAction({
+      title: "Очистить столбец?", action: "Очистить",
+      trigger: () => chooseMenuAction(page.locator(".status-header .column-menu-button"), "Очистить столбец"),
+      outcome: async ({ row }) => assert.equal(await page.locator(`tr[data-row-id="${row}"] .status-select`).inputValue(), "НЕ ПРОВЕРЕНО"),
+    });
+    await checkDestructiveAction({
+      title: "Удалить столбец?", action: "Удалить", trigger: columnAction("Удалить столбец"),
+      outcome: async ({ col }) => assert.equal(await page.locator(`th[data-column-id="${col}"]`).count(), 0),
+    });
+    await checkDestructiveAction({
+      title: "Удалить пункт?", action: "Удалить",
+      trigger: ({ row }) => chooseMenuAction(page.locator(`tr[data-row-id="${row}"] .row-menu-button`), "Удалить"),
+      outcome: async ({ row }) => assert.equal(await page.locator(`tr[data-row-id="${row}"]`).count(), 0),
+    });
+    const openBulkDelete = async ({ row }) => {
+      const toggle = page.locator("#selectionToggle");
+      if (await toggle.getAttribute("aria-pressed") === "false") await toggle.click();
+      await page.locator(`[data-selection-row="${row}"]`).check();
+      await page.click("#selectionDelete");
+    };
+    await checkDestructiveAction({
+      title: "Удалить выбранные пункты?", action: "Удалить", trigger: openBulkDelete,
+      outcome: async ({ row }) => assert.equal(await page.locator(`tr[data-row-id="${row}"]`).count(), 0),
+    });
+    const remaining = await page.locator("tr[data-row-id]").getAttribute("data-row-id");
+    await openBulkDelete({ row: remaining });
+    assert.match(await modal.getByRole("heading").textContent(), /Удалить выбранные пункты/);
+    assert.match(await modal.locator("#confirmModalMessage").textContent(), /Если пункты вошли в отчёт по ссылке/);
+    await modal.getByRole("button", { name: "Удалить", exact: true }).click();
+    assert.equal(await page.locator("tr[data-row-id]").count(), 2);
   } finally {
     await page.close();
     server.closeAllConnections();
@@ -273,7 +355,7 @@ async function main() {
       await check(page);
       assert.deepEqual(errors, []);
     }
-    console.log("Passed published edits and moves, reader updates, and explicit retest start.");
+    console.log("Passed published edits, destructive confirmations, reader updates, and explicit retest start.");
   } finally { await browser.close(); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

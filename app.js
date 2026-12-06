@@ -2489,29 +2489,51 @@ async function copySelectedRowsToNewChecklist() {
   }
 }
 
+async function confirmChecklistMutation(mutate, message, { title, confirmText }) {
+  const documentId = draft.draftId;
+  const before = serializeDraft();
+  const candidate = publishedEditSnapshot();
+  mutate(candidate);
+  const commit = () => commitSelectionMutation(() => Object.assign(draft, candidate));
+  const isCurrent = () => draft.draftId === documentId && serializeDraft() === before;
+  const confirmChange = async affectsPublication => {
+    if (!isCurrent()) return false;
+    let warning = "";
+    if (affectsPublication) {
+      warning = " Читатели увидят изменения после обновления отчёта по ссылке.";
+    } else if (acceptedPublishedEdits.has(draft.reportId) && sharedPublications(draft.reportId).length) {
+      warning = " Если пункты вошли в отчёт по ссылке, читатели увидят изменения после его обновления.";
+    }
+    if (!await askConfirmation(message + warning, { title, confirmText, danger: true, focusTitle: true })) return false;
+    if (isCurrent()) return true;
+    showToast("Чек-лист изменился. Повторите действие.");
+    return false;
+  };
+  const confirmation = guardPublishedEdit(candidate, commit, null, confirmChange);
+  if (confirmation) return confirmation;
+  return await confirmChange(false) && commit();
+}
+
 async function deleteSelectedRows() {
   flushDraftFromDom();
   const ids = new Set(selectedRowIds);
   if (!ids.size) return;
-  const documentId = draft.draftId;
   const allSelected = draft.sections.every((section) => section.rows.every((row) => ids.has(row.id)));
   closeSelectionMenus();
-  const confirmed = await askConfirmation(
-    `Удалить выбранные строки (${ids.size})?${allSelected ? " Останется раздел «Основные проверки» с двумя пустыми строками." : " Опустевшие разделы сохранят одну пустую строку."}`,
-    { title: "Удаление строк", confirmText: "Удалить", danger: true },
-  );
-  if (!confirmed) { selectionUi.Delete.focus(); return; }
-  if (draft.draftId !== documentId) { showToast("Отчёт изменился. Выберите строки заново."); return; }
-  flushDraftFromDom();
-  if (!draft.sections.some((section) => section.rows.some((row) => ids.has(row.id)))) return;
+  const message = `Выбранные пункты (${ids.size}) будут удалены. ${allSelected
+    ? "Останется раздел «Основные проверки» с двумя пустыми строками."
+    : "В опустевших разделах останется по одной пустой строке."}`;
   let deletedCount = 0;
-  const deleted = await commitSelectionMutation(() => {
-    const result = window.QaReportSelection.deleteRows(draft.sections, ids, createRow,
+  const deleted = await confirmChecklistMutation(candidate => {
+    const result = window.QaReportSelection.deleteRows(candidate.sections, ids, createRow,
       () => createSectionForDraft("Основные проверки", 2));
-    draft.sections = result.sections;
+    candidate.sections = result.sections;
     deletedCount = result.count;
-  });
-  if (!deleted) return;
+  }, message, { title: "Удалить выбранные пункты?", confirmText: "Удалить" });
+  if (!deleted) {
+    if (selectionMode && elements.confirmModal.hidden) selectionUi.Delete.focus();
+    return;
+  }
   selectedRowIds.clear();
   updateSelectionUi();
   showToast(`Удалено строк: ${deletedCount}`);
@@ -3659,31 +3681,37 @@ function moveChecklistRow(sourceSection, sourceIndex, targetSection, insertionIn
 
 function clearSectionColumn(sectionId, columnId = null) {
   flushDraftFromDom();
-  const section = draft.sections.find((item) => item.id === sectionId);
-  if (!section || (columnId !== null && !section.columns.some((column) => column.id === columnId))) return;
+  const index = draft.sections.findIndex((section) => section.id === sectionId);
+  const section = draft.sections[index];
   const isStatus = columnId === null;
+  const column = section?.columns.find((item) => item.id === columnId);
+  if (!section || (!isStatus && !column)) return;
   if (!section.rows.some((row) => isStatus ? row.status !== "НЕ ПРОВЕРЕНО" || row.runStatus : Boolean(row.cells[columnId]))) return;
-  closeFloatingMenu();
-  commitSelectionMutation(() => {
-    section.rows.forEach((row) => {
+  const message = isStatus
+    ? "Во всех пунктах этого раздела статус изменится на «НЕ ПРОВЕРЕНО»."
+    : `Все данные в столбце «${column.title || "Без названия"}» этого раздела будут очищены, включая вложения.`;
+  return confirmChecklistMutation(({ sections }) => {
+    for (const row of sections[index].rows) {
       if (isStatus) {
         row.status = "НЕ ПРОВЕРЕНО";
         delete row.runStatus;
       } else row.cells[columnId] = "";
-    });
-  });
+    }
+  }, message, { title: "Очистить столбец?", confirmText: "Очистить" });
 }
 
 function deleteColumn(section, columnId) {
   flushDraftFromDom();
-  const currentSection = draft.sections.find((item) => item.id === section.id);
-  if (!currentSection) return;
-  currentSection.columns = currentSection.columns.filter((column) => column.id !== columnId);
-  currentSection.rows.forEach((row) => delete row.cells[columnId]);
-  closeFloatingMenu();
-  renderSections();
-  renderSummary();
-  saveLocalMutationNow();
+  const index = draft.sections.findIndex((item) => item.id === section.id);
+  const column = draft.sections[index]?.columns.find((item) => item.id === columnId);
+  if (!column) return;
+  return confirmChecklistMutation(({ sections }) => {
+    const target = sections[index];
+    target.columns = target.columns.filter((item) => item.id !== columnId);
+    target.rows.forEach((row) => delete row.cells[columnId]);
+  }, `Столбец «${column.title || "Без названия"}» будет удалён из раздела вместе с данными и вложениями.`, {
+    title: "Удалить столбец?", confirmText: "Удалить",
+  });
 }
 
 function splitSectionAtRow(section, rowIndex) {
@@ -3735,7 +3763,9 @@ function applyRowAction(section, rowId, action) {
       showToast("В разделе должна остаться хотя бы одна строка");
       return;
     }
-    currentSection.rows.splice(index, 1);
+    return confirmChecklistMutation(({ sections }) => {
+      sections.find((item) => item.id === currentSection.id).rows.splice(index, 1);
+    }, "Пункт будет удалён вместе с его данными и вложениями.", { title: "Удалить пункт?", confirmText: "Удалить" });
   }
   renderSections();
   renderSummary();
@@ -4760,17 +4790,18 @@ async function disconnectJira(instanceId) {
 }
 
 let settingsReturnFocus;
-function maintainDialogTabOrder(event, dialog) {
+function maintainDialogTabOrder(event, dialog, initialFocus = null) {
   if (event.key !== "Tab") return;
   const items = [...dialog.querySelectorAll("a[href], button, input, select, textarea, summary, [tabindex]")]
     .filter(item => item.tabIndex >= 0 && !item.matches(":disabled, [aria-disabled='true']") &&
       item.getClientRects().length && getComputedStyle(item).visibility === "visible");
   const first = items[0], last = items.at(-1);
   if (!first) return;
-  if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+  const active = document.activeElement;
+  if (event.shiftKey && (active === first || active === initialFocus || !dialog.contains(active))) {
     event.preventDefault();
     last.focus();
-  } else if (!event.shiftKey && document.activeElement === last) {
+  } else if (!event.shiftKey && active === last) {
     event.preventDefault();
     first.focus();
   }
@@ -9347,7 +9378,7 @@ function publishedEditFocus() {
   };
 }
 
-function guardPublishedEdit(next = draft, resume, movedPoints) {
+function guardPublishedEdit(next = draft, resume, movedPoints, confirmChange) {
   const state = publishedEditGuard;
   if (!state?.before || state.reportId !== draft.reportId || applyingRemoteDraft || acceptedPublishedEdits.has(state.reportId)) return false;
   const before = state.before;
@@ -9383,18 +9414,25 @@ function guardPublishedEdit(next = draft, resume, movedPoints) {
     renderSummary();
   }
   const generation = localEditGeneration;
-  const stillCurrent = () => publishedEditGuard === state && ((!movedPoints && localEditGeneration === generation) ||
+  // Destructive actions compare the draft contents in confirmChange, so an autosave alone does not invalidate them.
+  const stillCurrent = () => publishedEditGuard === state && (
+    Boolean(confirmChange) || (!movedPoints && localEditGeneration === generation) ||
     (before.numberingMode === draft.numberingMode && before.sectionNumberingMode === draft.sectionNumberingMode &&
       JSON.stringify(before.sections) === JSON.stringify(draft.sections)));
+
   return (async () => {
     if (state.unverified) await state.loading;
     if (!stillCurrent()) return false;
-    if (affectsPublishedPoints(candidate, state.points)) {
-      const accepted = await askConfirmation("Правка сохранится в редакторе. Когда вы обновите отчёт по ссылке, читатели увидят новую версию. Прежние ответы могут относиться к предыдущей версии пункта.", {
-        title: "Изменить опубликованный чек-лист?", confirmText: "Продолжить редактирование", cancelText: "Отменить редактирование",
-      });
+    const affectsPublication = affectsPublishedPoints(candidate, state.points);
+    if (affectsPublication || confirmChange) {
+      const accepted = confirmChange ? await confirmChange(affectsPublication)
+        : await askConfirmation("Правка сохранится в редакторе. Читатели увидят её после обновления отчёта по ссылке. Прежние ответы могут относиться к предыдущей версии пункта.", {
+          title: "Изменить опубликованный чек-лист?", confirmText: "Продолжить", focusTitle: true,
+        });
       if (!stillCurrent()) return false;
       if (!accepted) { restoreFocus?.(); return false; }
+    }
+    if (affectsPublication) {
       acceptedPublishedEdits.add(state.reportId);
       try { localStorage.setItem(sharedReportPrefix(state.reportId) + "edit-consent", "yes"); } catch {}
       state.before = null;
@@ -10806,13 +10844,16 @@ function askConfirmation(message, options = {}) {
     `button ${options.danger ? "button-danger" : "button-primary"}`;
   elements.confirmModal.hidden = false;
   syncBodyModalOverflow();
-  (options.danger ? elements.cancelConfirmButton : elements.acceptConfirmButton).focus();
+  const action = options.danger ? elements.cancelConfirmButton : elements.acceptConfirmButton;
+  const initialFocus = options.focusTitle ? elements.confirmModalTitle : action;
+  initialFocus.focus({ preventScroll: true });
   return new Promise((resolve) => {
     confirmResolver = resolve;
   });
 }
 
-elements.confirmModal.addEventListener("keydown", event => maintainDialogTabOrder(event, elements.confirmModal));
+elements.confirmModal.addEventListener("keydown", event =>
+  maintainDialogTabOrder(event, elements.confirmModal, elements.confirmModalTitle));
 
 function resolveConfirmation(value) {
   if (!confirmResolver) return;

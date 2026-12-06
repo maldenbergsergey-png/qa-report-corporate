@@ -10,7 +10,7 @@
     <script src="/pwa.js?v=7" defer></script>
     <script src="/usage.js?v=2" defer></script>
     <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=217" />
+    <link rel="stylesheet" href="/styles.css?v=218" />
     <link rel="stylesheet" href="/retest-timeline.css?v=1" />
     <link rel="stylesheet" href="/share-exclusions.css?v=5" />
     <link rel="stylesheet" href="/checklist-tags.css?v=21" />
@@ -632,6 +632,19 @@
             <button class="icon-button" id="shareReportMinimize" type="button" aria-label="Свернуть публикацию" title="Свернуть публикацию" hidden><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
             <button class="icon-button" id="shareReportClose" type="button" aria-label="Закрыть"><svg class="ui-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
           </div>
+          <div class="share-report-publication-controls">
+            <label class="field" id="shareReportChooseLink" hidden>
+              <span>Выбрать публикацию</span>
+              <select id="shareReportLinkSelect"></select>
+            </label>
+            <p class="share-report-hint" id="shareReportAccess" hidden>Отчёт уже доступен. Вложения появятся по этой ссылке по мере загрузки.</p>
+            <div class="share-report-publication-actions">
+              <button class="button button-ghost share-report-update" id="shareReportUpdate" type="button" hidden>Обновить отчёт по ссылке</button>
+              <button class="button button-ghost share-report-revoke" id="shareReportRevoke" type="button" hidden>
+                <svg class="ui-icon" aria-hidden="true"><use href="#icon-unlink"></use></svg> Отозвать ссылку
+              </button>
+            </div>
+          </div>
         </header>
         <div class="share-report-body">
           <p id="shareReportHint" class="share-report-hint">Просмотр отчёта и ответы доступны после корпоративного входа.</p>
@@ -688,15 +701,9 @@
           <button class="share-report-text-action" id="shareReportSignOut" type="button" hidden>Выйти из аккаунта</button>
           <div id="shareReportLinks" class="share-report-links" hidden>
             <div class="share-report-result" id="shareReportLatest" hidden>
-              <label class="field" id="shareReportChooseLink" hidden>
-                <span>Выбрать публикацию</span>
-                <select id="shareReportLinkSelect"></select>
-              </label>
-              <p class="share-report-hint" id="shareReportAccess" hidden>Отчёт уже доступен. Вложения появятся по этой ссылке по мере загрузки.</p>
-              <button class="button button-secondary share-report-update" id="shareReportUpdate" type="button" hidden>Обновить отчёт по ссылке</button>
               <div class="share-report-preview-header">
                 <h3 id="shareReportPreviewTitle">Комментарий для отчёта</h3>
-                <button class="button button-secondary" id="shareReportCopyJira" type="button" aria-label="Копировать комментарий для отчёта" disabled>
+                <button class="button button-ghost" id="shareReportCopyJira" type="button" aria-label="Копировать комментарий для отчёта" disabled>
                   <svg class="ui-icon" aria-hidden="true"><use href="#icon-copy"></use></svg> Копировать
                 </button>
                 <button class="button button-secondary" id="shareReportRetryPreview" type="button" hidden>Загрузить ещё раз</button>
@@ -713,9 +720,6 @@
           <span id="shareReportAvailabilityStatus" class="sr-only" role="status"></span>
           <p id="sharedTagCount" class="share-report-count" role="status" hidden></p>
           <button class="button button-ghost" id="shareReportBackground" type="button" hidden>Свернуть в панель</button>
-          <button class="button button-ghost share-report-revoke" id="shareReportRevoke" type="button" hidden>
-            <svg class="ui-icon" aria-hidden="true"><use href="#icon-unlink"></use></svg> Отозвать ссылку
-          </button>
           <button class="button button-secondary" id="shareReportCopy" type="button" hidden>
             <svg class="ui-icon" aria-hidden="true"><use href="#icon-copy"></use></svg> Копировать ссылку
           </button>
@@ -1577,7 +1581,7 @@
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
     <script src="/checklist-numbering.js?v=4"></script>
-    <script src="/release-notes.js?v=232"></script>
+    <script src="/release-notes.js?v=234"></script>
     <script src="/jira-upload-client.js?v=1"></script>
     <script src="/jira-attachment-reuse.js?v=5"></script>
     <script src="/attachment-limits.js?v=1"></script>

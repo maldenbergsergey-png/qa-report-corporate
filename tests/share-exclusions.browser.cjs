@@ -200,7 +200,10 @@ async function main() {
   assert.equal(await updatedAt.isHidden(), true);
   const footer = page.locator('#shareReportFooter');
   assert.equal(await footer.locator('#shareReportOpen.button-primary').isVisible(), true);
-  const revoke = footer.getByRole('button', { name: 'Отозвать ссылку', exact: true });
+  const publicationControls = dialog.locator('.modal-header .share-report-publication-controls');
+  const revoke = publicationControls.getByRole('button', { name: 'Отозвать ссылку', exact: true });
+  const footerActions = await footer.locator('button:visible, a:visible').allTextContents();
+  assert.deepEqual(footerActions.map(label => label.trim()), ['Копировать ссылку', 'Открыть отчёт']);
   assert.equal(await revoke.isVisible(), true);
   assert.equal(await page.locator('#shareReportManage').isHidden(), true);
   await revoke.click();
@@ -214,7 +217,7 @@ async function main() {
     const dateStyle = getComputedStyle(document.getElementById('shareReportCreatedAt'));
     return authorStyle.fontSize === dateStyle.fontSize && authorStyle.color === dateStyle.color;
   }), true);
-  const update = dialog.locator('#shareReportUpdate');
+  const update = publicationControls.locator('#shareReportUpdate');
   await dialog.getByRole('button', { name: 'Изменить состав публикации', exact: true }).waitFor();
   assert.equal(await footer.isVisible(), true);
   const stored = await page.evaluate(() => sharedPublications(draft.reportId)[0]);
@@ -319,8 +322,8 @@ async function main() {
   assert.equal(await updatedAt.getAttribute('datetime'), publications.get(publication.id).updatedAt);
   assert.match(await updatedAt.locator('..').innerText(), /^Обновлён /);
   await page.locator('#shareReportPreview a').waitFor();
-  for (const width of [390, 1280]) {
-    await page.setViewportSize({ width, height: width === 390 ? 600 : 900 });
+  for (const width of [320, 390, 1280]) {
+    await page.setViewportSize({ width, height: width <= 390 ? 600 : 900 });
     const frame = await dialog.boundingBox();
     const actions = await footer.boundingBox();
     assert.ok(frame.x >= 0 && frame.x + frame.width <= width);
@@ -333,11 +336,11 @@ async function main() {
     assert.ok(updateBox.y + updateBox.height <= previewHeading.y);
     assert.ok(updateBox.x >= frame.x && updateBox.x + updateBox.width <= frame.x + frame.width);
     const revokeBox = await revoke.boundingBox();
-    const openBox = await footer.locator('#shareReportOpen').boundingBox();
     assert.ok(revokeBox.x >= frame.x && revokeBox.x + revokeBox.width <= frame.x + frame.width);
+    assert.ok(revokeBox.y + revokeBox.height <= previewHeading.y);
     if (width === 1280) {
-      assert.ok(Math.abs(revokeBox.y + revokeBox.height / 2 - openBox.y - openBox.height / 2) < 1, JSON.stringify({ revokeBox, openBox, frame }));
-      assert.ok(revokeBox.x + revokeBox.width < openBox.x);
+      assert.ok(Math.abs(revokeBox.y - updateBox.y) < 1, JSON.stringify({ revokeBox, updateBox }));
+      assert.ok(updateBox.x + updateBox.width < revokeBox.x);
     }
     assert.ok(copyComment.x > previewHeading.x);
     assert.ok(copyComment.y + copyComment.height <= actions.y);

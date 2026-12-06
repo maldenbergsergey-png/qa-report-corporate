@@ -63,8 +63,8 @@ async function main() {
     await taskTrigger.hover();
     assert.deepEqual(await taskTrigger.locator('#reportContextKey').evaluate(label => {
       const style = getComputedStyle(label);
-      return [style.color, style.textDecorationLine];
-    }), [colors.accent, 'underline']);
+      return [style.color, style.textDecorationLine, style.textUnderlineOffset];
+    }), [colors.accent, 'underline', '1px']);
     await taskTrigger.click();
     const panel = page.locator('#taskDetailsPanel');
     const issue = panel.locator('#issueUrl');
@@ -109,6 +109,28 @@ async function main() {
     await panel.getByRole('button', { name: closeName }).click();
     assert.equal(await panel.isHidden(), true);
     assert.equal(await page.locator('#reportContextEdit').evaluate(button => button === document.activeElement), true);
+  }
+  const checkboxColors = {
+    graphite: ['rgb(239, 68, 68)', 'rgb(255, 90, 90)', 'rgb(217, 64, 64)'],
+    dark: ['rgb(87, 157, 255)', 'rgb(133, 184, 255)', 'rgb(68, 127, 207)'],
+    light: ['rgb(12, 102, 228)', 'rgb(0, 85, 204)', 'rgb(0, 76, 185)'],
+  };
+  for (const [theme, [accent, hover, pressed]] of Object.entries(checkboxColors)) {
+    await page.evaluate(theme => applyTheme(theme), theme);
+    await page.click('#selectionFilterButton');
+    await page.mouse.move(0, 0);
+    const option = page.locator('#selectionFilterOptions input').first();
+    const fill = () => option.evaluate(input => getComputedStyle(input).backgroundColor);
+    assert.equal(await fill(), accent);
+    await option.hover();
+    assert.equal(await fill(), hover);
+    await page.mouse.down();
+    assert.equal(await fill(), pressed);
+    await page.mouse.up();
+    assert.equal(await option.isChecked(), false);
+    assert.equal(await page.locator('#selectionFilterAll').evaluate(input => input.indeterminate), true);
+    await page.keyboard.press('Escape');
+    assert.equal(await page.locator('#selectionFilterMenu').isHidden(), true);
   }
   await page.evaluate(() => applyTheme('graphite'));
   await page.setViewportSize({ width: 1440, height: 1000 });
@@ -331,6 +353,14 @@ async function main() {
   assert.deepEqual(await rows(), ['row-6']);
   await page.click('#selectionFilterButton');
   await page.click('#selectionFilterReset');
+  assert.equal(await page.locator('#selectionFilterCount').textContent(), '7 из 7');
+  assert.deepEqual(await rows(), ['row-6']);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#selectionFilterMenu').isHidden(), true);
+  await page.click('#selectionFilterButton');
+  assert.equal(await page.locator('#selectionFilterCount').textContent(), '1 из 7');
+  await page.click('#selectionFilterReset');
+  await page.click('#selectionFilterApply');
   assert.equal((await rows()).length, 10);
   // Change an active filter in the menu while keeping edits from rows that it hides.
   await chooseFilter(['НЕ ПРОВЕРЕНО', 'ЧАСТИЧНО ПРОВЕРЕНО']);

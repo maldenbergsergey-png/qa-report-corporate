@@ -49,34 +49,35 @@ async function main() {
   page.setDefaultTimeout(10000);
   await page.goto(origin);
   await page.waitForSelector('.cell-editor');
-  // Filled text must never filter the list opened from the arrow.
+  // Opening the field shows all configured environments directly.
   const environmentMenu = page.locator('#environmentOptions');
-  await page.click('#environmentToggle');
+  const openEnvironment = () => page.click('#reportEnvironmentButton');
+  await openEnvironment();
   await environmentMenu.locator('[data-value="STAGE"]').click();
   assert.equal(await page.locator('#environment').inputValue(), 'STAGE');
   const environmentChoices = () => environmentMenu.locator('[data-value]').evaluateAll(nodes => nodes.map(node => node.dataset.value));
-  await page.click('#environmentToggle');
+  await openEnvironment();
   assert.equal(await environmentMenu.isVisible(), true);
   assert.deepEqual(await environmentChoices(), ['DEV', 'STAGE', 'PROD']);
   assert.equal(await environmentMenu.locator('[aria-selected="true"]').getAttribute('data-value'), 'STAGE');
   await environmentMenu.locator('[data-value="PROD"]').click();
   assert.equal(await page.locator('#environment').inputValue(), 'PROD');
   assert.equal(await environmentMenu.isVisible(), false);
-  await page.click('#environmentToggle');
+  await openEnvironment();
   assert.deepEqual(await environmentChoices(), ['DEV', 'STAGE', 'PROD']);
   await page.press('#environment', 'Home'); await page.press('#environment', 'Enter');
   assert.equal(await page.locator('#environment').inputValue(), 'DEV');
-  await page.press('#environment', 'ArrowDown'); await page.press('#environment', 'ArrowDown'); await page.press('#environment', 'Enter');
+  await openEnvironment(); await page.press('#environment', 'ArrowDown'); await page.press('#environment', 'Enter');
   assert.equal(await page.locator('#environment').inputValue(), 'STAGE');
-  await page.click('#environmentToggle'); await page.press('#environment', 'ArrowDown'); await page.press('#environment', 'Escape');
+  await openEnvironment(); await page.press('#environment', 'ArrowDown'); await page.press('#environment', 'Escape');
   assert.equal(await page.locator('#environment').inputValue(), 'STAGE', 'Esc cancels the highlighted choice');
-  await page.fill('#environment', 'DE');
+  await openEnvironment(); await page.fill('#environment', 'DE');
   assert.deepEqual(await environmentChoices(), ['DEV'], 'typing filters suggestions');
-  await page.click('#environmentToggle');
+  await page.press('#environment', 'Escape'); await openEnvironment();
   assert.deepEqual(await environmentChoices(), ['DEV', 'STAGE', 'PROD'], 'arrow clears the filter without clearing input');
   assert.equal(await page.locator('#environment').inputValue(), 'DE');
   await page.press('#environment', 'Tab'); assert.equal(await environmentMenu.isVisible(), false);
-  await page.fill('#environment', 'Custom free text');
+  await openEnvironment(); await page.fill('#environment', 'Custom free text');
   assert.equal(await page.locator('.environment-options-empty').isVisible(), true);
   await page.press('#environment', 'Enter');
   assert.equal(await page.locator('#environment').inputValue(), 'Custom free text');
@@ -85,7 +86,7 @@ async function main() {
   await page.reload(); await page.waitForSelector('.cell-editor');
   await page.evaluate(() => openReportFromRoute());
   assert.equal(await page.locator('#environment').inputValue(), 'Custom free text', 'manual text survives reload');
-  await page.click('#environmentToggle'); await environmentMenu.locator('[data-value="STAGE"]').click();
+  await openEnvironment(); await environmentMenu.locator('[data-value="STAGE"]').click();
   await page.waitForFunction(() => JSON.parse(localStorage.getItem('qa-report-editor-draft-v2') || '{}').environment === 'STAGE');
   await page.reload(); await page.waitForSelector('.cell-editor');
   assert.equal(await page.locator('#environment').inputValue(), 'STAGE', 'menu choice survives reload');
@@ -94,7 +95,7 @@ async function main() {
     for (const theme of ['light', 'graphite', 'dark']) {
       await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
       for (const viewport of [{ width: 1600, height: 1000 }, { width: 390, height: 844 }]) {
-        await page.setViewportSize(viewport); await page.click('#environmentToggle');
+        await page.setViewportSize(viewport); await openEnvironment();
         assert.deepEqual(await environmentChoices(), ['DEV', 'STAGE', 'PROD']);
         assert.equal(await environmentMenu.evaluate(el => { const r = el.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight; }), true, 'dropdown fits the viewport');
         assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
@@ -111,7 +112,7 @@ async function main() {
   await touchPage.route('**/*', route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
   await touchPage.route('**/api/agent/status', route => route.fulfill({ json: { devices: [] } }));
   await touchPage.goto(origin); await touchPage.waitForSelector('.cell-editor');
-  await touchPage.locator('#environment').tap(); await touchPage.locator('#environmentToggle').tap();
+  await touchPage.locator('#reportEnvironmentButton').tap();
   await touchPage.locator('#environmentOptions [data-value="PROD"]').tap();
   assert.equal(await touchPage.locator('#environment').inputValue(), 'PROD');
   assert.equal(await touchPage.locator('#environmentOptions').isVisible(), false);
@@ -119,7 +120,7 @@ async function main() {
     localStorage.setItem('qa-report-environment-settings-v1:local', JSON.stringify(Array.from({ length: 30 }, (_, i) => 'QA-' + i)));
     renderEnvironmentOptions();
   });
-  await touchPage.locator('#environmentToggle').tap();
+  await touchPage.locator('#reportEnvironmentButton').tap();
   const bounds = await touchPage.locator('#environmentOptions').boundingBox();
   const touchClient = await touchContext.newCDPSession(touchPage);
   const x = bounds.x + bounds.width / 2, y = bounds.y + bounds.height - 20;
@@ -132,12 +133,21 @@ async function main() {
   assert.equal(await touchPage.locator('#environment').inputValue(), 'QA-29');
   await touchContext.close();
   await page.click('#settingsButton');
-  const panels = corporate ? ['checklist', 'columns', 'environments', 'projects', 'history', 'connect', 'jira', 'appearance'] : ['checklist', 'columns', 'environments', 'projects', 'history', 'files', 'bugs', 'connect', 'jira', 'eva', 'appearance'];
+  const panels = corporate
+    ? ['checklist', 'columns', 'tags', 'environments', 'projects', 'connect', 'jira', 'appearance']
+    : ['checklist', 'columns', 'tags', 'environments', 'projects', 'bugs', 'connect', 'jira', 'eva', 'appearance'];
   assert.deepEqual(await page.locator('.settings-sidebar [data-settings-section]').evaluateAll(nodes => nodes.map(n => n.dataset.settingsSection)), panels);
   assert.equal(await page.locator('[data-settings-section="pinning"]').count(), 0);
   assert.equal(await page.locator('[data-settings-panel="pinning"]').count(), 0);
   const modal = page.locator('.settings-modal');
   const content = page.locator('#settingsContent');
+  await page.locator('#closeJiraSettingsButton').focus();
+  await page.keyboard.press('Shift+Tab');
+  assert.equal(await page.locator('#saveJiraSettingsButton').evaluate(button => button === document.activeElement), true);
+  await page.keyboard.press('Tab');
+  assert.equal(await page.locator('#closeJiraSettingsButton').evaluate(button => button === document.activeElement), true);
+  assert.equal(await page.locator('#pinNumberColumn').getAttribute('role'), 'switch');
+
   const select = key => page.click(`[data-settings-section="${key}"]`);
   const geometry = () => page.evaluate(() => {
     const rect = selector => {
@@ -157,7 +167,7 @@ async function main() {
       assert(expected.modal.x >= 0 && expected.modal.y >= 0);
       assert(expected.modal.x + expected.modal.width <= viewport.width);
       assert(expected.modal.y + expected.modal.height <= viewport.height);
-      const margin = viewport.width <= 820 ? 24 : 64;
+      const margin = viewport.width <= 820 ? 32 : 64;
       assert.equal(expected.modal.width, Math.min(viewport.width - margin, 1040));
       assert.equal(expected.modal.height, Math.min(viewport.height - margin, viewport.width <= 820 ? viewport.height : 900));
       for (const key of panels) {
@@ -217,8 +227,9 @@ async function main() {
   assert.equal(await page.locator('#environment').inputValue(), reportEnvironment);
   await page.click('#closeJiraSettingsButton'); await page.reload(); await page.waitForSelector('.cell-editor');
   assert.deepEqual(await choices(), ['Sandbox', 'QA', 'UAT']);
-  await page.locator('#environment').focus();
+  await openEnvironment();
   assert.deepEqual(await choices(), ['Sandbox', 'QA', 'UAT'], 'the current STAGE value does not restore a deleted preset');
+  await page.press('#environment', 'Escape');
   await page.click('#settingsButton'); await select('environments');
   await environmentInputs.nth(1).fill('sandbox'); await page.click('#saveJiraSettingsButton');
   assert.equal(await page.locator('.settings-save-label').textContent(), 'Сохранить');
@@ -232,9 +243,9 @@ async function main() {
   await page.click('#settingsButton'); await select('environments');
   await page.fill('#newEnvironmentName', 'QA'); await page.click('#addEnvironment'); await page.click('#saveJiraSettingsButton');
   await page.click('#closeJiraSettingsButton');
-  await page.fill('#environment', 'QA'); await page.locator('#environment').blur();
+  await openEnvironment(); await page.fill('#environment', 'QA'); await page.press('#environment', 'Escape');
   assert.equal(await page.locator('#environment').inputValue(), 'QA');
-  await page.click('#environmentToggle');
+  await openEnvironment();
   assert.deepEqual(await environmentChoices(), ['QA'], 'saved settings update the dropdown');
   await page.press('#environment', 'Escape');
   await page.click('.section-header-table .column-menu-button');
@@ -267,8 +278,10 @@ async function main() {
   await page.locator('#pinNumberColumn').setChecked(!oldPin);
   await page.click('#addDefaultColumn');
   await page.locator('#defaultColumnsList input').last().fill('Settings regression column');
-  await select('history');
-  await page.uncheck('#cloudHistoryEnabled');
+  if (await page.locator('[data-settings-section="history"]').count()) {
+    await select('history');
+    await page.uncheck('#cloudHistoryEnabled');
+  }
   if (!corporate) {
     await select('bugs');
     await page.fill('#bugSystemPrompt', 'Synthetic settings prompt');

@@ -6125,7 +6125,6 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
 #selectionFilterOptions label:hover { background: var(--line-soft); }
 #selectionFilterOptions label:has(input:focus-visible) { background: var(--button-secondary-bg); }
 #selectionFilterOptions .summary-color { width: 8px; height: 8px; flex-shrink: 0; border-radius: 50%; }
-#selectionFilterMenu .selection-checkbox { width: 16px; height: 16px; accent-color: #626e80; }
 #selectionFilterMenu .selection-menu-footer { flex: none; margin-top: 0; padding-top: 12px; }
 #selectionFilterMenu .button-primary { border-radius: var(--radius-control); }
 #reportStatusFilterSummary { flex: 0 0 auto; color: var(--muted); white-space: nowrap; }
@@ -6386,7 +6385,7 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
 .context-trigger .ui-icon { width: 16px; height: 16px; flex: none; color: var(--muted); }
 .context-trigger:hover { color: var(--blue); }
 .context-task-trigger, .context-task-trigger:hover { color: var(--button-primary-bg); }
-.context-task-trigger:hover #reportContextKey { text-decoration: underline; text-underline-offset: 3px; }
+.context-task-trigger:is(:hover, :focus-visible) #reportContextKey { text-decoration: underline; text-underline-offset: 1px; }
 #reportContextKey { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #reportContextTitle { display: none; flex: 0 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 650; line-height: 20px; }
 .report-editor-dock.is-stuck #reportContextTitle:not([hidden]) { display: block; }

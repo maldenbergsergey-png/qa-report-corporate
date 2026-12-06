@@ -203,9 +203,6 @@
 #bugReportModal .bug-connection-status { color: var(--green); }
 #bugReportModal input:not([type="checkbox"]):not([type="radio"]), #bugReportModal select { border: 1px solid var(--line); }
 #bugReportModal select:not([multiple]) { background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' viewBox='0 0 16 16'%3E%3Cpath d='m4 6 4 4 4-4' fill='none' stroke='%237f8b9d' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E"); background-position: right 14px center; background-size: 16px; background-repeat: no-repeat; }
-#bugReportModal .button-secondary { border: 1px solid var(--line); color: var(--ink); background: var(--surface-strong); font-weight: 500; }
-#bugReportModal .button-secondary:hover { background: color-mix(in srgb, var(--ink) 8%, var(--surface-strong)); }
-#bugReportModal .bug-draft-ready .button-secondary { background: transparent; }
 #bugReportModal #editBugPrompt { color: #2899ff; border-color: #2899ff70; background: #2899ff09; }
 #bugReportModal .bug-draft-caption > .ui-icon { padding: 4px; background: var(--green); border-radius: 50%; color: white; }
 #bugReportModal [data-bug-text-section="steps"] textarea, #bugReportModal textarea[data-bug-section="steps"] { height: 160px; }

@@ -2728,27 +2728,40 @@ function getSectionTableWidth(section) {
   return Math.max(56, ChecklistNumbering.columnWidth(draft)) + 164 + 40 + (selectionMode ? 44 : 0) + section.columns.filter(column => column.type !== "tags" || window.QaReportTags.editorScope.showTags).reduce((sum, item) => sum + (Number(item.width) || 240), 0);
 }
 
-function positionEditorPopover(trigger, panel) {
-  const margin = 12;
+function positionEditorPopover(trigger, panel, { alignEnd = false, sheet = false } = {}) {
+  const margin = 16;
   const gap = 8;
   const viewportWidth = document.documentElement.clientWidth;
+  const viewportHeight = document.documentElement.clientHeight;
   const anchor = trigger.getBoundingClientRect();
-  const viewportTop = editorTopbar.getBoundingClientRect().bottom + margin;
-  panel.style.maxHeight = `${Math.max(0, Math.min(520, innerHeight - viewportTop - margin))}px`;
+  const viewportTop = sheet ? margin : editorTopbar.getBoundingClientRect().bottom + margin;
+  panel.style.maxHeight = `${Math.max(0, Math.min(520, viewportHeight - viewportTop - margin))}px`;
   const { width, height } = panel.getBoundingClientRect();
   const below = anchor.bottom + gap;
   const above = anchor.top - height - gap;
   // Prefer the space below the trigger, then above, then fit over the document.
-  const top = below + height > innerHeight - margin && above >= viewportTop ? above : below;
-  panel.style.left = `${Math.max(margin, Math.min(anchor.left, viewportWidth - width - margin))}px`;
-  panel.style.top = `${Math.max(viewportTop, Math.min(top, innerHeight - height - margin))}px`;
+  const top = sheet ? viewportHeight - height - margin
+    : below + height > viewportHeight - margin && above >= viewportTop ? above : below;
+  const left = sheet ? (viewportWidth - width) / 2 : alignEnd ? anchor.right - width : anchor.left;
+  panel.style.left = `${Math.max(margin, Math.min(left, viewportWidth - width - margin))}px`;
+  panel.style.top = `${Math.max(viewportTop, Math.min(top, viewportHeight - height - margin))}px`;
 }
 
 function updateSelectionMenuLayout() {
   for (const name of ["Status", "Filter", "Move"]) {
     const menu = selectionUi[`${name}Menu`];
-    if (!menu.hidden) positionEditorPopover(selectionUi[`${name}Button`], menu);
+    if (!menu.hidden) positionEditorPopover(selectionUi[`${name}Button`], menu, {
+      sheet: name === "Filter" && window.matchMedia("(max-width: 600px)").matches,
+    });
   }
+}
+
+function updateContextPanelLayout() {
+  const openPanelId = contextPanels.find(id => !document.getElementById(id).hidden);
+  if (!openPanelId) return;
+  const panel = document.getElementById(openPanelId);
+  const trigger = document.querySelector(`[aria-controls="${openPanelId}"]`);
+  positionEditorPopover(trigger, panel, { alignEnd: openPanelId !== "taskDetailsPanel" });
 }
 
 function updateStickyOffsets() {
@@ -2768,6 +2781,7 @@ function updateStickyOffsets() {
   const stickyTop = Math.max(0, dockBottom) + (!introQuickToggle.hidden && introQuickPanel.hidden ? 16 : !introQuickPanel.hidden ? 4 : 8);
   document.documentElement.style.setProperty("--section-sticky-top", `${stickyTop}px`);
   updateSelectionMenuLayout();
+  updateContextPanelLayout();
   elements.sections?.querySelectorAll(".section-sticky-block").forEach((stickyBlock) => {
     const rect = stickyBlock.getBoundingClientRect();
     const isPushedOut = rect.top < stickyTop - 1;
@@ -4541,7 +4555,25 @@ async function disconnectJira(instanceId) {
   await loadJiraConnections();
 }
 
+let settingsReturnFocus;
+function maintainDialogTabOrder(event, dialog) {
+  if (event.key !== "Tab") return;
+  const items = [...dialog.querySelectorAll("a[href], button, input, select, textarea, summary, [tabindex]")]
+    .filter(item => item.tabIndex >= 0 && !item.matches(":disabled, [aria-disabled='true']") &&
+      item.getClientRects().length && getComputedStyle(item).visibility === "visible");
+  const first = items[0], last = items.at(-1);
+  if (!first) return;
+  if (event.shiftKey && (document.activeElement === first || !dialog.contains(document.activeElement))) {
+    event.preventDefault();
+    last.focus();
+  } else if (!event.shiftKey && document.activeElement === last) {
+    event.preventDefault();
+    first.focus();
+  }
+}
+
 function openJiraSettings() {
+  if (elements.jiraSettingsModal.hidden) settingsReturnFocus = document.activeElement;
   tagLibrarySettings = null;
   fillChecklistSettingsForm();
   fillEnvironmentSettingsForm();
@@ -4551,13 +4583,19 @@ function openJiraSettings() {
   setSettingsSavedState(false);
   elements.jiraSettingsModal.hidden = false;
   syncBodyModalOverflow();
+  elements.jiraSettingsModal.querySelector(".settings-nav-item.active")?.focus({ preventScroll: true });
   loadJiraConnections();
 }
+
+elements.jiraSettingsModal.addEventListener("keydown", event => maintainDialogTabOrder(event, elements.jiraSettingsModal));
 
 function closeJiraSettings() {
   projectSettingsRequestId++;
   elements.jiraSettingsModal.hidden = true;
   syncBodyModalOverflow();
+  const target = settingsReturnFocus?.getClientRects().length ? settingsReturnFocus : document.getElementById("reportMenuButton");
+  target?.focus({ preventScroll: true });
+  settingsReturnFocus = null;
 }
 
 function saveJiraSettings() {
@@ -10220,8 +10258,10 @@ function toggleHeaderDropdown(button, menu) {
   if (willOpen) enabledHeaderMenuItems(menu)[0]?.focus();
 }
 
+let confirmationReturnFocus;
 function askConfirmation(message, options = {}) {
   if (confirmResolver) confirmResolver(false);
+  if (elements.confirmModal.hidden) confirmationReturnFocus = document.activeElement;
   elements.confirmModalTitle.textContent = options.title || "Подтвердите действие";
   elements.confirmModalMessage.textContent = message;
   elements.acceptConfirmButton.textContent = options.confirmText || "Подтвердить";
@@ -10232,11 +10272,13 @@ function askConfirmation(message, options = {}) {
     `button ${options.danger ? "button-danger" : "button-primary"}`;
   elements.confirmModal.hidden = false;
   syncBodyModalOverflow();
-  elements.acceptConfirmButton.focus();
+  (options.danger ? elements.cancelConfirmButton : elements.acceptConfirmButton).focus();
   return new Promise((resolve) => {
     confirmResolver = resolve;
   });
 }
+
+elements.confirmModal.addEventListener("keydown", event => maintainDialogTabOrder(event, elements.confirmModal));
 
 function resolveConfirmation(value) {
   if (!confirmResolver) return;
@@ -10244,6 +10286,8 @@ function resolveConfirmation(value) {
   confirmResolver = null;
   elements.confirmModal.hidden = true;
   syncBodyModalOverflow();
+  if (confirmationReturnFocus?.getClientRects().length) confirmationReturnFocus.focus({ preventScroll: true });
+  confirmationReturnFocus = null;
   resolve(value);
 }
 
@@ -10283,6 +10327,7 @@ function openContextPanel(id) {
     panel.hidden = name !== id;
     button.setAttribute("aria-expanded", String(name === id));
   }
+  if (id) updateContextPanelLayout();
 }
 
 function setReportHeaderCollapsed(collapsed, animate = false) {
@@ -10555,6 +10600,10 @@ function closeReportStatusFilter() {
   selectionUi.FilterButton.focus({ preventScroll: true });
 }
 selectionUi.FilterClose.addEventListener("click", closeReportStatusFilter);
+selectionUi.FilterMenu.addEventListener("focusout", event => {
+  if (event.relatedTarget && !selectionUi.FilterMenu.contains(event.relatedTarget) &&
+      event.relatedTarget !== selectionUi.FilterButton) closeSelectionMenus();
+});
 selectionUi.FilterOptions.addEventListener("change", updateReportStatusFilterOptions);
 selectionUi.FilterAll.addEventListener("change", () => {
   selectionUi.FilterOptions.querySelectorAll("input").forEach(input => { input.checked = selectionUi.FilterAll.checked; });
@@ -10564,7 +10613,10 @@ selectionUi.FilterApply.addEventListener("click", () => {
   setReportStatusFilter(new Set([...selectionUi.FilterOptions.querySelectorAll("input:checked")].map(input => input.value)));
   selectionUi.FilterButton.focus();
 });
-selectionUi.FilterReset.addEventListener("click", () => { setReportStatusFilter(null); selectionUi.FilterButton.focus(); });
+selectionUi.FilterReset.addEventListener("click", () => {
+  selectionUi.FilterOptions.querySelectorAll("input").forEach(input => { input.checked = true; });
+  updateReportStatusFilterOptions();
+});
 document.getElementById("resetReportStatusFilter").addEventListener("click", () => {
   const tags = window.QaReportTags;
   tags.editorScope = tags.scope({ showTags: tags.editorScope.showTags });

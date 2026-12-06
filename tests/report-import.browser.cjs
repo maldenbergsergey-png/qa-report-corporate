@@ -78,7 +78,7 @@ async function main() {
   });
   const validFile = { name: 'regression-27-09.report', mimeType: 'application/octet-stream', buffer: Buffer.from(packed.bytes) };
   await page.click('#importButton');
-  assert.equal(await page.locator('.import-source-tab').count(), 3);
+  assert.equal(await page.locator('#importModal .import-source-tab').count(), 3);
   const desktop = await geometry();
   await page.fill('#importMarkup', 'Длинная строка\n'.repeat(1000));
   assert.deepEqual(await geometry(), desktop);

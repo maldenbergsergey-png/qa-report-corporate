@@ -64,9 +64,18 @@ async function fixture(t, { legacy = false, intercept, publisherIdentity } = {})
   return { connect, url, publication, read, json, origin, db, race: fn => { concurrentWrite = fn; } };
 }
 async function chooseAnswerView(page, mode) {
-  const settings = page.locator("#report-toolbar-settings");
-  if (await settings.isVisible() && await settings.getAttribute("open") === null) await settings.locator(":scope > summary").click();
-  await page.locator(`button[data-answer-view="${mode}"]`).click();
+  const selector = 'button[data-answer-view="' + mode + '"]';
+  const button = page.locator(selector);
+  await page.waitForFunction(selector => {
+    const control = document.querySelector(selector);
+    const settings = control?.closest("#report-toolbar-settings");
+    return Boolean((settings || control)?.getClientRects().length);
+  }, selector);
+  if (!await button.isVisible()) {
+    const settings = page.locator("#report-toolbar-settings");
+    if (await settings.getAttribute("open") === null) await settings.locator(":scope > summary").click();
+  }
+  await button.click();
 }
 
 module.exports = { fixture, chooseAnswerView };

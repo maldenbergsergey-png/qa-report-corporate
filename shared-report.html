@@ -16,6 +16,7 @@
     <link rel="stylesheet" href="/dialog-controls.css?v=2&amp;view=shared" />
     <link rel="stylesheet" href="/mcp-settings.css?v=6&amp;view=shared" />
     <link rel="stylesheet" href="/ui-radius.css?v=1&amp;view=shared" />
+    <link rel="stylesheet" href="/ui-kit.css?v=1&amp;view=shared" />
     <link rel="stylesheet" href="/retest-timeline.css?v=1&amp;view=shared" />
     <script src="/file-preview.js?v=4&amp;view=shared" defer></script>
     <script src="/shared-comment-editor.js?v=3&amp;view=shared" defer></script>
@@ -29,7 +30,7 @@
     <script src="/retest.js?v=5&amp;view=shared" defer></script>
     <script src="/shared-report.js?v=63&amp;view=shared" defer></script>
   </head>
-  <body>
+  <body class="qa-ui">
     <main>
       <div class="report-page-state" id="page-state" role="status">
         <div id="report-loading">
@@ -66,8 +67,8 @@
                   </button>
                   <div id="shared-theme-menu" role="group" aria-label="Тема оформления" hidden>
                     <button type="button" data-report-theme="light" aria-pressed="false">Светлая</button>
-                    <button type="button" data-report-theme="dark" aria-pressed="false">Тёмная</button>
                     <button type="button" data-report-theme="graphite" aria-pressed="false">Графитовая</button>
+                    <button type="button" data-report-theme="dark" aria-pressed="false">Тёмная</button>
                   </div>
                 </div>
               </div>
@@ -235,7 +236,7 @@
     <dialog id="shared-mcp-dialog" class="modal mcp-dialog shared-mcp-dialog" aria-labelledby="shared-mcp-title">
       <header class="modal-header">
         <h2 id="shared-mcp-title">Подключить ИИ к отчёту</h2>
-        <button class="icon-button" id="shared-mcp-close" type="button" aria-label="Закрыть подключение">×</button>
+        <button class="icon-button" id="shared-mcp-close" type="button" aria-label="Закрыть подключение"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18"/></svg></button>
       </header>
       <div class="mcp-settings-body">
         <p id="shared-mcp-permission"></p>

@@ -58,10 +58,16 @@ async function main() {
     const issue = panel.locator('#issueUrl');
     const fetch = panel.getByRole('button', { name: 'Получить данные' });
     assert.equal(await fetch.isDisabled(), true);
-    assert.equal(await issue.evaluate(input => input === document.activeElement && getComputedStyle(input).outlineColor === 'rgb(79, 140, 255)'), true);
+    assert.deepEqual(await issue.evaluate(input => {
+      const focusStyle = getComputedStyle(input);
+      return [input === document.activeElement, focusStyle.outlineColor, focusStyle.outlineOffset];
+    }), [true, 'rgb(79, 140, 255)', '-2px']);
     assert.equal(await panel.locator('.context-done').evaluate(button => getComputedStyle(button).backgroundColor), 'rgb(79, 140, 255)');
     await issue.fill('QA-123');
     assert.equal(await fetch.isEnabled(), true);
+    const [fieldBox, buttonBox] = await Promise.all([issue.boundingBox(), fetch.boundingBox()]);
+    assert.equal(fieldBox.height, buttonBox.height);
+    if (width === 1440) assert.equal(fieldBox.y, buttonBox.y);
     assert.ok(await panel.evaluate(element => {
       const bounds = element.getBoundingClientRect();
       return bounds.left >= 0 && bounds.right <= innerWidth && element.scrollWidth <= element.clientWidth + 1;

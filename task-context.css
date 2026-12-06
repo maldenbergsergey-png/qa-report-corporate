@@ -11,6 +11,7 @@
   outline-offset: 1px;
   box-shadow: none;
 }
+#taskDetailsPanel input:focus { outline-offset: -2px; }
 #taskDetailsPanel .field input[aria-invalid="true"] { border-color: var(--red); }
 #taskDetailsPanel .field input[aria-invalid="true"]:focus { outline-color: var(--red); }
 .task-context-fetch { white-space: nowrap; }

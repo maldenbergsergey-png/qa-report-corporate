@@ -55,7 +55,7 @@ async function main() {
   let finishHistoryRequest;
   const blocked = new Promise(resolve => { finishHistoryRequest = resolve; });
   await context.route(historyUrl, async route => { await blocked; await route.continue(); }, { times: 1 });
-  await history.locator("summary").click();
+  await page.getByRole("button", { name: "История ответа", exact: true }).click();
   await historySpinner.waitFor();
   assert.equal(await historyNotice.getAttribute("class"), "answer-history-notice visually-hidden");
   assert.equal(await refreshHistory.isDisabled(), true);
@@ -73,6 +73,7 @@ async function main() {
   assert.equal(await historyNotice.getAttribute("data-empty"), null);
   await refreshHistory.click();
   await historyNotice.filter({ hasText: "Версий пока нет." }).waitFor();
+  await history.getByRole("button", { name: "Закрыть", exact: true }).click();
 
   const cases = [
     ["partially_fixed", "Частично исправлено", "warning"],

@@ -54,7 +54,7 @@ async function main() {
   await dialog.getByRole("table").waitFor();
   assert.match(await dialog.textContent(), /Форма не открывается/);
   assert.doesNotMatch(await dialog.textContent(), /Новая формулировка/);
-  assert.equal(await page.locator(".answer-history").getAttribute("open"), null);
+  assert.equal(await page.locator(".answer-history").count(), 0);
   assert.ok(await dialog.evaluate(node => node.getBoundingClientRect().height <= innerHeight * .79));
   assert.ok(await snapshotTableScroll.evaluate(node => node.scrollHeight > node.clientHeight));
   await page.screenshot({ path: path.join(directory, "snapshot-dialog-desktop.png") });
@@ -77,7 +77,7 @@ async function main() {
   await page.reload(); await comment.waitFor();
   assert.equal((await f.read()).data.report.sections[0].rows[0].pointId, initialPoint.pointId);
   assert.equal(await comment.textContent(), "Локальный черновик после изменения пункта");
-  await page.locator(".answer-history summary").click();
+  await page.getByRole("button", { name: "История ответа", exact: true }).click();
   const original = page.locator(".answer-version").filter({ hasText: "Исходное пояснение" });
   await original.waitFor();
   const openHistoricalSnapshot = original.getByRole("button", { name: "Открыть снимок пункта", exact: true });

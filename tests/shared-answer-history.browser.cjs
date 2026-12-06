@@ -25,12 +25,22 @@ async function main() {
   const page = await context.newPage();
   page.setDefaultTimeout(10000);
   await page.clock.install();
+  let historyRequests = 0;
+  page.on("request", request => { if (new URL(request.url()).pathname.endsWith("/answer-history")) historyRequests++; });
   page.on("pageerror", error => errors.push(error.message));
   const url = f.url(f.publication.replyToken);
   await page.goto(url);
   const comment = page.getByRole("textbox", { name: "Комментарий к пункту 1.1", exact: true });
+  const openHistory = page.getByRole("button", { name: "История ответа", exact: true });
+  const history = page.getByRole("dialog", { name: "История ответа", exact: true });
   await comment.waitFor();
-  await page.locator(".answer-history summary").click();
+  assert.equal(await history.count(), 0);
+  assert.equal(historyRequests, 0);
+  assert.equal(await openHistory.evaluate(node => node.closest(".answer-comment-editor") === null), true);
+  assert.equal(await openHistory.evaluate(node => getComputedStyle(node).opacity), "0");
+  await openHistory.press("Enter");
+  await history.waitFor();
+  assert.equal(await history.evaluate(node => node.parentElement === document.body), true);
   await page.locator(".answer-version").filter({ hasText: original }).waitFor();
   assert.equal(await page.locator(".answer-version").count(), 2);
   const restore = page.getByRole("button", { name: "Восстановить версию 1 ответа пункта 1.1", exact: true });
@@ -41,6 +51,9 @@ async function main() {
   assert.equal((await f.read()).data.report.answers[0].comment, original);
   await page.waitForFunction(() => document.querySelectorAll(".answer-version").length === 3);
   assert.equal(await page.locator(".answer-version").count(), 3);
+  await page.keyboard.press("Escape");
+  await history.waitFor({ state: "detached" });
+  assert.equal(await openHistory.evaluate(node => document.activeElement === node), true);
   await page.reload();
   await comment.waitFor();
   assert.equal(await comment.textContent(), original);
@@ -68,7 +81,8 @@ async function main() {
   await comment.blur();
   await cleared;
   await chooseAnswerView(page, "table");
-  await page.locator(".answer-history summary").click();
+  assert.equal(await openHistory.evaluate(node => node.closest(".answer-comment-editor") === null), true);
+  await openHistory.click();
   await restore.waitFor();
   let race = true;
   await context.route("**/restore-answer", async route => {
@@ -80,20 +94,24 @@ async function main() {
     await route.continue();
   });
   await restore.click();
+  await history.waitFor({ state: "detached" });
   await page.getByRole("button", { name: "Загрузить сохранённый ответ", exact: true }).waitFor();
   assert.equal((await f.read()).data.report.answers[0].comment, "Ответ другого участника");
   await page.getByRole("button", { name: "Загрузить сохранённый ответ", exact: true }).click();
   assert.equal(await comment.textContent(), "Ответ другого участника");
-  await page.getByRole("button", { name: "Обновить историю", exact: true }).click();
+  await openHistory.click();
   await page.locator(".answer-version").filter({ hasText: "Ответ другого участника" }).waitFor();
+  await history.getByRole("button", { name: "Закрыть", exact: true }).click();
   await page.setViewportSize({ width: 390, height: 850 });
   await chooseAnswerView(page, "side");
+  await openHistory.click();
   await restore.click();
   await page.waitForFunction(text => document.querySelector(".answer-comment-input").textContent === text &&
     document.querySelector("#saveState").dataset.state === "saved", original);
   await page.screenshot({ path: path.join(directory, "history-mobile.png") });
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.screenshot({ path: path.join(directory, "history-desktop.png") });
+  await history.getByRole("button", { name: "Закрыть", exact: true }).click();
 
   await comment.click();
   const fileSaved = page.waitForResponse(response => response.url().endsWith("/answers") && response.ok());
@@ -134,6 +152,7 @@ async function main() {
   await page.goto(f.url(f.publication.readToken));
   await page.locator("#report").waitFor();
   assert.equal(await page.locator(".answer-history").count(), 0);
+  assert.equal(await openHistory.count(), 0);
   assert.deepEqual(errors, []);
   console.log("Answer history: grouped edits, close protection, attachments, clearing, restore, reload, conflict, both layouts, mobile and read-only passed. Screenshots: " + directory);
 }

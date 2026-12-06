@@ -143,13 +143,13 @@ async function main() {
   assert.ok(side.width > 150);
   assert.ok(Math.abs(side.width / 2 - side.height) <= 1);
   assert.match(await field.textContent(), /Комментарий к проверке/);
-  const history = panel.locator(".answer-history");
-  await history.locator("summary").click();
+  const history = page.getByRole("dialog", { name: "История ответа", exact: true });
+  await page.getByRole("button", { name: "История ответа", exact: true }).click();
   const historyImage = history.getByRole("button", { name: "Открыть проверка.png", exact: true }).first();
   await historyImage.locator(".answer-image-expand").waitFor();
   const historySize = await historyImage.boundingBox();
   assert.deepEqual([historySize.width, historySize.height], [144, 80]);
-  await history.locator("summary").click();
+  await history.getByRole("button", { name: "Закрыть", exact: true }).click();
   await page.setViewportSize({ width: 390, height: 850 });
   await openImage.scrollIntoViewIfNeeded();
   await remove("проверка.png").waitFor();

@@ -188,7 +188,7 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 .correction-comment.is-editable:hover { background: color-mix(in srgb, currentColor 5%, transparent); }
 .correction-status.is-editable select:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
 .correction-comment.is-editable { height: 1px; }
-.correction-comment.is-editable:focus-within:not(:has(.answer-history :focus)) { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
+.correction-comment.is-editable:focus-within { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
 .answer-comment-editor { display: flex; flex-direction: column; min-height: 100%; }
 .answer-comment-field { display: flex; min-width: 0; flex: 1 0 auto; }
 .answer-comment-input {
@@ -256,17 +256,26 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 .comment-editor-link-fields input { min-width: 0; width: min(20ch, 100%); }
 .answer-comment-editor > :is(button, .conflict) { margin-inline: 9px; margin-bottom: 8px; }
 .answer-comment-editor > button { align-self: flex-start; }
-.answer-history { margin: 8px 9px; min-width: 0; font-size: .8rem; }
-.answer-history summary { cursor: pointer; color: var(--muted); padding-block: 6px; user-select: none; }
-.answer-history-spinner.shared-spinner { width: 12px; height: 12px; margin-inline-start: 6px; vertical-align: -1px; }
+.answer-comment-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+.answer-comment-heading > .retest-field-label { margin: 0; }
+.answer-comment-heading-legacy { justify-content: flex-end; padding-inline: 8px; }
+.answer-comment-heading-legacy:empty, #answer-panel-comment-actions:empty { display: none; }
+.answer-comment-heading .answer-history-trigger { width: 24px; height: 24px; vertical-align: middle; }
+@media (hover: hover) {
+  .answer-history-trigger { opacity: 0; }
+  .answer-comment-heading:hover .answer-history-trigger, .answer-history-trigger:focus-visible { opacity: 1; }
+}
+.answer-history .modal-header { gap: 8px; padding: 12px 16px; }
+.answer-history h2 { font-size: 1.1rem; }
+.answer-history-body { min-height: 0; overflow: auto; overscroll-behavior: contain; padding: 8px 16px 12px; }
+.answer-history-spinner.shared-spinner { width: 12px; height: 12px; margin-inline-start: 8px; vertical-align: 1px; }
 .answer-history-notice { color: var(--muted); margin: 6px 0; }
 .answer-history-notice[data-empty] { font-size: .75rem; margin-block: 2px 4px; }
-.answer-history-list { max-height: 360px; overflow: auto; }
 .answer-version { padding: 10px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .answer-version p { margin: 0 0 6px; }
 .answer-version-heading { font-weight: 650; }
 .answer-version .answer-comment-view { margin-block: 8px; }
-.answer-history button { min-height: 32px; font-size: .8rem; margin: 4px 4px 0 0; }
+.answer-history-body button { min-height: 32px; font-size: .8rem; margin: 4px 4px 0 0; }
 .qa-ui .answer-history .answer-history-refresh {
   --ui-button-text: var(--muted);
   min-height: 28px;
@@ -292,7 +301,8 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
   font-weight: 650;
   white-space: normal;
 }
-:is(#point-snapshot-dialog, #publication-changes) {
+:is(#point-snapshot-dialog, #publication-changes),
+.answer-history {
   width: min(76rem, calc(100% - 32px));
   max-width: none;
   max-height: min(78dvh, calc(100dvh - 32px));
@@ -305,8 +315,9 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
   background: var(--surface);
   box-shadow: 0 24px 72px #0006;
 }
-:is(#point-snapshot-dialog, #publication-changes)[open] { display: flex; flex-direction: column; }
-:is(#point-snapshot-dialog, #publication-changes, #workflow-dialog)::backdrop { background: rgb(12 17 26 / 54%); backdrop-filter: blur(3px); }
+.answer-history { width: min(560px, calc(100% - 24px)); max-height: min(80dvh, 640px); font-size: .85rem; }
+:is(#point-snapshot-dialog, #publication-changes, .answer-history)[open] { display: flex; flex-direction: column; }
+:is(#point-snapshot-dialog, #publication-changes, #workflow-dialog, .answer-history)::backdrop { background: rgb(12 17 26 / 54%); backdrop-filter: blur(3px); }
 #publication-update:not([hidden]) {
   position: absolute;
   z-index: 10;
@@ -737,7 +748,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
   .toolbar .save-dot { forced-color-adjust: none; }
   .correction-status.is-editable:not(:has(.field-select-trigger))::after { display: none; }
   .correction-status.is-editable select { appearance: auto; }
-  .correction-comment.is-editable:focus-within:not(:has(.answer-history :focus)) { outline: 2px solid Highlight; outline-offset: -2px; }
+  .correction-comment.is-editable:focus-within { outline: 2px solid Highlight; outline-offset: -2px; }
 }
 
 /* The report keeps one toolbar and one scrollport in both answer layouts. */
@@ -828,7 +839,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .qa-report-view .correction-comment.is-editable { height: 1px; cursor: text; }
 .answer-comment-editor { height: 100%; }
 .answer-comment-input { flex: 1; }
-.qa-report-view .correction-comment.is-editable:focus-within:not(:has(.answer-history :focus)) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.qa-report-view .correction-comment.is-editable:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
 .qa-report-view.keyboard-navigation .correction-status.is-editable:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
 .correction-status.is-editable select:focus-visible { outline: none; }
 .answer-panel { min-height: 0; min-width: 0; overflow: auto; margin: 12px 16px 16px 0; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; }
@@ -839,7 +850,8 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .answer-panel-fields[hidden] { display: none !important; }
 .answer-panel-fields[data-tone] { display: grid; gap: 20px; margin-top: 20px; padding: 0; color: var(--text); background: transparent; }
 .answer-panel-field { min-width: 0; }
-.answer-panel-field > label { display: block; margin-bottom: 7px; color: var(--text); font-size: .8rem; }
+.answer-panel-field > :is(label, .answer-comment-heading) { margin-bottom: 7px; color: var(--text); font-size: .8rem; }
+.answer-panel-field > label { display: block; }
 .answer-status-slot select { width: 100%; min-height: 38px; padding: 7px 34px 7px 9px; appearance: none; background: transparent; border: 1px solid var(--line); border-radius: 6px; }
 .answer-status-slot { position: relative; border-radius: 6px; }
 .answer-status-slot:has(select:not([hidden]))::after { content: ""; position: absolute; inset-inline-end: 14px; top: 50%; width: 7px; height: 7px; border: solid currentColor; border-width: 0 1.5px 1.5px 0; transform: translateY(-70%) rotate(45deg); pointer-events: none; }
@@ -857,7 +869,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .answer-comment-slot .answer-comment-editor .answer-comment-input { --answer-comment-min-height: 108px; }
 .answer-comment-slot .answer-comment-editor .answer-comment-input.is-resized { height: auto !important; }
 .answer-comment-slot .answer-comment-editor > .answer-comment-resize { display: none; }
-.answer-comment-slot .answer-comment-editor:focus-within:not(:has(.answer-history :focus)) { outline: 2px solid var(--accent); outline-offset: -2px; }
+.answer-comment-slot .answer-comment-editor:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
 .answer-comment-slot .answer-comment-view { padding: 8px 9px; }
 .answer-panel-help { margin: 18px 0 0; color: var(--muted); font-size: .78rem; }
 .report-filter-panel { width: 275px; max-width: calc(100vw - 24px); max-height: min(65dvh, 520px); }

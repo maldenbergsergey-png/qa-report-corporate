@@ -178,6 +178,7 @@
   const answerPanel = document.getElementById("answer-panel");
   const panelStatus = document.getElementById("answer-panel-status");
   const panelComment = document.getElementById("answer-panel-comment");
+  const panelCommentActions = document.getElementById("answer-panel-comment-actions");
   const answerViewButtons = [...document.querySelectorAll("[data-answer-view]")];
   const toolbarSettings = document.getElementById("report-toolbar-settings");
   const toolbarMenu = document.getElementById("report-toolbar-menu");
@@ -300,6 +301,7 @@
     answerStatusSelect.close();
     hostedAnswer.statusCell.append(...hostedAnswer.statusNodes);
     hostedAnswer.commentCell.append(...hostedAnswer.commentNodes);
+    hostedAnswer.commentActionHome?.append(hostedAnswer.commentAction);
     if (hostedAnswer.timeline) hostedAnswer.historyCell.prepend(hostedAnswer.timeline);
     hostedAnswer = undefined;
   }
@@ -322,6 +324,7 @@
       returnPanelEditor();
       panelStatus.replaceChildren(...record.statusNodes);
       panelComment.replaceChildren(...record.commentNodes);
+      panelCommentActions.replaceChildren(...(record.commentAction ? [record.commentAction] : []));
       panelTimeline.replaceChildren(...(record.timeline ? [record.timeline] : []));
       panelTimeline.hidden = !record.timeline;
       hostedAnswer = record;
@@ -373,8 +376,9 @@
     });
   }
 
-  function registerAnswer(row, key, number, canReply, statusCell, commentCell, historyCell) {
+  function registerAnswer(row, key, number, canReply, statusCell, commentCell, historyCell, commentAction) {
     const record = { row, key, number, canReply, statusCell, commentCell, historyCell,
+      commentAction, commentActionHome: commentAction?.parentElement,
       timeline: historyCell?.querySelector(".retest-timeline"),
       statusNodes: [...statusCell.childNodes], commentNodes: [...commentCell.childNodes],
       title: row.dataset.pointCaption || row.querySelector(".report-cell")?.innerText.trim() || `Пункт ${number}`,
@@ -1767,7 +1771,17 @@
     const savedStatus = answerStatuses.get(saved?.status) || answerStatuses.get("unreviewed");
     statusCell.dataset.tone = savedStatus.tone;
     commentCell.dataset.tone = savedStatus.tone;
-    mountPointFields(row, currentCell, statusCell, commentCell, canReply, "Статус ответа", "Комментарий разработчика");
+    const historyTrigger = canReply ? objectAction("clock", "История ответа", () => {
+      endCommentEdit();
+      document.body.append(history);
+      history.showModal();
+      loadHistory();
+    }) : undefined;
+    if (historyTrigger) {
+      historyTrigger.classList.add("answer-history-trigger");
+      historyTrigger.setAttribute("aria-haspopup", "dialog");
+    }
+    mountPointFields(row, currentCell, statusCell, commentCell, canReply, "Статус ответа", "Комментарий разработчика", historyTrigger);
     if (!canReply) {
       statusCell.append(readOnlyStatus(savedStatus.label, savedStatus.tone));
       const formatted = element("div", "answer-comment-view");
@@ -1796,19 +1810,27 @@
     reloadPoint.hidden = true;
     const contextNotice = element("div", "point-context-notice");
     contextNotice.hidden = true;
-    const history = element("details", "answer-history");
-    const historySummary = element("summary", "", "История ответа");
+    const history = element("dialog", "answer-history");
+    const historyHeading = element("header", "modal-header");
+    const historyTitle = element("h2", "", "История ответа");
+    historyTitle.id = `shared-answer-history-title-${answerRows.size}`;
+    history.setAttribute("aria-labelledby", historyTitle.id);
+    const closeHistory = objectAction("close", "Закрыть", () => history.close());
+    closeHistory.autofocus = true;
     const historySpinner = element("span", "shared-spinner answer-history-spinner");
     historySpinner.setAttribute("aria-hidden", "true");
     historySpinner.hidden = true;
-    historySummary.append(historySpinner);
+    historyTitle.append(historySpinner);
+    historyHeading.append(historyTitle, closeHistory);
     const historyNotice = element("p", "answer-history-notice");
     historyNotice.setAttribute("role", "status");
     const historyList = element("div", "answer-history-list");
     const historyRefresh = button("Обновить историю", "button button-ghost answer-history-refresh");
     const historyMore = button("Показать ещё");
     historyMore.hidden = true;
-    history.append(historySummary, historyNotice, historyList, historyRefresh, historyMore);
+    const historyBody = element("div", "answer-history-body");
+    historyBody.append(historyNotice, historyList, historyRefresh, historyMore);
+    history.append(historyHeading, historyBody);
     let historyGeneration = 0;
     let historyBefore;
     let latest;
@@ -1838,7 +1860,7 @@
     conflict.hidden = true;
     statusCell.append(select);
     const statusControl = answerStatusSelect.enhance(select, { variant: "field-select-trigger", minWidth: 240 });
-    commentEditor.append(commentField, createCommentResizer(comment, number), commentLimit, retry, conflict, history);
+    commentEditor.append(commentField, createCommentResizer(comment, number), commentLimit, retry, conflict);
     const chooseFiles = uploadsPaused ? undefined : addAnswerFilePicker(comment, commentEditor, sectionId, rowId);
     if (uploadsPaused) {
       comment.addEventListener("paste", event => {
@@ -1974,7 +1996,7 @@
         persist();
         setAnswerSaveState(key, "saved");
         updateVisibility();
-        await loadHistory();
+        if (history.open) await loadHistory();
       } catch (error) {
         if (error.errorCode === "POINT_CONTEXT_CHANGED") {
           showPointConflict(error.message);
@@ -1987,6 +2009,7 @@
           } else showConflict(fresh);
         } else setAnswerSaveState(key, "error");
         historyNotice.textContent = error.message || "Не удалось восстановить ответ. Обновите историю и повторите.";
+        if (!conflict.hidden && history.open) history.close();
       } finally {
         busy = false;
         select.disabled = false;
@@ -1995,7 +2018,12 @@
       }
     }
 
-    history.addEventListener("toggle", () => { if (history.open) loadHistory(); });
+    history.addEventListener("close", () => {
+      if (history.open) return;
+      historyGeneration++;
+      history.remove();
+      historyList.replaceChildren();
+    });
     historyRefresh.addEventListener("click", () => loadHistory());
     historyMore.addEventListener("click", () => loadHistory(true));
 
@@ -2167,7 +2195,7 @@
         else showConflict(saved || emptyAnswer);
       }
     }
-    registerAnswer(row, key, number, canReply, statusCell, commentCell, historyCell);
+    registerAnswer(row, key, number, canReply, statusCell, commentCell, historyCell, historyTrigger);
   }
 
   const correctionLabel = round => "Доработка " + round;
@@ -2423,12 +2451,26 @@
     return element("span", "retest-status-chip retest-tone-" + tone, label);
   }
 
-  function mountPointFields(row, currentCell, status, comment, editable, statusLabel, commentLabel) {
-    if (!currentCell) { row.append(status, comment); return; }
+  function mountPointFields(row, currentCell, status, comment, editable, statusLabel, commentLabel, commentAction) {
+    if (!currentCell) {
+      if (commentAction) {
+        const actions = element("div", "answer-comment-heading answer-comment-heading-legacy");
+        actions.append(commentAction);
+        comment.append(actions);
+      }
+      row.append(status, comment);
+      return;
+    }
     const fields = element("div", "retest-fields" + (editable ? " is-editable" : ""));
     for (const [field, label] of [[status, statusLabel], [comment, commentLabel]]) {
       const wrapper = element("div", "retest-field");
-      wrapper.append(element("span", "retest-field-label", label), field);
+      const fieldLabel = element("span", "retest-field-label", label);
+      if (field === comment && commentAction) {
+        const heading = element("div", "answer-comment-heading");
+        heading.append(fieldLabel, commentAction);
+        wrapper.append(heading);
+      } else wrapper.append(fieldLabel);
+      wrapper.append(field);
       fields.append(wrapper);
     }
     currentCell.append(fields);

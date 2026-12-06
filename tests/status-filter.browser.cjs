@@ -51,8 +51,8 @@ async function main() {
   await page.goto(origin);
   await page.waitForSelector('#settingsButton');
   const taskColors = {
-    graphite: { accent: 'rgb(239, 68, 68)', done: 'rgb(42, 31, 34)', fetch: 'rgba(0, 0, 0, 0)' },
-    dark: { accent: 'rgb(87, 157, 255)', done: 'rgb(87, 157, 255)', fetch: 'rgb(36, 59, 90)' },
+    graphite: { accent: 'rgb(239, 68, 68)', fetch: 'rgb(42, 31, 34)' },
+    dark: { accent: 'rgb(87, 157, 255)', fetch: 'rgb(36, 59, 90)' },
   };
   for (const [theme, width] of [['graphite', 1440], ['graphite', 390], ['dark', 1440]]) {
     await page.evaluate(theme => applyTheme(theme), theme);
@@ -63,11 +63,12 @@ async function main() {
     const issue = panel.locator('#issueUrl');
     const fetch = panel.getByRole('button', { name: 'Получить данные' });
     assert.equal(await fetch.isDisabled(), true);
+    assert.equal(await fetch.evaluate(button => getComputedStyle(button).backgroundColor), 'rgba(0, 0, 0, 0)');
     assert.deepEqual(await issue.evaluate(input => {
       const focusStyle = getComputedStyle(input);
       return [input === document.activeElement, focusStyle.outlineColor, focusStyle.outlineOffset];
     }), [true, colors.accent, '-2px']);
-    assert.equal(await panel.locator('.context-done').evaluate(button => getComputedStyle(button).backgroundColor), colors.done);
+    assert.equal(await panel.locator('.context-done').evaluate(button => getComputedStyle(button).backgroundColor), colors.accent);
     await issue.fill('QA-123');
     assert.equal(await fetch.isEnabled(), true);
     assert.equal(await fetch.evaluate(button => getComputedStyle(button).backgroundColor), colors.fetch);

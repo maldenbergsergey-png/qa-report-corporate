@@ -15,18 +15,6 @@
 #taskDetailsPanel .field input[aria-invalid="true"] { border-color: var(--red); }
 #taskDetailsPanel .field input[aria-invalid="true"]:focus { outline-color: var(--red); }
 .task-context-fetch { white-space: nowrap; }
-:root[data-theme="graphite"] .task-context-fetch {
-  border: 1px solid var(--line);
-  color: var(--ink);
-  background: transparent;
-}
-:root[data-theme="graphite"] .task-context-fetch:hover:not(:disabled) { background: var(--line-soft); }
-:root[data-theme="graphite"] .task-context-fetch:disabled { color: var(--muted); }
-:root[data-theme="graphite"] .task-details-panel .context-done {
-  color: var(--button-secondary-text);
-  background: var(--button-secondary-bg);
-}
-:root[data-theme="graphite"] .task-details-panel .context-done:hover { background: var(--button-secondary-hover-bg); }
 .task-context-fetch:disabled {
   border: 1px solid var(--line);
   color: var(--muted);

@@ -10,7 +10,7 @@
     <script src="/pwa.js?v=7" defer></script>
     <script src="/usage.js?v=2" defer></script>
     <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=207" />
+    <link rel="stylesheet" href="/styles.css?v=208" />
     <link rel="stylesheet" href="/retest-timeline.css?v=1" />
     <link rel="stylesheet" href="/share-exclusions.css?v=5" />
     <link rel="stylesheet" href="/checklist-tags.css?v=21" />
@@ -622,7 +622,8 @@
           <div>
             <h2 id="shareReportTitle">Поделиться по ссылке</h2>
             <div class="share-report-result-meta" id="shareReportMeta" hidden>
-              <time id="shareReportDate"></time>
+              <span class="share-report-date" hidden>Создан <time id="shareReportCreatedAt"></time></span>
+              <span class="share-report-date" hidden>Обновлён <time id="shareReportUpdatedAt"></time></span>
               <span class="share-report-phase" id="shareReportPhase" hidden></span>
             </div>
           </div>
@@ -700,9 +701,9 @@
               </label>
               <p class="share-report-hint" id="shareReportAccess" hidden>Отчёт уже доступен. Вложения появятся по этой ссылке по мере загрузки.</p>
               <div class="share-report-preview-header">
-                <h3 id="shareReportPreviewTitle">Комментарий для Jira</h3>
-                <button class="button button-secondary" id="shareReportCopyJira" type="button" disabled>
-                  <svg class="ui-icon" aria-hidden="true"><use href="#icon-copy"></use></svg> Копировать комментарий
+                <h3 id="shareReportPreviewTitle">Комментарий для отчёта</h3>
+                <button class="button button-secondary" id="shareReportCopyJira" type="button" aria-label="Копировать комментарий для отчёта" disabled>
+                  <svg class="ui-icon" aria-hidden="true"><use href="#icon-copy"></use></svg> Копировать
                 </button>
                 <button class="button button-secondary" id="shareReportRetryPreview" type="button" hidden>Загрузить ещё раз</button>
               </div>
@@ -1580,7 +1581,7 @@
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
     <script src="/checklist-numbering.js?v=4"></script>
-    <script src="/release-notes.js?v=218"></script>
+    <script src="/release-notes.js?v=220"></script>
     <script src="/jira-upload-client.js?v=1"></script>
     <script src="/jira-attachment-reuse.js?v=5"></script>
     <script src="/attachment-limits.js?v=1"></script>
@@ -1724,7 +1725,7 @@
     <script src="/task-context-ui.js?v=8"></script>
     <script src="/retest.js?v=7"></script>
     <script src="/ui-select.js?v=3"></script>
-    <script src="/app.js?v=245"></script>
+    <script src="/app.js?v=246"></script>
     <script src="/corporate-profile.js?v=1"></script>
     <script src="/shared-mcp-setup.js?v=8"></script>
     <script src="/local-import-client.js?v=14"></script>

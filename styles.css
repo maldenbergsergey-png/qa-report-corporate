@@ -5742,8 +5742,8 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
 #shareReportModal.is-published .modal-header { align-items: flex-start; position: relative; z-index: 1; }
 #shareReportModal.is-published .share-report-body { align-content: start; }
 .share-report-result-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: 22px; margin-top: 4px; }
-.share-report-result-meta time, .share-report-phase { font-size: 12px; }
-.share-report-result-meta time { color: var(--muted); }
+.share-report-date, .share-report-phase { font-size: 12px; }
+.share-report-date { color: var(--muted); white-space: nowrap; }
 .share-report-phase { border-radius: 999px; padding: 2px 8px; color: var(--purple); background: color-mix(in srgb, var(--purple) 15%, var(--surface)); font-weight: 600; }
 .share-report-author { overflow-wrap: anywhere; }
 #shareReportMore { list-style: none; cursor: pointer; }
@@ -5760,7 +5760,7 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
 .share-report-management .share-report-author { margin: 4px 4px 0; padding: 8px 6px; border-top: 1px solid var(--line); }
 .share-report-result h3 { margin: 0; font-size: 14px; }
 .share-report-preview-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; }
-.share-report-preview-header .button { min-height: 32px; padding: 5px 8px; font-size: 12px; }
+.share-report-preview-header .button { min-height: 32px; margin-inline-start: auto; padding: 5px 8px; font-size: 12px; }
 .share-report-preview {
   max-height: min(12rem, 40dvh);
   overflow: auto;

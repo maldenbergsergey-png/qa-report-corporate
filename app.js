@@ -9020,7 +9020,7 @@ const shareReport = Object.fromEntries([
   "TagSettings", "TagSummary", "AttachmentSettings", "AttachmentSummary",
   "Exclusions", "ExclusionSummary", "ExclusionBadge", "ExclusionReset",
   "Meta", "Phase", "Manage", "More", "Management", "Preview", "RetryPreview",
-  "Links", "Latest", "Date", "Author", "TargetAuthor", "Access", "Update", "Revoke", "Attempts", "AttemptList", "Open", "Copy", "CopyJira", "ChooseLink", "LinkSelect",
+  "Links", "Latest", "CreatedAt", "UpdatedAt", "Author", "TargetAuthor", "Access", "Update", "Revoke", "Attempts", "AttemptList", "Open", "Copy", "CopyJira", "ChooseLink", "LinkSelect",
   "Close", "Minimize", "Dock", "DockStatus", "DockSpinner", "DockProgress", "Restore",
   "Footer", "Background", "CancelUpdate", "ReplacePending", "Publish", "PublishLabel", "AvailabilityStatus", "SignOut",
 ].map(name => [name, document.getElementById(`shareReport${name}`)]));
@@ -9728,9 +9728,8 @@ function renderSharedAuthor(context, publication) {
   show(accounts.get(id));
 }
 
-function sharedJiraComment({ title, issueUrl, environment, overallStatus, workflow }, url) {
-  const reportTitle = title?.trim() || window.QaReportTrackerLinks.parse(issueUrl)?.key || "Отчёт о тестировании";
-  const heading = [`<strong>${escapeHtml(reportTitle)}</strong>`];
+function sharedJiraComment({ environment, overallStatus, workflow }, url) {
+  const heading = [];
   if (environment) heading.push(`<strong>Проверено на ${escapeHtml(environment)}</strong>`);
   if (overallStatus) {
     const color = STATUS_META[overallStatus]?.jiraColor || STATUS_META["НЕ ПРОВЕРЕНО"].jiraColor;
@@ -9742,7 +9741,7 @@ function sharedJiraComment({ title, issueUrl, environment, overallStatus, workfl
   const detail = overallStatus === "НЕ ОК" ? "Замечания описаны в отчёте по ссылке ниже."
     : "Подробности проверки — в отчёте по ссылке ниже.";
   const body = `${detail}<br><a href="${escapeHtml(url)}">Открыть отчёт</a>`;
-  const html = `<p>${heading.join("<br>")}<br><br>${body}</p>`;
+  const html = `<p>${heading.length ? `${heading.join("<br>")}<br><br>` : ""}${body}</p>`;
   return { html, wiki: htmlToWiki(html, { forPublication: true }) };
 }
 
@@ -9774,7 +9773,7 @@ async function copySharedJiraComment() {
   const entry = shareReportContext?.jiraComment;
   if (!entry?.content || shareReport.Latest.hidden) return;
   const { html, wiki } = entry.content;
-  const success = "Комментарий для Jira скопирован";
+  const success = "Комментарий для отчёта скопирован";
   try {
     await navigator.clipboard.write([new ClipboardItem({
       "text/html": new Blob([html], { type: "text/html" }),
@@ -9801,9 +9800,11 @@ function renderSharedLinks() {
     `${index === 0 ? "Текущая" : "Предыдущая"} · ${sharedPublicationDate(publication.createdAt)}`, publication.id,
   )));
   shareReport.LinkSelect.value = latest?.id || "";
-  const date = latest?.updatedAt || latest?.createdAt;
-  shareReport.Date.dateTime = date || "";
-  shareReport.Date.textContent = date ? sharedPublicationDate(date) : "";
+  for (const [time, date] of [[shareReport.CreatedAt, latest?.createdAt], [shareReport.UpdatedAt, latest?.updatedAt]]) {
+    time.dateTime = date || "";
+    time.textContent = date ? sharedPublicationDate(date) : "";
+    time.parentElement.hidden = !time.textContent;
+  }
   renderSharedAuthor(context, latest);
   shareReport.Access.hidden = !latest?.attachmentsPending;
   const phase = context.publicationPhases.get(latest?.id);
@@ -9896,7 +9897,7 @@ function updateShareReportControls() {
   const showLatest = hasLatest && !editing && (!shareReportBusy || (shareReportOperation && context.uploadPublicationId === context.latest.id));
   shareReport.Title.textContent = context?.publicationAccountMismatch ? "Нужен аккаунт автора" :
     creatingNew ? "Создать новую публикацию" : nextRound ? "Следующий раунд доработки" : updating ? "Обновить отчёт по ссылке"
-    : hasLatest ? context.latest.updatedAt ? "Отчёт обновлён" : "Отчёт опубликован" : "Поделиться по ссылке";
+    : hasLatest ? "Отчёт по ссылке" : "Поделиться по ссылке";
   shareReport.Hint.textContent = creatingNew ? "Прежняя ссылка останется доступной." : nextRound ? "Получатели откроют новую доработку по прежней ссылке. Предыдущий раунд сохранится в истории." : updating
     ? "Изменения и вложения появятся по той же ссылке после загрузки."
     : SHARED_REPORT_ACCESS_HINT;

@@ -130,7 +130,8 @@
   .theme-menu-item, .import-source-tab, .settings-tab, .row-menu-button,
   .column-menu-button, .toolbar-icon-button, .toolbar-select > summary,
   .report-status-filter > summary, .report-status-filter-trigger,
-  .overall-status-option, .environment-option):focus-visible {
+  .overall-status-option, .environment-option, .qa-tag-tabs button, .qa-tags-icon,
+  .qa-tag-link, .qa-tags-open-settings):focus-visible {
   outline: 2px solid var(--ui-focus);
   outline-offset: 2px;
 }
@@ -403,11 +404,11 @@
 #jiraSettingsModal .field :is(input, select, textarea)[aria-invalid="true"] { border-color: var(--ui-error); }
 #jiraSettingsModal .field :is(input, select, textarea):disabled { border-color: var(--line); }
 
-.qa-ui :is(.import-source-tabs, .settings-tabs) {
+.qa-ui :is(.import-source-tabs, .settings-tabs, .qa-tag-tabs) {
   background: linear-gradient(var(--line), var(--line)) center bottom / 100% 1px no-repeat content-box;
 }
 
-:root .qa-ui :is(.import-source-tab, .settings-tab) {
+:root .qa-ui :is(.import-source-tab, .settings-tab, .qa-tag-tabs button) {
   position: relative;
   border: 0;
   border-block-end: 2px solid transparent;
@@ -415,12 +416,12 @@
   background: transparent;
 }
 
-:root .qa-ui :is(.import-source-tab, .settings-tab):is(.active, [aria-selected="true"]) {
+:root .qa-ui :is(.import-source-tab, .settings-tab, .qa-tag-tabs button):is(.active, [aria-selected="true"], [aria-pressed="true"]) {
   color: var(--ui-text);
   background: transparent;
 }
 
-.qa-ui :is(.import-source-tab, .settings-tab):is(.active, [aria-selected="true"])::after {
+.qa-ui :is(.import-source-tab, .settings-tab, .qa-tag-tabs button):is(.active, [aria-selected="true"], [aria-pressed="true"])::after {
   position: absolute;
   inset-inline: 0;
   inset-block-end: -2px;
@@ -431,13 +432,13 @@
   content: "";
 }
 
-.qa-ui :is(.import-source-tab, .settings-tab):enabled:hover,
+.qa-ui :is(.import-source-tab, .settings-tab, .qa-tag-tabs button):enabled:hover,
 .qa-ui :is(.header-dropdown-item, .toolbar-icon-button):enabled:hover {
   color: var(--ui-text);
   background: var(--ui-hover);
 }
 
-.qa-ui :is(.context-trigger, .report-status-filter-trigger, .header-dropdown-trigger)[aria-expanded="true"]
+.qa-ui :is(.context-trigger, .report-status-filter-trigger, .header-dropdown-trigger, .selection-command)[aria-expanded="true"]
   > svg:has(use[href="#icon-chevron-down"]) {
   transform: rotate(180deg);
 }
@@ -485,6 +486,48 @@
   background: var(--ui-accent-tint);
   box-shadow: inset 0 0 0 1px var(--ui-focus);
 }
+
+.qa-ui .selection-toolbar .selection-command { min-height: 34px; padding-inline: 8px; font-size: 13px; white-space: nowrap; }
+.qa-ui .selection-command .ui-icon { flex: none; width: 16px; height: 16px; }
+.qa-ui .selection-command:is(.filter-active, [aria-expanded="true"]) {
+  --ui-button-fill: var(--ui-accent-tint);
+  --ui-button-hover: var(--ui-accent-pressed-tint);
+}
+.qa-ui .selection-command:disabled { opacity: .7; }
+.qa-ui .selection-delete { --ui-button-text: var(--ui-danger); }
+.qa-ui.selection-mode .check-table { --selected-row-background: var(--ui-accent-tint); }
+
+.qa-ui :is(#selectionStatusMenu, #selectionMoveMenu) {
+  width: min(380px, calc(100vw - 2 * var(--ui-gutter)));
+  padding: 12px 16px 16px;
+}
+.qa-ui .selection-toolbar .checklist-popover-header { flex-shrink: 0; margin-bottom: 8px; font-size: 15px; }
+.qa-ui #selectionStatusOptions label { min-height: 36px; padding: 6px; border-radius: var(--radius-control); }
+.qa-ui #selectionStatusOptions .summary-color { width: 8px; height: 8px; border-radius: 50%; }
+.qa-ui :is(#selectionStatusOptions, .selection-transfer-options) label:is(:hover, :has(input:focus-visible)) {
+  background: var(--ui-hover);
+}
+.qa-ui .selection-transfer-options label:has(input:checked) {
+  border-color: var(--ui-focus);
+  background: var(--ui-accent-tint);
+}
+.qa-ui .selection-move-menu .field { gap: 6px; margin: 0; font-weight: 600; }
+.qa-ui .selection-move-menu .field input { min-height: var(--ui-control-height); }
+.qa-ui .selection-move-menu .field input:focus { outline-color: var(--ui-focus); }
+.qa-ui .selection-destinations .button { min-height: 34px; padding-inline: 8px; }
+.qa-ui .selection-destinations .button:focus-visible { outline-offset: -2px; }
+
+.qa-ui .qa-tags-picker { --tag-action: var(--ui-text); }
+.qa-ui .qa-tags-picker .qa-tags-search { min-height: var(--ui-control-height); border-color: var(--ui-outline); background: var(--ui-field); }
+.qa-ui .qa-tags-picker .qa-tags-search:focus { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+.qa-ui .qa-tags-picker .qa-tags-search::placeholder { color: var(--muted); opacity: 1; }
+.qa-ui .qa-tag-tabs button:focus-visible { outline-offset: -2px; }
+.qa-ui .qa-tag-item-row > input[type="checkbox"] { width: var(--ui-check-size); height: var(--ui-check-size); }
+.qa-ui .qa-tag-item:is(:hover, :focus-within) { background: var(--ui-hover); }
+.qa-ui .qa-tags-icon:hover, .qa-ui .qa-tag-link:hover { color: var(--ui-text); background: var(--ui-hover); }
+.qa-ui .qa-tag-item-row > .qa-tag-name-input { outline-color: var(--ui-focus); border-color: var(--ui-focus); }
+.qa-ui .qa-tag-danger { color: var(--ui-danger); }
+.qa-ui .qa-tag-danger:hover { color: var(--ui-danger-hover); }
 
 .qa-ui .check-table tbody tr:not(.row-selected, .row-dragging):hover > td {
   background-color: var(--ui-hover);

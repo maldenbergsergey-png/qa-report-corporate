@@ -204,7 +204,8 @@ function tagSelectedRows() {
   flushDraftFromDom();
   const reportId = draft.draftId, ids = new Set(selectedRowIds);
   if (!ids.size) return;
-  window.QaReportTags.picker(document.getElementById("selectionTagsButton"), { ...tagEditorOptions(), bulk: true, change(values, action) {
+  const trigger = document.getElementById("selectionTagsButton");
+  const panel = window.QaReportTags.picker(trigger, { ...tagEditorOptions(), bulk: true, change(values, action) {
     if (draft.draftId !== reportId) return;
     flushDraftFromDom();
     commitSelectionMutation(() => {
@@ -222,6 +223,10 @@ function tagSelectedRows() {
       }
     });
   } });
+  trigger.setAttribute("aria-expanded", "true");
+  panel.addEventListener("toggle", event => {
+    if (event.newState === "closed") trigger.setAttribute("aria-expanded", "false");
+  });
 }
 document.getElementById("tagFilterButton").addEventListener("click", openTagFilter);
 document.getElementById("selectionTagsButton").addEventListener("click", tagSelectedRows);
@@ -2218,6 +2223,7 @@ function renderSelectionDestinations() {
   for (const section of matching) {
     const button = document.createElement("button");
     button.type = "button";
+    button.className = "button button-ghost";
     button.textContent = section.title;
     button.title = section.title;
     const copying = selectionTransferAction === "copy";
@@ -10815,11 +10821,12 @@ document.getElementById("resetReportStatusFilter").addEventListener("click", () 
 });
 selectionUi.StatusButton.addEventListener("click", () => openSelectionMenu("Status"));
 selectionUi.MoveButton.addEventListener("click", () => openSelectionMenu("Move"));
-function closeSelectionMovePanel() {
+function closeRowSelectionMenu(name) {
   closeSelectionMenus();
-  selectionUi.MoveButton.focus({ preventScroll: true });
+  selectionUi[`${name}Button`].focus({ preventScroll: true });
 }
-document.getElementById("selectionMoveClose").addEventListener("click", closeSelectionMovePanel);
+document.getElementById("selectionMoveClose").addEventListener("click", () => closeRowSelectionMenu("Move"));
+document.getElementById("selectionStatusClose").addEventListener("click", () => closeRowSelectionMenu("Status"));
 selectionUi.StatusApply.addEventListener("click", () => {
   flushDraftFromDom();
   appliedSelectionStatuses = new Set([...selectionUi.StatusOptions.querySelectorAll("input:checked")].map((input) => input.value));
@@ -10878,11 +10885,8 @@ selectionUi.Toolbar.addEventListener("keydown", (event) => {
   if (event.key !== "Escape") return;
   event.stopPropagation();
   const openName = ["Status", "Filter", "Move"].find((name) => !selectionUi[`${name}Menu`].hidden);
-  if (openName === "Move") closeSelectionMovePanel();
-  else if (openName) {
-    closeSelectionMenus();
-    selectionUi[`${openName}Button`].focus();
-  } else setSelectionMode(false);
+  if (openName) closeRowSelectionMenu(openName);
+  else setSelectionMode(false);
 });
 const editorDockObserver = new ResizeObserver(scheduleStickySectionUpdate);
 editorDockObserver.observe(editorDock);

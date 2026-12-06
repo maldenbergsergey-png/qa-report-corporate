@@ -260,10 +260,22 @@ async function main() {
   await page.locator('[data-selection-row="api"]').check();
   await page.locator('[data-selection-row="form"]').check();
   await page.locator('#selectionTagsButton').click();
+  const bulkPicker = page.locator('.qa-tags-picker:popover-open');
+  assert.equal(await page.locator('#selectionTagsButton').getAttribute('aria-expanded'), 'true');
+  assert.equal(await bulkPicker.getByRole('button', { name: 'Добавить метки', exact: true }).isDisabled(), true);
+  assert.equal(await bulkPicker.getByRole('button', { name: 'Снять метки', exact: true }).isDisabled(), true);
+  assert.equal(await bulkPicker.evaluate(panel => {
+    const tab = panel.querySelector('.qa-tag-tabs button[aria-pressed="true"]');
+    const marker = getComputedStyle(tab, '::after');
+    const focus = getComputedStyle(panel.querySelector('.qa-tags-search'));
+    return marker.height === '2px' && marker.backgroundColor === focus.outlineColor && focus.outlineWidth === '2px';
+  }), true);
+  if (process.env.QA_REPORT_TAGS_SELECTION_SCREENSHOT) await page.screenshot({ path: process.env.QA_REPORT_TAGS_SELECTION_SCREENSHOT });
   await input.fill('Проверить повторно');
   await input.press('Enter');
   await changeColor('Проверить повторно', '#4589D2');
   await page.getByRole('button', { name: 'Добавить метки', exact: true }).click();
+  await page.waitForFunction(() => document.getElementById('selectionTagsButton').getAttribute('aria-expanded') === 'false');
   assert.deepEqual(await page.evaluate(() => draft.sections[0].rows.slice(0, 2).map(QaReportTags.rowNames)), [
     ['Backend', 'Нужна аналитика', 'Проверить повторно'], ['Frontend', 'Проверить повторно'],
   ]);

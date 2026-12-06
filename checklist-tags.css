@@ -125,7 +125,7 @@
 
 /* The type is the last grid column and shares the same right edge on every row. */
 .qa-tag-item-row { display: grid; grid-template-columns: 18px minmax(0, 1fr) 28px 28px 84px; align-items: center; gap: 6px; min-height: 36px; }
-.qa-tag-item-row > input[type="checkbox"] { width: 15px; height: 15px; margin: 0; accent-color: var(--tag-action-fill); }
+.qa-tag-item-row > input[type="checkbox"] { margin: 0; }
 .qa-tag-item-row > .qa-tag { width: fit-content; max-width: 100%; min-width: 0; box-sizing: border-box; }
 .qa-tag-item { padding: 2px 5px; border: 1px solid transparent; border-radius: 8px; }
 .qa-tag-item.is-editing { background: color-mix(in srgb, var(--ink) 4%, transparent); border-color: var(--line); }
@@ -149,14 +149,13 @@
 .qa-tag-picker-search { position: relative; }
 .qa-tag-picker-search > .ui-icon { position: absolute; top: 50%; left: 10px; width: 15px; height: 15px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .qa-tag-picker-search > .qa-tags-search { padding-left: 32px; }
-.qa-tag-tabs { display: flex; gap: 3px; margin-top: 8px; padding: 3px; border-radius: 10px; background: var(--canvas); }
-.qa-tag-tabs button { flex: 1 1 auto; min-width: 0; min-height: 34px; padding: 3px 4px; border: 0; border-radius: 8px; background: transparent; color: var(--muted); font: inherit; font-size: 12px; cursor: pointer; }
-.qa-tags-picker, .qa-tag-color-popover, .qa-tag-library-body {
+.qa-tag-tabs { display: flex; gap: 3px; margin-top: 8px; }
+.qa-tag-tabs button { flex: 1 1 auto; min-width: 0; min-height: 34px; padding: 3px 4px; border-radius: 8px; font: inherit; font-size: 12px; cursor: pointer; }
+.qa-tag-color-popover, .qa-tag-library-body {
   --tag-action: #2864c7;
   --tag-action-fill: #2968d1;
 }
-:root:is([data-theme="dark"], [data-theme="graphite"]) :is(.qa-tags-picker, .qa-tag-color-popover, .qa-tag-library-body) { --tag-action: #82b8ff; --tag-action-fill: #3e8ff8; }
-.qa-tag-tabs button[aria-pressed="true"] { background: var(--tag-action-fill); color: #fff; }
+:root:is([data-theme="dark"], [data-theme="graphite"]) :is(.qa-tag-color-popover, .qa-tag-library-body) { --tag-action: #82b8ff; --tag-action-fill: #3e8ff8; }
 .qa-tag-list { flex: 1 1 120px; display: grid; align-content: start; gap: 2px; min-height: 0; margin-top: 8px; overflow: auto; overscroll-behavior: contain; scrollbar-gutter: stable; }
 .qa-tag-item-actions { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 12px; margin: 2px 0 4px 20px; }
 .qa-tag-link { display: inline-flex; align-items: center; gap: 6px; min-height: 28px; padding: 2px 4px; border: 0; border-radius: 5px; background: transparent; color: var(--tag-action); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
@@ -169,7 +168,7 @@
 .qa-tag-swatch { flex: 0 0 16px; width: 16px; height: 16px; border: 1px solid var(--line); border-radius: 4px; }
 .qa-tags-open-settings { display: flex; align-items: center; gap: 8px; width: 100%; margin-top: 7px; padding: 9px 2px 0; border: 0; border-top: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; font-size: 12px; text-align: left; cursor: pointer; }
 .qa-tags-open-settings .ui-icon:last-child { margin-left: auto; }
-.qa-tags-picker :focus-visible, .qa-tag-color-popover :focus-visible { outline: 2px solid var(--tag-action); outline-offset: 2px; }
+.qa-tag-color-popover :focus-visible { outline: 2px solid var(--tag-action); outline-offset: 2px; }
 
 .qa-tag-color-popover { --tag-popover-line: color-mix(in srgb, var(--line) 55%, var(--muted)); position: fixed; inset: auto; box-sizing: border-box; width: min(var(--tag-palette-width, 280px), calc(100vw - 24px)); margin: 0; padding: 0; overflow: visible; border: 1px solid var(--tag-popover-line); border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: 0 12px 36px #0005; }
 .qa-tag-color-content { box-sizing: border-box; max-height: calc(100dvh - 24px); padding: 16px; overflow: auto; overscroll-behavior: contain; border-radius: inherit; }

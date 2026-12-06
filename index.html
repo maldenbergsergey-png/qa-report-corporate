@@ -10,10 +10,10 @@
     <script src="/pwa.js?v=7" defer></script>
     <script src="/usage.js?v=2" defer></script>
     <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=186" />
+    <link rel="stylesheet" href="/styles.css?v=187" />
     <link rel="stylesheet" href="/retest-timeline.css?v=1" />
     <link rel="stylesheet" href="/share-exclusions.css?v=1" />
-    <link rel="stylesheet" href="/checklist-tags.css?v=19" />
+    <link rel="stylesheet" href="/checklist-tags.css?v=20" />
     <link rel="stylesheet" href="/report-view.css?v=16" />
     <link rel="stylesheet" href="/status-palette.css?v=2" />
     <link rel="stylesheet" href="/bug-wizard.css?v=27" />
@@ -21,7 +21,7 @@
       <link rel="stylesheet" href="/task-context.css?v=11" />
     <link rel="stylesheet" href="/history-controls.css?v=3" />
     <link rel="stylesheet" href="/ui-radius.css?v=1" />
-    <link rel="stylesheet" href="/ui-kit.css?v=3" />
+    <link rel="stylesheet" href="/ui-kit.css?v=4" />
   </head>
   <body class="qa-ui">
     <svg class="icon-sprite" aria-hidden="true">
@@ -403,9 +403,12 @@
                   <span id="selectionCount" class="selection-count" role="status" aria-live="polite">Выбрано: 0</span>
                 </div>
                 <div class="selection-menu-wrap">
-                  <button id="selectionStatusButton" type="button" aria-expanded="false" aria-controls="selectionStatusMenu">По статусу<span id="selectionStatusBadge" class="selection-status-badge" aria-hidden="true" hidden></span><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
-                  <div id="selectionStatusMenu" class="selection-menu" hidden>
-                    <strong>Выбрать показанные пункты по статусу</strong>
+                  <button id="selectionStatusButton" class="button button-ghost selection-command" type="button" aria-expanded="false" aria-controls="selectionStatusMenu">По статусу<span id="selectionStatusBadge" class="selection-status-badge" aria-hidden="true" hidden></span><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
+                  <div id="selectionStatusMenu" class="selection-menu" role="group" aria-labelledby="selectionStatusTitle" hidden>
+                    <div class="checklist-popover-header">
+                      <strong id="selectionStatusTitle">Выбрать показанные пункты по статусу</strong>
+                      <button id="selectionStatusClose" class="icon-button" type="button" aria-label="Закрыть выбор по статусу"><svg class="ui-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+                    </div>
                     <div id="selectionStatusOptions"></div>
                     <div class="selection-menu-footer"><span id="selectionStatusCount"></span><button id="selectionStatusApply" type="button" class="button button-primary">Выбрать</button></div>
                   </div>
@@ -413,11 +416,11 @@
               </div>
               <div class="selection-actions" role="group" aria-label="Действия с выбранными пунктами">
                 <div class="selection-menu-wrap">
-                  <button id="selectionMoveButton" type="button" aria-expanded="false" aria-controls="selectionMoveMenu" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-section-split"></use></svg><span>Копировать или перенести</span><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
+                  <button id="selectionMoveButton" class="button button-ghost selection-command" type="button" aria-expanded="false" aria-controls="selectionMoveMenu" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-section-split"></use></svg><span>Копировать или перенести</span><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
                 <div id="selectionMoveMenu" class="selection-menu selection-move-menu" role="region" aria-labelledby="selectionMoveTitle" hidden>
-                  <div class="selection-move-heading">
+                  <div class="checklist-popover-header">
                     <strong id="selectionMoveTitle">Действие с выбранными строками</strong>
-                    <button id="selectionMoveClose" class="selection-move-close" type="button" aria-label="Закрыть" title="Закрыть"><svg class="ui-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+                    <button id="selectionMoveClose" class="icon-button" type="button" aria-label="Закрыть" title="Закрыть"><svg class="ui-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
                   </div>
                     <fieldset class="selection-transfer-options" aria-describedby="selectionTransferHint">
                       <legend class="sr-only">Действие с выбранными строками</legend>
@@ -425,23 +428,27 @@
                       <label><input type="radio" name="selectionTransferAction" value="move" /> Перенести</label>
                     </fieldset>
                     <small id="selectionTransferHint" class="selection-transfer-hint" aria-live="polite">Исходные строки останутся на месте.</small>
-                    <label class="selection-search-label" for="selectionSearch">Найти раздел</label>
-                    <input id="selectionSearch" type="search" placeholder="Поиск раздела…" autocomplete="off" />
+                    <div class="field selection-search-field">
+                      <label for="selectionSearch">Найти раздел</label>
+                      <input id="selectionSearch" type="search" placeholder="Поиск раздела…" autocomplete="off" />
+                    </div>
                     <div id="selectionDestinations" class="selection-destinations"></div>
-                    <button id="selectionNewSection" type="button" aria-expanded="false" aria-controls="selectionCreateForm">＋ Создать новый раздел</button>
+                    <button id="selectionNewSection" class="button button-ghost" type="button" aria-expanded="false" aria-controls="selectionCreateForm">＋ Создать новый раздел</button>
                     <form id="selectionCreateForm" hidden>
-                      <label for="selectionNewTitle">Название нового раздела</label>
-                      <input id="selectionNewTitle" type="text" placeholder="Название раздела" required maxlength="200" />
+                      <div class="field">
+                        <label for="selectionNewTitle">Название нового раздела</label>
+                        <input id="selectionNewTitle" type="text" placeholder="Название раздела" required maxlength="200" />
+                      </div>
                       <small>Новый раздел появится в конце списка разделов после подтверждения.</small>
                       <button id="selectionCreateSubmit" type="submit" class="button button-primary">Копировать в новый раздел</button>
                     </form>
-                    <button id="selectionCopyButton" type="button" class="selection-copy-checklist" disabled>Копировать в новый чек-лист</button>
+                    <button id="selectionCopyButton" type="button" class="button button-secondary selection-copy-checklist" disabled>Копировать в новый чек-лист</button>
                   </div>
                 </div>
-                <button id="selectionTagsButton" type="button" aria-haspopup="dialog" aria-label="Назначить метки" title="Назначить метки" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-tag"></use></svg><span>Назначить метки</span></button>
-                <button id="selectionDelete" type="button" class="selection-delete" aria-label="Удалить" title="Удалить" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-trash"></use></svg><span>Удалить</span></button>
+                <button id="selectionTagsButton" class="button button-ghost selection-command" type="button" aria-haspopup="dialog" aria-expanded="false" aria-label="Назначить метки" title="Назначить метки" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-tag"></use></svg><span>Назначить метки</span></button>
+                <button id="selectionDelete" type="button" class="button button-ghost selection-command selection-delete" aria-label="Удалить" title="Удалить" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-trash"></use></svg><span>Удалить</span></button>
               </div>
-              <button id="selectionExit" type="button" class="selection-exit" aria-label="Выйти из режима выделения" title="Выйти из режима выделения"><svg class="ui-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
+              <button id="selectionExit" type="button" class="icon-button selection-exit" aria-label="Выйти из режима выделения" title="Выйти из режима выделения"><svg class="ui-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
             </div>
               </div>
             </div>
@@ -1443,7 +1450,7 @@
     </template>
 
     <script src="/share-exclusions.js?v=1"></script>
-    <script src="/checklist-tags.js?v=14"></script>
+    <script src="/checklist-tags.js?v=15"></script>
     <script src="/jira-markup-import.js?v=15"></script>
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
@@ -1578,7 +1585,7 @@
     <script src="/personal-cloud-client.js?v=3"></script>
     <script src="/task-context-ui.js?v=6"></script>
     <script src="/retest.js?v=5"></script>
-    <script src="/app.js?v=221"></script>
+    <script src="/app.js?v=222"></script>
     <script src="/corporate-profile.js?v=1"></script>
     <script src="/shared-mcp-setup.js?v=8"></script>
     <script src="/local-import-client.js?v=14"></script>

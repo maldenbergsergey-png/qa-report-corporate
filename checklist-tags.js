@@ -383,6 +383,7 @@
     let selected = uniqueEntries(values);
     let tab = "all", editing = null, removing = null, editedName = "";
     const order = new Map();
+    const bulkButtons = [];
     const panel = node("div", "qa-tags-picker");
     panel.popover = "auto";
     panel.setAttribute("role", "dialog");
@@ -497,6 +498,7 @@
       const query = key(search.value);
       const catalog = choices();
       const active = new Set(selected.map(entryKey));
+      for (const control of bulkButtons) control.disabled = !active.size;
       for (const control of tabs.children) control.setAttribute("aria-pressed", String(control.dataset.scope === tab));
       list.replaceChildren();
       for (const entry of catalog) {
@@ -611,11 +613,12 @@
     panel.append(heading, searchField, tabs, list, notice, create);
     if (bulk) {
       const actions = node("div", "qa-tags-actions");
-      actions.append(button("Снять метки", "button button-secondary", () => {
+      bulkButtons.push(button("Снять метки", "button button-secondary", () => {
         if (selected.length) { change(selected, "remove"); panel.hidePopover(); }
       }), button("Добавить метки", "button button-primary", () => {
         if (selected.length) { change(selected, "add"); panel.hidePopover(); }
       }));
+      actions.append(...bulkButtons);
       panel.append(actions);
     }
     panel.append(settings);

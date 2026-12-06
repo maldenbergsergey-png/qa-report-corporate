@@ -78,6 +78,33 @@ async function main() {
   const chooseTarget = () => page.locator('#selectionDestinations button').filter({ hasText: 'Назначение' }).click();
   const confirm = () => page.click('#acceptConfirmButton');
   await open();
+  for (const theme of ['light', 'dark', 'graphite']) {
+    await page.evaluate(theme => applyTheme(theme), theme);
+    const colors = await page.evaluate(() => {
+      const css = selector => getComputedStyle(document.querySelector(selector));
+      return {
+        toolbar: css('#selectionToolbar').backgroundColor,
+        toolbarBorder: css('#selectionToolbar').borderTopWidth,
+        commandBorder: css('#selectionMoveButton').borderTopColor,
+        closeBorder: css('#selectionMoveClose').borderTopWidth,
+        focus: css('#selectionSearch').outlineColor,
+        accent: css('#selectionStatusApply').backgroundColor,
+        choice: css('.selection-transfer-options label:has(input:checked)').borderTopColor,
+      };
+    });
+    assert.equal(colors.toolbar, 'rgba(0, 0, 0, 0)');
+    assert.equal(colors.toolbarBorder, '0px');
+    assert.equal(colors.commandBorder, 'rgba(0, 0, 0, 0)');
+    assert.equal(colors.closeBorder, '0px');
+    assert.equal(colors.focus, colors.accent);
+    assert.equal(colors.choice, colors.accent);
+  }
+  if (process.env.QA_REPORT_SELECTION_SCREENSHOT) await page.screenshot({ path: process.env.QA_REPORT_SELECTION_SCREENSHOT });
+  await page.click('#selectionStatusButton');
+  await page.click('#selectionStatusClose');
+  assert.equal(await page.locator('#selectionStatusMenu').isHidden(), true);
+  assert.equal(await page.locator('#selectionStatusButton').evaluate(node => node === document.activeElement), true);
+  await open();
   assert.equal(await page.locator('[name="selectionTransferAction"][value="copy"]').isChecked(), true);
   assert.match(await page.locator('#selectionTransferHint').textContent(), /останутся/);
   await page.fill('#selectionSearch', 'назнач');

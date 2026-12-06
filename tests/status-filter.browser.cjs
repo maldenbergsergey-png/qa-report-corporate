@@ -50,6 +50,28 @@ async function main() {
   page.setDefaultTimeout(10000);
   await page.goto(origin);
   await page.waitForSelector('#settingsButton');
+  await page.evaluate(() => applyTheme('graphite'));
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    await page.click('#reportContextEdit');
+    const panel = page.locator('#taskDetailsPanel');
+    const issue = panel.locator('#issueUrl');
+    const fetch = panel.getByRole('button', { name: 'Получить данные' });
+    assert.equal(await fetch.isDisabled(), true);
+    assert.equal(await issue.evaluate(input => input === document.activeElement && getComputedStyle(input).outlineColor === 'rgb(79, 140, 255)'), true);
+    assert.equal(await panel.locator('.context-done').evaluate(button => getComputedStyle(button).backgroundColor), 'rgb(79, 140, 255)');
+    await issue.fill('QA-123');
+    assert.equal(await fetch.isEnabled(), true);
+    assert.ok(await panel.evaluate(element => {
+      const bounds = element.getBoundingClientRect();
+      return bounds.left >= 0 && bounds.right <= innerWidth && element.scrollWidth <= element.clientWidth + 1;
+    }), 'The task form and buttons fit inside the viewport');
+    await panel.screenshot({ path: path.join(temp, `task-${width}.png`) });
+    await issue.fill('');
+    await panel.getByRole('button', { name: 'Готово' }).click();
+    assert.equal(await panel.isHidden(), true);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
 
   await page.evaluate(() => {
@@ -71,7 +93,9 @@ async function main() {
     await page.click('#selectionFilterButton');
     await page.check('#selectionFilterAll');
     await page.uncheck('#selectionFilterAll');
+    assert.equal(await page.locator('#selectionFilterCount').textContent(), '0 из 7');
     for (const status of statuses) await page.check(`#selectionFilterOptions input[value="${status}"]`);
+    assert.equal(await page.locator('#selectionFilterCount').textContent(), `${statuses.length} из 7`);
     await page.click('#selectionFilterApply');
   };
   assert.equal((await rows()).length, 10);
@@ -309,6 +333,9 @@ async function main() {
     await page.evaluate(theme => applyTheme(theme), theme);
     await page.setViewportSize({ width, height: 900 });
     await page.click('#selectionFilterButton');
+    const accent = { light: 'rgb(12, 102, 228)', dark: 'rgb(87, 157, 255)', graphite: 'rgb(79, 140, 255)' }[theme];
+    assert.equal(await page.locator('#selectionFilterApply').evaluate(button => getComputedStyle(button).backgroundColor), accent);
+    assert.equal(await page.locator('#selectionFilterCount').textContent(), '2 из 7');
     await page.waitForFunction(() => {
       const r = document.getElementById('selectionFilterMenu').getBoundingClientRect();
       return r.left >= 0 && r.right <= innerWidth && r.top >= 0 && r.bottom <= innerHeight;

@@ -648,7 +648,7 @@ let selectionDraftId = null;
 let selectionTransferAction = "copy";
 const selectionUi = Object.fromEntries([
   "Toggle", "Toolbar", "All", "Count", "StatusButton", "StatusBadge", "StatusMenu", "StatusOptions", "StatusCount", "StatusApply",
-  "FilterButton", "FilterMenu", "FilterOptions", "FilterAll", "FilterApply", "FilterReset",
+  "FilterButton", "FilterMenu", "FilterOptions", "FilterAll", "FilterCount", "FilterApply", "FilterReset",
   "MoveButton", "MoveMenu", "TransferHint", "Search", "Destinations", "NewSection", "CreateForm", "CreateSubmit", "NewTitle", "CopyButton", "Delete", "Exit",
 ].map((name) => [name, document.getElementById(`selection${name}`)]));
 const editorDock = document.querySelector(".report-editor-dock");
@@ -2080,6 +2080,7 @@ function updateReportStatusFilterOptions() {
   const count = inputs.filter(input => input.checked).length;
   selectionUi.FilterAll.checked = count === inputs.length;
   selectionUi.FilterAll.indeterminate = count > 0 && count < inputs.length;
+  selectionUi.FilterCount.textContent = `${count} из ${inputs.length}`;
 }
 
 function setReportStatusFilter(statuses) {

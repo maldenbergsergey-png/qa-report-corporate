@@ -7,7 +7,7 @@
   let releaseReports = [], inventoryLoading = null, inventoryRequestId = 0, historyActionsDisabled = false;
   const creating = new Set();
   const field = document.getElementById("issueUrl");
-  const button = node("button", "Получить данные", "task-context-fetch"); button.type = "button";
+  const button = node("button", "Получить данные", "button button-secondary task-context-fetch"); button.type = "button";
   const inputWrap = node("div", "", "task-context-input"); field.before(inputWrap); inputWrap.append(field, button);
   const metadata = node("div", "", "task-context-metadata"); inputWrap.after(metadata);
   const feedback = node("p", "", "task-context-feedback"); feedback.setAttribute("role", "status"); feedback.hidden = true; metadata.after(feedback);

@@ -1,8 +1,29 @@
-.task-context-input { display: flex; align-items: stretch; min-width: 0; border: 1px solid var(--line); border-radius: 7px; background: var(--surface); }
-.task-context-input:focus-within { outline: 2px solid var(--blue); outline-offset: 1px; }
-.task-context-input #issueUrl { flex: 1; min-width: 0; width: 0; border: 0; background: transparent; outline: none; box-shadow: none; }
-.task-context-fetch { flex: none; margin: 4px; padding: 4px 9px; border: 1px solid var(--line); border-radius: 5px; background: transparent; font-size: 12px; }
-.task-context-fetch:disabled { opacity: .55; cursor: default; }
+.task-context-input { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 10px; }
+#taskDetailsPanel .field input {
+  height: 38px;
+  border-color: var(--line);
+  color: var(--ink);
+  background: color-mix(in srgb, var(--surface) 95%, var(--ink));
+}
+#taskDetailsPanel .field input::placeholder { color: var(--muted); opacity: 1; }
+#taskDetailsPanel :is(input:focus, button:focus-visible) {
+  outline: 2px solid var(--button-primary-bg);
+  outline-offset: 1px;
+  box-shadow: none;
+}
+#taskDetailsPanel .field input[aria-invalid="true"] { border-color: var(--red); }
+#taskDetailsPanel .field input[aria-invalid="true"]:focus { outline-color: var(--red); }
+.task-context-fetch { white-space: nowrap; }
+.task-context-fetch:disabled {
+  border: 1px solid var(--line);
+  color: var(--muted);
+  background: transparent;
+  cursor: default;
+}
+@media (max-width: 480px) {
+  .task-context-input { grid-template-columns: minmax(0, 1fr); }
+  .task-context-fetch { justify-self: start; }
+}
 .task-context-metadata { display: flex; align-items: center; flex-wrap: wrap; gap: 5px 12px; min-width: 0; padding-top: 6px; font-size: 13px; }
 .task-context-title { min-width: 0; overflow-wrap: anywhere; font-weight: 600; }
 .task-context-details { position: relative; }
@@ -31,7 +52,6 @@ summary.task-parent-label { display: list-item; cursor: pointer; list-style-posi
 .history-task-missing a { color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
 .history-task-missing button { flex-shrink: 0; font-size: 12px; }
 @media (max-width: 650px) {
-  .task-context-fetch { max-width: 130px; font-size: 11px; }
   .issue-field { position: relative; }
   .task-context-details { position: static; }
   .task-context-panel { left: 0; right: auto; top: 100%; width: min(340px, calc(100vw - 64px)); }

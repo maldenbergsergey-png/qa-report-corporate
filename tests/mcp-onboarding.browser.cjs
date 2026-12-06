@@ -6,6 +6,13 @@ const { connectMcp } = require("./helpers/qa-report-mcp-client.cjs");
 const root = path.resolve(__dirname, ".."), corporate = require("node:fs").existsSync(path.join(root, "auth.js"));
 let app, browser, client, directory;
 const authEnv = { AUTH_SECRET: "synthetic-mcp-session-secret-at-least-32-bytes", AUTH_SECRET_FILE: "" };
+async function openSharedMcp(page) {
+  await page.locator("#report").waitFor();
+  const button = page.locator("#shared-mcp-open");
+  if (!await button.isVisible()) await page.locator("#report-toolbar-settings > summary").click();
+  await button.click();
+}
+
 async function main() {
   directory = await fs.mkdtemp(path.join(os.tmpdir(), "qa-mcp-onboarding-"));
   const listener = http.createServer(); await new Promise(resolve => listener.listen(0, "127.0.0.1", resolve));
@@ -112,9 +119,30 @@ async function main() {
     const { publication } = await publish.json();
     const shareUrl = token => origin + "/shared-report/" + publication.id + "#" + token;
     await page.goto(shareUrl(publication.replyToken));
-    await page.click("#shared-mcp-open");
+    await openSharedMcp(page);
     await page.waitForFunction(() => !document.getElementById("shared-mcp-copy").disabled);
-    await page.locator("#shared-mcp-client").selectOption("json");
+    const assistant = page.getByRole("combobox", { name: "Ассистент" });
+    const system = page.getByRole("combobox", { name: "Система" });
+    const assistants = page.getByRole("listbox", { name: "Ассистент" });
+    const chooseAssistant = async name => {
+      await assistant.click();
+      await assistants.getByRole("option", { name, exact: true }).click();
+    };
+    assert.equal(await system.isVisible(), false);
+    await assistant.click();
+    assert.equal(await assistants.getByRole("group", { name: "Через чат" }).getByRole("option").count(), 2);
+    assert.equal(await assistants.getByRole("group", { name: "Разовое подключение к этому отчёту" }).getByRole("option").count(), 4);
+    await assistant.press("Escape");
+    assert.equal(await assistants.isVisible(), false);
+    assert.equal(await page.locator("#shared-mcp-dialog").isVisible(), true);
+    await chooseAssistant("Claude Code — команда");
+    await system.click();
+    await page.getByRole("option", { name: "Windows (PowerShell)" }).click();
+    assert.equal(await page.locator("#shared-mcp-platform").inputValue(), "windows");
+    await system.click();
+    await page.getByRole("option", { name: "macOS / Linux" }).click();
+    await chooseAssistant("Другой клиент — JSON");
+    await page.waitForFunction(() => !document.getElementById("shared-mcp-copy").disabled);
     await page.waitForFunction(() => document.getElementById("shared-mcp-code").value.startsWith("{"));
     const developer = Object.values(JSON.parse(await page.locator("#shared-mcp-code").inputValue()).mcpServers)[0];
     assert.ok(developer.env.QA_REPORT_MCP_ACCESS_TOKEN);
@@ -131,9 +159,9 @@ async function main() {
     await page.waitForFunction(() => document.getElementById("shared-mcp-copy").disabled);
     assert.equal((await client.call("qa_report_read")).result.isError, true);
     await client.close(); client = undefined;
-    await page.goto(shareUrl(publication.readToken)); await page.click("#shared-mcp-open");
+    await page.goto(shareUrl(publication.readToken)); await openSharedMcp(page);
     await page.waitForFunction(() => !document.getElementById("shared-mcp-copy").disabled);
-    await page.locator("#shared-mcp-client").selectOption("json");
+    await chooseAssistant("Другой клиент — JSON");
     await page.waitForFunction(() => document.getElementById("shared-mcp-code").value.startsWith("{"));
     const viewer = Object.values(JSON.parse(await page.locator("#shared-mcp-code").inputValue()).mcpServers)[0];
     assert.equal(viewer.env.QA_REPORT_MCP_READ_ONLY, "1");

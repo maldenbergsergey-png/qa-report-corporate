@@ -51,7 +51,7 @@
 .shared-mcp-dialog { --ink: var(--text); width: min(520px, calc(100vw - 32px)); font: 14px/1.5 Inter, ui-sans-serif, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
 .shared-mcp-dialog .mcp-settings-body { display: grid; gap: 16px; }
 .shared-mcp-dialog .mcp-settings-code { color: var(--text); background: var(--code-surface); }
-.shared-mcp-dialog .mcp-settings-choices:has([hidden]) { grid-template-columns: 1fr; }
+.shared-mcp-dialog .mcp-settings-choices:has(> .field[hidden]) { grid-template-columns: 1fr; }
 
 @media (max-width: 600px) {
   .mcp-dialog { width: calc(100vw - 24px); max-height: calc(100dvh - 24px); }

@@ -261,6 +261,17 @@
   box-shadow: var(--shadow, var(--glass-shadow));
 }
 
+.qa-ui .ui-select-group + .ui-select-group {
+  margin-block-start: 4px;
+  padding-block-start: 4px;
+  border-block-start: 1px solid var(--line);
+}
+.qa-ui .ui-select-group-label {
+  padding: 6px 10px 4px;
+  color: var(--muted);
+  font-size: 12px;
+  font-weight: 650;
+}
 .qa-ui .ui-select-option {
   display: flex;
   align-items: center;

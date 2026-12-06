@@ -48,7 +48,9 @@
       if (!input) {
         trigger.type = "button";
         trigger.classList.add("ui-select-trigger", variant);
-        trigger.setAttribute("aria-label", select.getAttribute("aria-label"));
+        for (const attribute of ["aria-label", "aria-labelledby"]) {
+          if (select.hasAttribute(attribute)) trigger.setAttribute(attribute, select.getAttribute(attribute));
+        }
       }
       trigger.setAttribute("role", "combobox");
       trigger.setAttribute("aria-controls", id);
@@ -109,9 +111,13 @@
       if (trigger.disabled) return;
       close();
       beforeOpen();
-      const options = [...select.options].filter(option => !option.disabled && !option.hidden && option.label.toLocaleLowerCase().includes(query));
+      const options = [...select.options].filter(option => !option.matches(":disabled") &&
+        !option.matches("option[hidden], optgroup[hidden] option") && option.label.toLocaleLowerCase().includes(query));
       if (!options.length && !emptyText) return;
-      list.setAttribute("aria-label", trigger.getAttribute("aria-label"));
+      for (const attribute of ["aria-label", "aria-labelledby"]) {
+        if (trigger.hasAttribute(attribute)) list.setAttribute(attribute, trigger.getAttribute(attribute));
+        else list.removeAttribute(attribute);
+      }
       list.removeAttribute("data-keyboard");
       const items = options.map((option, index) => {
         const item = document.createElement("div");
@@ -129,7 +135,29 @@
       });
       const dialog = trigger.closest("dialog[open]");
       if (dialog) dialog.append(list);
-      list.replaceChildren(...items);
+      list.replaceChildren();
+      const groups = new Map();
+      for (const [index, item] of items.entries()) {
+        const sourceGroup = options[index].closest("optgroup");
+        if (!sourceGroup) {
+          list.append(item);
+          continue;
+        }
+        if (!groups.has(sourceGroup)) {
+          const group = document.createElement("div");
+          group.className = "ui-select-group";
+          group.setAttribute("role", "group");
+          group.setAttribute("aria-label", sourceGroup.label);
+          const heading = document.createElement("div");
+          heading.className = "ui-select-group-label";
+          heading.setAttribute("aria-hidden", "true");
+          heading.textContent = sourceGroup.label;
+          group.append(heading);
+          list.append(group);
+          groups.set(sourceGroup, group);
+        }
+        groups.get(sourceGroup).append(item);
+      }
       if (!items.length) {
         const empty = document.createElement("div");
         empty.className = "ui-select-option";

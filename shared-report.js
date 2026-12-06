@@ -176,11 +176,20 @@
   const toolbarAi = document.getElementById("shared-mcp-open");
   const toolbarWorkflow = document.getElementById("workflow-controls");
   const toolbarHistory = document.getElementById("workflow");
+  const workflowPopover = toolbarHistory.querySelector(".workflow-popover");
+  const workflowRoundSelect = window.QaReportSelect.create({
+    id: "workflow-round-options",
+    isVisible(trigger, bounds) {
+      const clip = (narrowToolbar.matches ? toolbarMenu : workflowPopover).getBoundingClientRect();
+      return bounds.bottom > clip.top && bounds.top < clip.bottom;
+    },
+  });
   const compactToolbar = matchMedia("(max-width: 1319px)");
   const narrowToolbar = matchMedia("(max-width: 779px)");
 
   function layoutToolbar() {
     order.close();
+    workflowRoundSelect.close();
     const compact = compactToolbar.matches, narrow = narrowToolbar.matches;
     if (compact) toolbarMenu.prepend(toolbarLayout);
     else toolbarSettings.before(toolbarLayout);
@@ -196,6 +205,7 @@
   compactToolbar.addEventListener("change", layoutToolbar);
   narrowToolbar.addEventListener("change", layoutToolbar);
   document.addEventListener("click", event => {
+    if (event.composedPath().includes(workflowRoundSelect.list)) return;
     if (toolbarHistory.open && !toolbarHistory.contains(event.target)) toolbarHistory.open = false;
     if (!toolbarSettings.contains(event.target) ||
       event.target.closest("button[data-answer-view], #report-overview-toggle")) toolbarSettings.open = false;
@@ -208,7 +218,11 @@
     toolbarHistory.querySelector("summary").focus();
   });
   toolbarHistory.addEventListener("toggle", () => {
-    if (!toolbarHistory.open || !narrowToolbar.matches || !toolbarSettings.open) return;
+    if (!toolbarHistory.open) {
+      workflowRoundSelect.close();
+      return;
+    }
+    if (!narrowToolbar.matches || !toolbarSettings.open) return;
     const menu = toolbarMenu.getBoundingClientRect();
     const history = toolbarHistory.getBoundingClientRect();
     const padding = parseFloat(getComputedStyle(toolbarMenu).paddingBlockEnd);
@@ -222,6 +236,10 @@
       toolbarSettings.querySelector("summary").focus();
     }
   });
+  toolbarSettings.addEventListener("toggle", workflowRoundSelect.layout);
+  toolbarMenu.addEventListener("scroll", workflowRoundSelect.layout, { passive: true });
+  workflowPopover.addEventListener("scroll", workflowRoundSelect.layout, { passive: true });
+  window.addEventListener("resize", workflowRoundSelect.layout);
   layoutToolbar();
   const toolbar = view.querySelector(":scope > .toolbar");
   const overlayObserver = new ResizeObserver(() => {
@@ -2343,9 +2361,11 @@
         selector.add(new Option(title, number));
       }
       selector.value = workflow.round;
+      const control = workflowRoundSelect.enhance(selector, { variant: "field-select-trigger" });
       selector.onchange = () => {
         if (pendingAnswers.size) {
           selector.value = workflow.round;
+          control.sync();
           workflowNotice.textContent = "Дождитесь сохранения правок.";
           return;
         }

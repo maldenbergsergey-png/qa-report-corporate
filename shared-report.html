@@ -12,11 +12,11 @@
     <link rel="stylesheet" href="/checklist-tags.css?v=20&amp;view=shared" />
     <link rel="stylesheet" href="/report-view.css?v=21&amp;view=shared" />
     <link rel="stylesheet" href="/status-palette.css?v=2&amp;view=shared" />
-    <link rel="stylesheet" href="/shared-report.css?v=64&amp;view=shared" />
+    <link rel="stylesheet" href="/shared-report.css?v=65&amp;view=shared" />
     <link rel="stylesheet" href="/dialog-controls.css?v=2&amp;view=shared" />
-    <link rel="stylesheet" href="/mcp-settings.css?v=6&amp;view=shared" />
+    <link rel="stylesheet" href="/mcp-settings.css?v=7&amp;view=shared" />
     <link rel="stylesheet" href="/ui-radius.css?v=1&amp;view=shared" />
-    <link rel="stylesheet" href="/ui-kit.css?v=12&amp;view=shared" />
+    <link rel="stylesheet" href="/ui-kit.css?v=14&amp;view=shared" />
     <link rel="stylesheet" href="/retest-timeline.css?v=1&amp;view=shared" />
     <link rel="stylesheet" href="/popup-motion.css?v=1&amp;view=shared" />
     <script src="/file-preview.js?v=4&amp;view=shared" defer></script>
@@ -27,10 +27,10 @@
     <script src="/report-text-format.js?v=1&amp;view=shared" defer></script>
     <script src="/report-view.js?v=32&amp;view=shared" defer></script>
     <script src="/shared-table-layout.js?v=9&amp;view=shared" defer></script>
-    <script src="/shared-mcp-setup.js?v=8&amp;view=shared" defer></script>
+    <script src="/shared-mcp-setup.js?v=9&amp;view=shared" defer></script>
     <script src="/retest.js?v=8&amp;view=shared" defer></script>
-    <script src="/ui-select.js?v=3&amp;view=shared" defer></script>
-    <script src="/shared-report.js?v=75&amp;view=shared" defer></script>
+    <script src="/ui-select.js?v=4&amp;view=shared" defer></script>
+    <script src="/shared-report.js?v=76&amp;view=shared" defer></script>
   </head>
   <body class="qa-ui">
     <main>
@@ -161,7 +161,10 @@
                     </dl>
                     <p id="workflow-source-help" hidden></p>
                     <button type="button" id="workflow-next" hidden>К непроверенному пункту</button>
-                    <label id="workflow-round-label" hidden>Архив этапов <select id="workflow-round"></select></label>
+                    <div class="field" id="workflow-round-label" hidden>
+                      <span id="workflow-round-caption">Архив этапов</span>
+                      <select id="workflow-round" aria-labelledby="workflow-round-caption"></select>
+                    </div>
                     <button type="button" id="workflow-login" hidden>Войти как автор</button>
                     <p id="workflow-notice" role="status"></p>
                   </div>
@@ -277,8 +280,28 @@
       <div class="mcp-settings-body">
         <p id="shared-mcp-permission"></p>
         <div class="mcp-settings-choices">
-          <label class="field"><span>Ассистент</span><select id="shared-mcp-client"><option value="codex-chat">Codex — через чат</option><option value="claude-chat">Claude Code — через чат</option><optgroup label="Разовое подключение к этому отчёту"><option value="codex">Codex — команда</option><option value="claude">Claude Code — команда</option><option value="json">Другой клиент — JSON</option><option value="codex-config">Codex — TOML</option></optgroup></select></label>
-          <label class="field"><span>Система</span><select id="shared-mcp-platform"><option value="posix">macOS / Linux</option><option value="windows">Windows (PowerShell)</option></select></label>
+          <div class="field">
+            <span id="shared-mcp-client-label">Ассистент</span>
+            <select id="shared-mcp-client" aria-labelledby="shared-mcp-client-label">
+              <optgroup label="Через чат">
+                <option value="codex-chat">Codex — через чат</option>
+                <option value="claude-chat">Claude Code — через чат</option>
+              </optgroup>
+              <optgroup label="Разовое подключение к этому отчёту">
+                <option value="codex">Codex — команда</option>
+                <option value="claude">Claude Code — команда</option>
+                <option value="json">Другой клиент — JSON</option>
+                <option value="codex-config">Codex — TOML</option>
+              </optgroup>
+            </select>
+          </div>
+          <div class="field" hidden>
+            <span id="shared-mcp-platform-label">Система</span>
+            <select id="shared-mcp-platform" aria-labelledby="shared-mcp-platform-label">
+              <option value="posix">macOS / Linux</option>
+              <option value="windows">Windows (PowerShell)</option>
+            </select>
+          </div>
         </div>
         <p id="shared-mcp-help" class="mcp-note"></p>
         <details id="shared-mcp-options">

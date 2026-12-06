@@ -82,13 +82,24 @@ ${settings.code}`;
       return response.json();
     }
     platform.value = /Windows/i.test(navigator.userAgent) ? "windows" : "posix";
+    const fields = dialog.querySelector(".mcp-settings-body");
+    const select = window.QaReportSelect.create({
+      id: "shared-mcp-select-options",
+      isVisible(trigger, bounds) {
+        const clip = fields.getBoundingClientRect();
+        return bounds.bottom > clip.top && bounds.top < clip.bottom;
+      },
+    });
+    for (const field of [client, platform]) select.enhance(field, { variant: "field-select-trigger" });
+    fields.addEventListener("scroll", select.layout, { passive: true });
+    window.addEventListener("resize", select.layout);
     document.getElementById("shared-mcp-permission").textContent = canReply
       ? "Ассистент сможет читать замечания, отмечать исправления и оставлять комментарии."
       : "Эта ссылка даёт только просмотр. Чтобы отвечать на замечания, попросите у автора ссылку с правом ответа.";
     async function update() {
       const ticket = ++generation, chat = client.value.endsWith("-chat");
       copy.disabled = true; code.value = ""; state.textContent = "";
-      platform.closest("label").hidden = chat;
+      platform.closest(".field").hidden = chat;
       summary.textContent = chat ? "Текст запроса" : "Настройки подключения";
       if (disconnect) disconnect.hidden = chat || !temporary;
       if (!metadata) return;

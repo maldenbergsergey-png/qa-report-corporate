@@ -2756,11 +2756,6 @@ body.resizing-code * {
   font-weight: 700;
 }
 
-.import-source-tab.active {
-  color: var(--primary);
-  background: #e9f2ff;
-}
-
 .import-pane {
   display: grid;
   min-height: 0;
@@ -4060,19 +4055,9 @@ body.resizing-code * {
   color: var(--muted);
 }
 
-:root[data-theme="dark"] .import-source-tab.active {
-  color: #85b8ff;
-  background: #243b5a;
-}
-
 :root[data-theme="dark"] .settings-nav-item.active {
   color: #85b8ff;
   background: #243b5a;
-}
-
-:root[data-theme="graphite"] .import-source-tab.active {
-  color: #ff8f8f;
-  background: #2a1f22;
 }
 
 :root[data-theme="graphite"] .settings-nav-item.active {
@@ -5226,9 +5211,6 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
 #importModal .modal-header { padding: 16px 22px; }
 :is(#importModal, #mcpSettingsDialog) .import-source-tabs { padding: 12px 22px 0; flex-wrap: nowrap; }
 :is(#importModal, #mcpSettingsDialog) .import-source-tab { flex: 1; min-width: 0; white-space: nowrap; font-size: 13px; font-weight: 600; }
-:is(#importModal, #mcpSettingsDialog) .import-source-tab.active { color: var(--primary); background: color-mix(in srgb, var(--primary) 10%, var(--surface)); }
-:is(#importModal, #mcpSettingsDialog) .import-source-tab:hover { background: color-mix(in srgb, var(--primary) 8%, var(--surface)); }
-:is(#importModal, #mcpSettingsDialog) .import-source-tab:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 #importModal .import-body { flex: 1; min-height: 0; padding: 18px 22px; gap: 16px; overflow: auto; }
 #importModal .import-body p { font-size: 13px; }
 #importModal:not(.has-import-preview) .import-pane { flex: 0 0 auto; }

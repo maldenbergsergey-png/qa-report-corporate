@@ -313,7 +313,12 @@
 #jiraSettingsModal .field :is(input, select, textarea)[aria-invalid="true"] { border-color: var(--ui-error); }
 #jiraSettingsModal .field :is(input, select, textarea):disabled { border-color: var(--line); }
 
+.qa-ui :is(.import-source-tabs, .settings-tabs) {
+  background: linear-gradient(var(--line), var(--line)) center bottom / 100% 1px no-repeat content-box;
+}
+
 :root .qa-ui :is(.import-source-tab, .settings-tab) {
+  position: relative;
   border: 0;
   border-block-end: 2px solid transparent;
   color: var(--muted);
@@ -321,9 +326,19 @@
 }
 
 :root .qa-ui :is(.import-source-tab, .settings-tab):is(.active, [aria-selected="true"]) {
-  border-block-end-color: var(--ui-focus);
   color: var(--ui-text);
   background: transparent;
+}
+
+.qa-ui :is(.import-source-tab, .settings-tab):is(.active, [aria-selected="true"])::after {
+  position: absolute;
+  inset-inline: 0;
+  inset-block-end: -2px;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--ui-focus);
+  pointer-events: none;
+  content: "";
 }
 
 .qa-ui :is(.import-source-tab, .settings-tab):enabled:hover,

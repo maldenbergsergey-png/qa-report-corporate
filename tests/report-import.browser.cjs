@@ -79,6 +79,30 @@ async function main() {
   const validFile = { name: 'regression-27-09.report', mimeType: 'application/octet-stream', buffer: Buffer.from(packed.bytes) };
   await page.click('#importButton');
   assert.equal(await page.locator('#importModal .import-source-tab').count(), 3);
+  const openingTheme = await page.locator('html').getAttribute('data-theme');
+  const tabColors = {
+    light: ['rgb(23, 43, 77)', 'rgb(12, 102, 228)', 'rgb(235, 236, 240)'],
+    graphite: ['rgb(243, 245, 247)', 'rgb(239, 68, 68)', 'rgb(38, 42, 48)'],
+    dark: ['rgb(230, 237, 247)', 'rgb(87, 157, 255)', 'rgb(45, 59, 80)'],
+  };
+  for (const [theme, [ink, accent, hover]] of Object.entries(tabColors)) {
+    await page.evaluate(theme => applyTheme(theme), theme);
+    await tab('report').click();
+    await page.mouse.move(0, 0);
+    assert.deepEqual(await tab('report').evaluate(element => {
+      const style = getComputedStyle(element);
+      const indicator = getComputedStyle(element, '::after');
+      return [style.color, style.backgroundColor, indicator.backgroundColor, indicator.height];
+    }), [ink, 'rgba(0, 0, 0, 0)', accent, '2px']);
+    const other = tab('comment');
+    assert.equal(await other.evaluate(element => getComputedStyle(element, '::after').content), 'none');
+    await other.hover();
+    assert.equal(await other.evaluate(element => getComputedStyle(element).backgroundColor), hover);
+    assert.equal(await tab('report').getAttribute('aria-selected'), 'true');
+  }
+  await page.evaluate(theme => applyTheme(theme), openingTheme);
+  await tab('markup').click();
+  await page.mouse.move(0, 0);
   const desktop = await geometry();
   await page.fill('#importMarkup', 'Длинная строка\n'.repeat(1000));
   assert.deepEqual(await geometry(), desktop);

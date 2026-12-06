@@ -9413,16 +9413,38 @@ const retestStageLabels = {
   corrections: "На доработке", ready: "Готов к ретесту", retest: "На ретесте", finished: "Ретест пройден",
 };
 
+const retestStageActions = {
+  ready: "Начать ретест", retest: "Продолжить ретест", finished: "Открыть результаты",
+};
+
+function renderEditorRetestStage(label, title = "", actionLabel = "", onAction = null) {
+  const stage = document.getElementById("editorRetestStage");
+  const trigger = document.getElementById("editorRetestButton");
+  const menu = document.getElementById("editorRetestMenu");
+  const action = document.getElementById("editorRetestAction");
+  if (!actionLabel && !menu.hidden) closeHeaderDropdowns();
+  stage.textContent = label;
+  stage.title = title;
+  stage.parentElement.hidden = Boolean(actionLabel);
+  document.getElementById("editorRetestButtonStage").textContent = label;
+  trigger.title = title;
+  trigger.hidden = !actionLabel;
+  action.textContent = actionLabel;
+  action.onclick = onAction;
+}
+
 function renderRetestEntry(holder, reportId, refresh = false) {
   if (!holder) return;
+  const editor = holder.id === "editorRetestEntry";
   const publication = sharedPublications(reportId)[0];
   const bound = holder.dataset.retestPublication;
   if ((publication?.id || "") !== (bound || "")) {
     holder.dataset.retestPublication = publication?.id || "";
-    holder.replaceChildren();
+    if (editor) renderEditorRetestStage(publication ? "—" : "Тестирование");
+    else holder.replaceChildren();
   }
   if (!publication) {
-    if (!holder.firstChild) {
+    if (!editor && !holder.firstChild) {
       const stage = document.createElement("span");
       stage.className = "retest-stage";
       stage.textContent = "Тестирование";
@@ -9432,21 +9454,16 @@ function renderRetestEntry(holder, reportId, refresh = false) {
   }
   const draw = state => {
     if (!holder.isConnected || holder.dataset.retestPublication !== publication.id) return;
-    if (!state?.phase) { holder.replaceChildren(); return; }
+    if (!state?.phase) {
+      if (editor) renderEditorRetestStage(state ? "Тестирование" : "—");
+      else holder.replaceChildren();
+      return;
+    }
     const label = state.outcome === "qualified" ? "Принято с замечаниями" : retestStageLabels[state.phase];
-    const chip = document.createElement("span");
-    chip.className = "retest-stage";
-    chip.dataset.stage = state.phase;
-    chip.textContent = label;
-    chip.title = (state.phase === "corrections" ? "Доработка № " : "Ретест № ") + state.round;
-    const labelForAction = { ready: "Начать ретест", retest: "Продолжить ретест", finished: "Открыть результаты" }[state.phase];
-    holder.replaceChildren(chip);
-    if (!state.author || !labelForAction) return;
-    const button = document.createElement("button");
-    button.type = "button";
-    button.className = "button button-secondary retest-entry-action";
-    button.textContent = labelForAction;
-    button.addEventListener("click", async () => {
+    const title = (state.phase === "corrections" ? "Доработка № " : "Ретест № ") + state.round;
+    const actionLabel = state.author && (editor && state.phase === "corrections"
+      ? "Продолжить доработку" : retestStageActions[state.phase]);
+    const openStage = async ({ currentTarget: button }) => {
       button.disabled = true;
       try {
         if (state.phase === "ready") await requestSharedReport(`/${publication.id}/start-retest`, {
@@ -9457,7 +9474,24 @@ function renderRetestEntry(holder, reportId, refresh = false) {
         showToast(error.message);
         renderRetestEntry(holder, reportId, true);
       } finally { button.disabled = false; }
-    });
+    };
+    if (editor) {
+      const menuLabel = state.phase === "finished" ? "Открыть результаты ретеста" : actionLabel;
+      renderEditorRetestStage(label, title, actionLabel ? menuLabel + " № " + state.round : "", actionLabel ? openStage : null);
+      return;
+    }
+    const chip = document.createElement("span");
+    chip.className = "retest-stage";
+    chip.dataset.stage = state.phase;
+    chip.textContent = label;
+    chip.title = title;
+    holder.replaceChildren(chip);
+    if (!actionLabel) return;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "button button-secondary retest-entry-action";
+    button.textContent = actionLabel;
+    button.addEventListener("click", openStage);
     holder.append(button);
   };
   let cached = retestEntries.get(publication.id);
@@ -10730,6 +10764,7 @@ function closeHeaderDropdowns(exceptMenu = null) {
     [elements.reportMenuButton, elements.reportMenu],
     [elements.copyMenuButton, elements.copyMenu],
     [document.getElementById("publicationMenuButton"), document.getElementById("publicationMenu")],
+    [document.getElementById("editorRetestButton"), document.getElementById("editorRetestMenu")],
   ].forEach(([button, menu]) => {
     if (!button || !menu || menu === exceptMenu) return;
     menu.hidden = true;
@@ -12697,6 +12732,9 @@ elements.publishButton.addEventListener("click", runTrackerPublicationAction);
 document.getElementById("publishExportButton").addEventListener("click", runTrackerPublicationAction);
 document.getElementById("publishScopeAction").addEventListener("click", () => publishToJira());
 document.getElementById("publishAgainButton").addEventListener("click", () => publishToJira("new"));
+const editorRetestButton = document.getElementById("editorRetestButton");
+const editorRetestMenu = document.getElementById("editorRetestMenu");
+editorRetestButton.addEventListener("click", () => toggleHeaderDropdown(editorRetestButton, editorRetestMenu));
 const publicationMenuButton = document.getElementById("publicationMenuButton");
 const publicationMenu = document.getElementById("publicationMenu");
 publicationMenuButton.addEventListener("click", event => {

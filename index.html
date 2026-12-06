@@ -10,7 +10,7 @@
     <script src="/pwa.js?v=7" defer></script>
     <script src="/usage.js?v=2" defer></script>
     <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=206" />
+    <link rel="stylesheet" href="/styles.css?v=207" />
     <link rel="stylesheet" href="/retest-timeline.css?v=1" />
     <link rel="stylesheet" href="/share-exclusions.css?v=5" />
     <link rel="stylesheet" href="/checklist-tags.css?v=21" />
@@ -315,7 +315,15 @@
                 </div>
               </div>
               <div class="report-context-properties">
-                <div class="report-context-stage"><span class="context-label">Этап</span><div class="retest-entry" id="editorRetestEntry" aria-live="polite"></div></div>
+                <div class="report-context-stage header-dropdown" id="editorRetestEntry">
+                  <span class="retest-stage-summary" aria-live="polite"><span class="context-label">Этап</span><span class="retest-stage" id="editorRetestStage">Тестирование</span></span>
+                  <button class="context-trigger header-dropdown-trigger retest-stage-trigger" id="editorRetestButton" type="button" aria-expanded="false" aria-haspopup="menu" aria-controls="editorRetestMenu" hidden>
+                    <span class="context-label">Этап</span><span class="retest-stage" id="editorRetestButtonStage"></span><svg class="ui-icon chevron-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
+                  </button>
+                  <div class="header-dropdown-menu retest-stage-menu" id="editorRetestMenu" role="menu" aria-label="Действия текущего этапа" hidden>
+                    <button class="header-dropdown-item" id="editorRetestAction" type="button" role="menuitem"></button>
+                  </div>
+                </div>
                 <div class="report-context-environment">
                   <button class="context-trigger" id="reportEnvironmentButton" type="button" aria-expanded="false" aria-haspopup="dialog" aria-controls="environmentPanel"><span class="context-label">Окружение</span><span id="reportContextEnvironment">Не задано</span><svg class="ui-icon" aria-hidden="true"><use href="#icon-chevron-down"></use></svg></button>
                   <div class="context-popover context-choice-panel" id="environmentPanel" role="dialog" aria-label="Выбор окружения" hidden>
@@ -1572,7 +1580,7 @@
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
     <script src="/checklist-numbering.js?v=4"></script>
-    <script src="/release-notes.js?v=217"></script>
+    <script src="/release-notes.js?v=218"></script>
     <script src="/jira-upload-client.js?v=1"></script>
     <script src="/jira-attachment-reuse.js?v=5"></script>
     <script src="/attachment-limits.js?v=1"></script>
@@ -1716,7 +1724,7 @@
     <script src="/task-context-ui.js?v=8"></script>
     <script src="/retest.js?v=7"></script>
     <script src="/ui-select.js?v=3"></script>
-    <script src="/app.js?v=244"></script>
+    <script src="/app.js?v=245"></script>
     <script src="/corporate-profile.js?v=1"></script>
     <script src="/shared-mcp-setup.js?v=8"></script>
     <script src="/local-import-client.js?v=14"></script>

@@ -9790,10 +9790,21 @@ function sharedJiraComment(report, url) {
     const bold = `<strong>${escapeHtml(text)}</strong>`;
     return color ? `<span style="color:${color}">${bold}</span>` : bold;
   });
-  const detail = overallStatus === "НЕ ОК" ? "Замечания описаны в отчёте по ссылке ниже."
-    : "Подробности проверки — в отчёте по ссылке ниже.";
+  const { statuses, statusKey } = window.QaReportView;
+  const counts = new Map([...statuses.keys()].map(status => [status, 0]));
+  for (const section of report.sections) {
+    for (const row of section.rows) {
+      const status = statusKey(row.status) || "Статус не указан";
+      counts.set(status, (counts.get(status) || 0) + 1);
+    }
+  }
+  const summary = [...counts].filter(([, count]) => count)
+    .map(([status, count]) => `${escapeHtml(status)} — ${count}`).join(" · ");
+  const detail = overallStatus === "НЕ ОК" ? "Замечания описаны в отчёте по ссылке ниже:"
+    : "Подробности проверки — в отчёте по ссылке ниже:";
   const body = `${detail}<br><a href="${escapeHtml(url)}">Открыть отчёт</a>`;
-  const html = `<p>${heading.join("<br>")}<br><br>${body}</p>`;
+  const blocks = [heading.join("<br>"), ...(summary ? [`Пункты: ${summary}`] : []), body];
+  const html = `<p>${blocks.join("<br><br>")}</p>`;
   return { html, wiki: htmlToWiki(html, { forPublication: true }) };
 }
 

@@ -95,7 +95,7 @@ async function main() {
         row('ui', 'Проверка интерфейса', 'OK'), row('last', 'Последняя проверка', 'OK'),
       ] },
       { id: 'android', title: 'Android', columns, rows: [row('android-first', 'Проверка Android')] },
-      { id: 'service', title: 'Служебный раздел', columns, rows: [row('service-first', 'Служебная проверка')] },
+      { id: 'service', title: 'Служебный раздел', columns, rows: [row('service-first', 'Служебная проверка', 'ТРЕБУЕТ УТОЧНЕНИЯ')] },
     ] });
   });
   const open = async () => {
@@ -116,15 +116,16 @@ async function main() {
     }
     assert.equal(actual, expected);
   };
-  const copyForJira = async (published, environment, status, color, detail) => {
+  const copyForJira = async (published, environment, status, color, summary, detail) => {
     const url = `${origin}/shared-report/${published.id}#${published.replyToken}`;
-    const expected = `*Проверено на ${environment}*\n{color:${color}}*ТЕСТ — ${status}*{color}\n\n${detail}\n[Открыть отчёт|${url}]`;
+    const expected = `*Проверено на ${environment}*\n{color:${color}}*ТЕСТ — ${status}*{color}\n\n${summary}\n\n${detail}\n[Открыть отчёт|${url}]`;
     const preview = page.locator('#shareReportPreview');
     await preview.getByRole('link', { name: 'Открыть отчёт' }).waitFor();
     assert.equal(await preview.locator('a').getAttribute('href'), url);
     assert.equal(await preview.locator('strong').first().textContent(), `Проверено на ${environment}`);
     assert.doesNotMatch(await preview.innerText(), /QA-42|Проверка публикации/);
     assert.ok((await preview.innerText()).includes(`ТЕСТ — ${status}`));
+    assert.ok((await preview.innerText()).includes(summary));
     assert.ok((await preview.innerText()).includes(detail));
     const copy = page.getByRole('button', { name: 'Копировать комментарий для отчёта', exact: true });
     assert.equal((await copy.innerText()).trim(), 'Копировать');
@@ -145,6 +146,7 @@ async function main() {
     assert.equal(formatted.blankLine, true);
     assert.ok(formatted.text.startsWith(`Проверено на ${environment}`));
     assert.doesNotMatch(formatted.text, /QA-42|Проверка публикации/);
+    assert.ok(formatted.text.includes(summary));
     assert.ok(formatted.text.includes(detail));
   };
   const exclude = (section, row) => page.locator(`#shareReportExclusionList input[data-section-id="${section}"][data-row-id="${row}"]`);
@@ -189,7 +191,8 @@ async function main() {
   assert.ok(!JSON.stringify(requests[0]).includes('backend.log'));
   assert.ok(!JSON.stringify(first).includes('QA-17'));
   const publication = [...publications.values()][0];
-  await copyForJira(publication, 'STAGE', 'НЕ ОК', '#de350b', 'Замечания описаны в отчёте по ссылке ниже.');
+  await copyForJira(publication, 'STAGE', 'НЕ ОК', '#de350b',
+    'Пункты: OK — 2 · НЕ ОК — 1', 'Замечания описаны в отчёте по ссылке ниже:');
   const dialog = page.locator('.share-report-dialog');
   assert.equal(await dialog.getByRole('heading', { name: 'Отчёт по ссылке', exact: true }).isVisible(), true);
   assert.equal(await dialog.getByRole('heading', { name: 'Комментарий для отчёта', exact: true }).isVisible(), true);
@@ -372,7 +375,8 @@ async function main() {
   assert.equal(publications.size, 2);
   assert.deepEqual(await page.evaluate(() => sharedPublications(draft.reportId)[0].excludedRows), [{ sectionId: 'android', rowId: 'android-first' }]);
   const current = [...publications.values()].at(-1);
-  await copyForJira(current, 'DEV', 'OK', '#14892c', 'Подробности проверки — в отчёте по ссылке ниже.');
+  await copyForJira(current, 'DEV', 'OK', '#14892c',
+    'Пункты: OK — 2 · НЕ ОК — 1 · ТРЕБУЕТ УТОЧНЕНИЯ — 1', 'Подробности проверки — в отчёте по ссылке ниже:');
   failSnapshot = true;
   await page.selectOption('#shareReportLinkSelect', publication.id);
   await page.locator('#shareReportRetryPreview').waitFor();
@@ -392,7 +396,7 @@ async function main() {
   assert.ok((await preview.boundingBox()).height > loadingHeight, 'The preview follows the size of its content');
   assert.deepEqual(await preview.locator('strong').allTextContents(), [fallbackTitle]);
   await page.click('#shareReportCopyJira');
-  await checkClipboardText(`*${fallbackTitle}*\n\nПодробности проверки — в отчёте по ссылке ниже.\n[Открыть отчёт|${publishedUrl}]`);
+  await checkClipboardText(`*${fallbackTitle}*\n\nПункты: OK — 2 · НЕ ОК — 2 · ТРЕБУЕТ УТОЧНЕНИЯ — 1\n\nПодробности проверки — в отчёте по ссылке ниже:\n[Открыть отчёт|${publishedUrl}]`);
   const fallbackHtml = await page.evaluate(async () => {
     const [item] = await navigator.clipboard.read();
     const html = await (await item.getType('text/html')).text();
@@ -409,13 +413,20 @@ async function main() {
       standard: generateMarkup({ source, forPublication: true }),
       shared: sharedJiraComment(source, url).wiki,
       withoutOverall: sharedJiraComment({ ...source, overallStatus: '' }, url).wiki,
+      legacyStatuses: sharedJiraComment({ ...source, sections: [{ rows: [
+        { status: 'НЕ OK' }, { status: 'ОК' }, { status: '' }, { status: 'НЕ ПРОВЕРЕНО' },
+      ] }] }, url).wiki,
     };
   }, publishedUrl);
   assert.equal(comments.shared.split('\n\n')[0], comments.standard);
   assert.match(comments.shared, /ТЕСТ — OK/);
+  assert.doesNotMatch(comments.shared, /Пункты:/);
+  assert.equal(comments.legacyStatuses.split('\n\n')[1],
+    'Пункты: OK — 1 · НЕ ОК — 1 · НЕ ПРОВЕРЕНО — 1 · Статус не указан — 1');
   assert.equal(comments.withoutOverall.split('\n\n')[0], '*Проверено на STAGE*');
   assert.doesNotMatch(await dialog.locator('#shareReportMeta').innerText(), /На доработке|Ретест/);
-  await copyForJira(publication, 'STAGE', 'НЕ ОК', '#de350b', 'Замечания описаны в отчёте по ссылке ниже.');
+  await copyForJira(publication, 'STAGE', 'НЕ ОК', '#de350b',
+    'Пункты: OK — 2 · НЕ ОК — 2 · ТРЕБУЕТ УТОЧНЕНИЯ — 1', 'Замечания описаны в отчёте по ссылке ниже:');
   await page.click('#shareReportCopy');
   await checkClipboardText(`${origin}/shared-report/${publication.id}#${publication.replyToken}`);
   await update.click();

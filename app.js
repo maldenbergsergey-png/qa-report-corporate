@@ -9013,7 +9013,8 @@ const shareReport = Object.fromEntries([
   "Modal", "Title", "Hint", "State", "Spinner", "Status", "Stage", "Detail", "Error", "Options", "Images", "Files", "Statuses",
   "TagSettings", "TagSummary", "AttachmentSettings", "AttachmentSummary",
   "Exclusions", "ExclusionSummary", "ExclusionBadge", "ExclusionReset",
-  "Links", "Latest", "DateLabel", "Date", "Author", "TargetAuthor", "Access", "Update", "Revoke", "Attempts", "AttemptList", "Open", "Copy", "CopyJira", "ChooseLink", "LinkSelect",
+  "Meta", "Phase", "Manage", "More", "Management", "Preview", "RetryPreview",
+  "Links", "Latest", "Date", "Author", "TargetAuthor", "Access", "Update", "Revoke", "Attempts", "AttemptList", "Open", "Copy", "CopyJira", "ChooseLink", "LinkSelect",
   "Close", "Minimize", "Dock", "DockStatus", "DockSpinner", "DockProgress", "Restore",
   "Footer", "Background", "CancelUpdate", "ReplacePending", "Publish", "PublishLabel", "AvailabilityStatus", "SignOut",
 ].map(name => [name, document.getElementById(`shareReport${name}`)]));
@@ -9705,32 +9706,31 @@ async function prepareSharedJiraComment(context, key) {
   const { id, replyToken } = context.latest;
   const entry = { key };
   context.jiraComment = entry;
+  shareReport.Preview.textContent = "Загружаем комментарий…";
+  shareReport.CopyJira.hidden = false;
   shareReport.CopyJira.disabled = true;
+  shareReport.RetryPreview.hidden = true;
   try {
     const { report } = await requestSharedReport(`/${id}`, { method: "GET", token: replyToken, timeout: 8000 });
     entry.content = sharedJiraComment(report, sharedReportUrl(id, replyToken));
   } catch {
-    // Retry when the user requests a copy.
-  } finally {
-    if (shareReportContext === context && context.jiraComment === entry) shareReport.CopyJira.disabled = false;
+    if (shareReportContext !== context || context.jiraComment !== entry) return;
+    shareReport.Preview.textContent = "Не удалось загрузить комментарий.";
+    shareReport.CopyJira.hidden = true;
+    shareReport.RetryPreview.hidden = false;
+    return;
   }
-  return entry;
+  if (shareReportContext !== context || context.jiraComment !== entry) return;
+  shareReport.Preview.innerHTML = entry.content.html;
+  shareReport.Preview.querySelector("a").addEventListener("click", window.QaReportView.followReportPage);
+  shareReport.CopyJira.disabled = false;
 }
 
 async function copySharedJiraComment() {
-  const context = shareReportContext;
-  let entry = context?.jiraComment;
-  if (!entry || shareReport.CopyJira.disabled || shareReport.Latest.hidden) return;
-  if (!entry.content) {
-    entry = await prepareSharedJiraComment(context, entry.key);
-    if (shareReportContext !== context || context.jiraComment !== entry || shareReport.Latest.hidden || shareReport.Modal.hidden) return;
-    if (!entry.content) {
-      showToast("Не удалось загрузить отчёт. Попробуйте ещё раз.");
-      return;
-    }
-  }
+  const entry = shareReportContext?.jiraComment;
+  if (!entry?.content || shareReport.Latest.hidden) return;
   const { html, wiki } = entry.content;
-  const success = "Отчёт для Jira скопирован";
+  const success = "Комментарий для Jira скопирован";
   try {
     await navigator.clipboard.write([new ClipboardItem({
       "text/html": new Blob([html], { type: "text/html" }),
@@ -9758,17 +9758,13 @@ function renderSharedLinks() {
   )));
   shareReport.LinkSelect.value = latest?.id || "";
   const date = latest?.updatedAt || latest?.createdAt;
-  shareReport.DateLabel.textContent = latest?.updatedAt ? "Обновлено" : "Опубликовано";
   shareReport.Date.dateTime = date || "";
   shareReport.Date.textContent = date ? sharedPublicationDate(date) : "";
   renderSharedAuthor(context, latest);
-  shareReport.Access.textContent = latest?.attachmentsPending
-    ? "Отчёт уже доступен. Вложения появятся по этой ссылке по мере загрузки."
-    : SHARED_REPORT_ACCESS_HINT;
+  shareReport.Access.hidden = !latest?.attachmentsPending;
   const phase = context.publicationPhases.get(latest?.id);
-  if (phase === "corrections") shareReport.Access.textContent = "Доработка. По ссылке можно ответить на замечания и передать их на ретест.";
-  if (["ready", "retest"].includes(phase)) shareReport.Access.textContent = retestStageLabels[phase] + ". Откройте ссылку в аккаунте автора.";
-  if (phase === "finished") shareReport.Access.textContent = "Ретест завершён. По ссылке доступны результаты и перенос в основной чек-лист.";
+  shareReport.Phase.textContent = phase === "finished" ? "Ретест завершён" : retestStageLabels[phase] || "";
+  shareReport.Phase.hidden = !shareReport.Phase.textContent;
   if (latest) shareReport.Open.href = sharedReportUrl(latest.id, latest.replyToken);
   else shareReport.Open.removeAttribute("href");
   shareReport.AttemptList.replaceChildren();
@@ -9861,8 +9857,13 @@ function updateShareReportControls() {
     ? "Изменения и вложения появятся по той же ссылке после загрузки."
     : SHARED_REPORT_ACCESS_HINT;
   shareReport.Hint.hidden = waiting || showLatest;
+  shareReport.Title.closest('[role="dialog"]').setAttribute("aria-describedby", showLatest ? shareReport.Meta.id : shareReport.Hint.id);
   shareReport.TargetAuthor.hidden = !updating || !hasLatest;
   shareReport.Latest.hidden = !showLatest;
+  shareReport.Meta.hidden = shareReport.Manage.hidden = !showLatest;
+  shareReport.Open.hidden = shareReport.Copy.hidden = !showLatest;
+  shareReport.Modal.classList.toggle("is-published", Boolean(showLatest));
+  if (!showLatest) shareReport.Manage.open = false;
   if (showLatest) {
     const { id, updatedAt, createdAt } = context.latest;
     const key = `${id}:${updatedAt || createdAt}`;
@@ -9898,10 +9899,18 @@ function updateShareReportControls() {
   shareReport.Publish.disabled = shareReportBusy || context?.accountBusy || !context?.enabled || (publishing && context?.tagRowCount === 0) || context.publicationDenied || (context.publicationPaused && !recovering);
   shareReport.SignOut.hidden = shareReportBusy || !context?.accountSignedIn;
   shareReport.SignOut.disabled = Boolean(context?.accountBusy);
+  const signOutInMenu = showLatest && !recovering && !context.publicationAccountMismatch;
+  if (signOutInMenu && shareReport.SignOut.parentElement !== shareReport.Management) {
+    shareReport.SignOut.className = "header-dropdown-item";
+    shareReport.Management.append(shareReport.SignOut);
+  } else if (!signOutInMenu && shareReport.SignOut.parentElement === shareReport.Management) {
+    shareReport.SignOut.className = "share-report-text-action";
+    shareReport.State.after(shareReport.SignOut);
+  }
   shareReport.Minimize.hidden = !shareReportOperation && !context?.paused;
   shareReport.Background.hidden = !shareReportOperation || !shareReportBusy;
   shareReport.Close.disabled = shareReportBusy && (!shareReportOperation || shareReportOperation.controller.signal.aborted);
-  shareReport.Footer.hidden = [shareReport.Revoke, shareReport.Update, shareReport.Background,
+  shareReport.Footer.hidden = [shareReport.Open, shareReport.Background,
     shareReport.CancelUpdate, shareReport.ReplacePending, shareReport.Publish].every(control => control.hidden);
   for (const control of shareReport.AttemptList.querySelectorAll("button")) {
     control.disabled = waiting || !context?.enabled;
@@ -9923,6 +9932,7 @@ async function openShareReport(event, mode = "") {
   const context = { reportId: draft.reportId, returnFocus, enabled: false, checkingAvailability: true,
     allowNew: false, editingSnapshot: "", archivedPending: "", publicationAccounts: new Map(), publicationPhases: new Map(), publicationRounds: new Map() };
   shareReportContext = context;
+  shareReport.Manage.open = false;
   closeHeaderDropdowns();
   shareReport.Modal.hidden = false;
   setSharedOptions();
@@ -9981,7 +9991,7 @@ function restoreShareReport() {
   syncShareReportDock();
   if (shareReportBusy) shareReport.Status.focus();
   else if (!shareReport.Publish.hidden) shareReport.Publish.focus();
-  else if (!shareReport.Latest.hidden) shareReport.Copy.focus();
+  else if (!shareReport.Latest.hidden) shareReport.Open.focus();
   else shareReport.Close.focus();
 }
 
@@ -10395,7 +10405,7 @@ async function publishSharedReport({ startNew = false, recoverKey = "" } = {}) {
     setSharedReportBusy(false);
     if (!shareReport.Modal.hidden && elements.confirmModal.hidden &&
         !shareReport.Latest.hidden && shareReport.Publish.hidden && shareReport.Error.hidden) {
-      shareReport.Copy.focus();
+      shareReport.Open.focus();
     }
   }
 }
@@ -10454,6 +10464,21 @@ shareReport.Background.addEventListener("click", minimizeShareReport);
 shareReport.Restore.addEventListener("click", restoreShareReport);
 shareReport.Copy.addEventListener("click", () => writeClipboardText(shareReport.Open.href, "Ссылка скопирована"));
 shareReport.CopyJira.addEventListener("click", copySharedJiraComment);
+shareReport.RetryPreview.addEventListener("click", () => {
+  const context = shareReportContext;
+  if (context?.jiraComment && !shareReport.Latest.hidden) prepareSharedJiraComment(context, context.jiraComment.key);
+});
+shareReport.Modal.addEventListener("pointerdown", event => {
+  if (!shareReport.Manage.contains(event.target)) shareReport.Manage.open = false;
+});
+shareReport.Manage.addEventListener("focusout", event => {
+  if (event.relatedTarget && !shareReport.Manage.contains(event.relatedTarget)) shareReport.Manage.open = false;
+});
+shareReport.Management.addEventListener("click", event => {
+  if (!event.target.closest("button")) return;
+  shareReport.Manage.open = false;
+  shareReport.More.focus();
+}, true);
 shareReport.Revoke.addEventListener("click", () => {
   const context = shareReportContext;
   if (context?.latest) revokeSharedPublication(context.latest, context);
@@ -10502,16 +10527,21 @@ shareReport.CancelUpdate.addEventListener("click", () => {
   setShareReportStatus();
   setShareReportError();
   updateShareReportControls();
-  (shareReport.Update.hidden ? shareReport.Close : shareReport.Update).focus();
+  (shareReport.Manage.hidden ? shareReport.Close : shareReport.More).focus();
 });
 shareReport.Modal.addEventListener("keydown", event => {
   if (event.key === "Escape") {
     event.preventDefault();
     event.stopPropagation();
+    if (shareReport.Manage.open) {
+      shareReport.Manage.open = false;
+      shareReport.More.focus();
+      return;
+    }
     closeShareReport();
   }
   if (event.key !== "Tab") return;
-  const controls = [...shareReport.Modal.querySelectorAll("button, input, a, summary")].filter(node =>
+  const controls = [...shareReport.Modal.querySelectorAll("button, input, select, a, summary")].filter(node =>
     !node.disabled && !node.closest("[inert], details:not([open]) > :not(summary)") && node.getClientRects().length);
   if (!controls.includes(document.activeElement)) {
     event.preventDefault();

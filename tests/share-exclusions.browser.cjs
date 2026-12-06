@@ -44,9 +44,9 @@ async function main() {
     const { createSessionToken } = require(path.join(root, 'auth'));
     await context.addCookies([{ name: 'query-port-session', value: createSessionToken('qa@example.com', { env: { AUTH_SECRET: secret } }), url: origin, httpOnly: true, sameSite: 'Lax' }]);
   }
-  let phase = 'corrections';
+  let phase = 'corrections', failSnapshot = false, snapshotGate;
   const requests = [], publications = new Map(), snapshots = new Map(), errors = [];
-  await context.route('**/*', route => {
+  await context.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     if (url.pathname === '/api/shared-reports/availability') return route.fulfill({ json: { ok: true, enabled: true, requiresPublishToken: false } });
@@ -68,9 +68,13 @@ async function main() {
     if (route.request().method() === 'DELETE' && /^\/api\/shared-reports\/[a-f0-9]{32}$/.test(url.pathname)) {
       return route.fulfill({ json: { ok: true } });
     }
-    if (/^\/api\/shared-reports\/[a-f0-9]{32}$/.test(url.pathname)) return route.fulfill({ json: { ok: true, report: {
-      ...snapshots.get(url.pathname.split('/').at(-1)), canReply: true, answers: [],
-    } } });
+    if (/^\/api\/shared-reports\/[a-f0-9]{32}$/.test(url.pathname)) {
+      if (failSnapshot) return route.fulfill({ status: 503, json: { ok: false } });
+      await snapshotGate;
+      return route.fulfill({ json: { ok: true, report: {
+        ...snapshots.get(url.pathname.split('/').at(-1)), canReply: true, answers: [],
+      } } });
+    }
     return route.continue();
   });
   const page = await context.newPage();
@@ -113,6 +117,12 @@ async function main() {
   const copyForJira = async (published, environment, status, color, detail) => {
     const url = `${origin}/shared-report/${published.id}#${published.replyToken}`;
     const expected = `*Проверено на ${environment}*\n{color:${color}}*ТЕСТ — ${status}*{color}\n\n${detail}\n[Открыть отчёт|${url}]`;
+    const preview = page.locator('#shareReportPreview');
+    await preview.getByRole('link', { name: 'Открыть отчёт' }).waitFor();
+    assert.equal(await preview.locator('a').getAttribute('href'), url);
+    assert.ok((await preview.innerText()).includes(`Проверено на ${environment}`));
+    assert.ok((await preview.innerText()).includes(`ТЕСТ — ${status}`));
+    assert.ok((await preview.innerText()).includes(detail));
     await page.click('#shareReportCopyJira');
     await checkClipboardText(expected);
     const formatted = await page.evaluate(async () => {
@@ -174,6 +184,16 @@ async function main() {
   assert.ok(!JSON.stringify(first).includes('QA-17'));
   const publication = [...publications.values()][0];
   await copyForJira(publication, 'STAGE', 'НЕ ОК', '#de350b', 'Замечания описаны в отчёте по ссылке ниже.');
+  const dialog = page.locator('.share-report-dialog');
+  const footer = page.locator('#shareReportFooter');
+  assert.equal(await footer.locator('#shareReportOpen.button-primary').isVisible(), true);
+  const initialHeight = (await dialog.boundingBox()).height;
+  await page.click('#shareReportMore');
+  await page.locator('#shareReportAuthor').filter({ hasText: 'qa@example.test' }).waitFor();
+  assert.equal((await dialog.boundingBox()).height, initialHeight);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#shareReportMore').evaluate(node => node === document.activeElement && !node.parentElement.open), true);
+  assert.equal(await footer.isVisible(), true);
   const stored = await page.evaluate(() => sharedPublications(draft.reportId)[0]);
   assert.deepEqual(stored.publishedPoints, first.sections.flatMap(section => section.rows.map(row => JSON.stringify([section.id, row.id]))));
   assert.deepEqual(stored.excludedRows, [{ sectionId: 'ios', rowId: 'backend' }, { sectionId: 'service', rowId: 'service-first' }]);
@@ -262,6 +282,18 @@ async function main() {
   assert.ok(!JSON.stringify(requests[1].snapshot).includes('Серверная проверка'));
   assert.deepEqual(await page.locator('#shareReportPublicationDates time').evaluateAll(dates => dates.map(date => date.dateTime)),
     [publication.createdAt, publications.get(publication.id).updatedAt]);
+  await page.locator('#shareReportPreview a').waitFor();
+  for (const width of [390, 1280]) {
+    await page.setViewportSize({ width, height: width === 390 ? 600 : 900 });
+    const frame = await dialog.boundingBox();
+    const actions = await footer.boundingBox();
+    assert.ok(frame.x >= 0 && frame.x + frame.width <= width);
+    assert.ok(actions.y + actions.height <= frame.y + frame.height + 1);
+    const copyComment = await page.locator('#shareReportCopyJira').boundingBox();
+    assert.ok(copyComment.y + copyComment.height <= actions.y);
+    await dialog.screenshot({ path: path.join(os.tmpdir(), path.basename(root) + '-published-result-' + width + '.png') });
+  }
+  await page.click('#shareReportMore');
   await page.click('#shareReportUpdate');
   // Empty publication is rejected without sending a request or changing the draft.
   await page.click('#shareReportExclusionSummary');
@@ -289,10 +321,23 @@ async function main() {
   assert.deepEqual(await page.evaluate(() => sharedPublications(draft.reportId)[0].excludedRows), [{ sectionId: 'android', rowId: 'android-first' }]);
   const current = [...publications.values()].at(-1);
   await copyForJira(current, 'DEV', 'OK', '#14892c', 'Подробности проверки — в отчёте по ссылке ниже.');
+  failSnapshot = true;
   await page.selectOption('#shareReportLinkSelect', publication.id);
+  await page.locator('#shareReportRetryPreview').waitFor();
+  assert.equal(await page.locator('#shareReportPreview a').count(), 0);
+  let releaseSnapshot;
+  failSnapshot = false;
+  snapshotGate = new Promise(resolve => { releaseSnapshot = resolve; });
+  await page.click('#shareReportRetryPreview');
+  assert.equal(await page.locator('#shareReportCopyJira').isDisabled(), true);
+  const loadingHeight = (await dialog.boundingBox()).height;
+  releaseSnapshot();
+  await page.locator('#shareReportPreview a').waitFor();
+  assert.equal((await dialog.boundingBox()).height, loadingHeight);
   await copyForJira(publication, 'STAGE', 'НЕ ОК', '#de350b', 'Замечания описаны в отчёте по ссылке ниже.');
   await page.click('#shareReportCopy');
   await checkClipboardText(`${origin}/shared-report/${publication.id}#${publication.replyToken}`);
+  await page.click('#shareReportMore');
   await page.click('#shareReportUpdate');
   assert.equal(await page.evaluate(() => selectedSharedExclusions().length), 0);
   await page.click('#shareReportCancelUpdate');
@@ -315,6 +360,7 @@ async function main() {
   assert.equal(await openReport.getAttribute('href'), `${origin}/shared-report/${current.id}#${current.replyToken}`);
   phase = 'finished';
   await page.click('#shareReportManageLink');
+  await page.click('#shareReportMore');
   await page.getByRole('button', { name: 'Отправить на новую доработку' }).click();
   assert.equal(await page.locator('#shareReportPublish').textContent(), 'Начать доработку 2');
   // A replacement of an interrupted update must announce the same round it will submit.
@@ -324,6 +370,7 @@ async function main() {
   assert.equal(requests.at(-1).update.nextRound, 2);
   assert.equal(requests.at(-1).update.round, 1);
   for (const link of [current, publication]) {
+    await page.click('#shareReportMore');
     await page.click('#shareReportRevoke');
     await page.click('#acceptConfirmButton');
     await page.waitForFunction(id => !shareReportBusy && !sharedPublications(draft.reportId).some(value => value.id === id), link.id);

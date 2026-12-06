@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="/checklist-tags.css?v=20&amp;view=shared" />
     <link rel="stylesheet" href="/report-view.css?v=20&amp;view=shared" />
     <link rel="stylesheet" href="/status-palette.css?v=2&amp;view=shared" />
-    <link rel="stylesheet" href="/shared-report.css?v=56&amp;view=shared" />
+    <link rel="stylesheet" href="/shared-report.css?v=57&amp;view=shared" />
     <link rel="stylesheet" href="/dialog-controls.css?v=2&amp;view=shared" />
     <link rel="stylesheet" href="/mcp-settings.css?v=6&amp;view=shared" />
     <link rel="stylesheet" href="/ui-radius.css?v=1&amp;view=shared" />
@@ -30,7 +30,7 @@
     <script src="/shared-mcp-setup.js?v=8&amp;view=shared" defer></script>
     <script src="/retest.js?v=6&amp;view=shared" defer></script>
     <script src="/ui-select.js?v=3&amp;view=shared" defer></script>
-    <script src="/shared-report.js?v=67&amp;view=shared" defer></script>
+    <script src="/shared-report.js?v=68&amp;view=shared" defer></script>
   </head>
   <body class="qa-ui">
     <main>
@@ -144,12 +144,17 @@
                     <svg class="toolbar-chevron" aria-hidden="true" viewBox="0 0 16 16"><path d="m4 6 4 4 4-4"/></svg>
                   </summary>
                   <div class="workflow-popover">
-                    <strong id="workflow-menu-title"></strong>
-                    <p id="workflow-info"></p>
+                    <h2 id="workflow-menu-title">История этапов</h2>
+                    <ol id="workflow-info" class="workflow-events" role="list"></ol>
+                    <dl id="workflow-stats" class="workflow-stats" hidden>
+                      <div hidden><dt>Проверено замечаний</dt><dd id="workflow-checked"></dd></div>
+                      <div hidden><dt>Дополнительных пунктов</dt><dd id="workflow-additional"></dd></div>
+                    </dl>
                     <p id="workflow-source-help" hidden></p>
-                    <label id="workflow-round-label" hidden>Архив этапов <select id="workflow-round"></select></label>
                     <button type="button" id="workflow-next" hidden>К непроверенному пункту</button>
+                    <label id="workflow-round-label" hidden>Архив этапов <select id="workflow-round"></select></label>
                     <button type="button" id="workflow-login" hidden>Войти как автор</button>
+                    <p id="workflow-notice" role="status"></p>
                   </div>
                 </details>
                 <button type="button" id="workflow-action" class="workflow-primary" hidden></button>

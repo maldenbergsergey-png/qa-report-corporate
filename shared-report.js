@@ -197,6 +197,15 @@
     toolbarHistory.open = false;
     toolbarHistory.querySelector("summary").focus();
   });
+  toolbarHistory.addEventListener("toggle", () => {
+    if (!toolbarHistory.open || !narrowToolbar.matches || !toolbarSettings.open) return;
+    const menu = toolbarMenu.getBoundingClientRect();
+    const history = toolbarHistory.getBoundingClientRect();
+    const padding = parseFloat(getComputedStyle(toolbarMenu).paddingBlockEnd);
+    const overflow = history.bottom - menu.bottom + padding;
+    const roomAbove = history.top - menu.top - padding;
+    toolbarMenu.scrollTop += Math.max(0, Math.min(overflow, roomAbove));
+  });
   toolbarSettings.addEventListener("keydown", event => {
     if (event.key === "Escape" && !event.defaultPrevented && toolbarSettings.open) {
       toolbarSettings.open = false;
@@ -2168,6 +2177,10 @@
   const timelineDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const workflowBar = document.getElementById("workflow");
   const workflowInfo = document.getElementById("workflow-info");
+  const workflowStats = document.getElementById("workflow-stats");
+  const checkedCount = document.getElementById("workflow-checked");
+  const additionalCount = document.getElementById("workflow-additional");
+  const workflowNotice = document.getElementById("workflow-notice");
   const workflowAction = document.getElementById("workflow-action");
   const nextRequired = document.getElementById("workflow-next");
   const isRetest = () => ["retest", "finished"].includes(workflow?.phase);
@@ -2180,6 +2193,31 @@
   let getSessionToken = async () => null;
   let signInForRetest;
 
+  function renderWorkflowHistory() {
+    const events = [];
+    const addEvent = (title, date, note) => {
+      const item = element("li", "workflow-event");
+      item.append(element("strong", "", title));
+      const formattedDate = date && formatDate(date);
+      if (formattedDate) {
+        const time = element("time", "", formattedDate);
+        time.dateTime = date;
+        item.append(time);
+      }
+      if (note) item.append(element("p", "workflow-event-note", note));
+      events.push(item);
+    };
+    if (workflow.phase === "corrections") {
+      addEvent(correctionLabel(workflow.round) + " открыта");
+    } else {
+      addEvent(correctionLabel(workflow.round) + " завершена", workflow.closedAt,
+        closedWithoutReply ? "Разработчик не указал статус и не оставил комментарий." : "");
+    }
+    if (workflow.finishedAt) addEvent("Ретест завершён", workflow.finishedAt);
+    if (workflow.returnedAt) addEvent("Возвращён на доработку", workflow.returnedAt);
+    workflowInfo.replaceChildren(...events);
+  }
+
   function progress() {
     const missing = workflow.required.filter(ids => {
       const result = retests.get(answerKey(...ids));
@@ -2187,13 +2225,12 @@
     });
     const requiredKeys = new Set(workflow.required.map(ids => answerKey(...ids)));
     const additional = [...retests.keys()].filter(key => !requiredKeys.has(key)).length;
-    workflowInfo.textContent = workflow.returnedAt ? "Возвращён на доработку " + formatDate(workflow.returnedAt) :
-      workflow.phase === "corrections" ? "Ответы по замечаниям открыты" :
-      `Доработка ${workflow.round} завершена ${formatDate(workflow.closedAt)}` +
-      (closedWithoutReply ? " · Разработчик не указал статус и не оставил комментарий" : "") +
-      (isRetest() ? ` · Проверено замечаний: ${workflow.required.length - missing.length} из ${workflow.required.length}` : "") +
-      (additional ? ` · Дополнительно: ${additional}` : "") +
-      (workflow.finishedAt ? ` · Ретест завершён ${formatDate(workflow.finishedAt)}` : "");
+    workflowStats.hidden = !isRetest() && !additional;
+    checkedCount.parentElement.hidden = !isRetest();
+    checkedCount.textContent = `${workflow.required.length - missing.length} из ${workflow.required.length}`;
+    additionalCount.parentElement.hidden = !additional;
+    additionalCount.textContent = additional;
+    if (!pendingAnswers.size) workflowNotice.textContent = "";
     nextRequired.hidden = !canRetest() || !missing.some(ids => {
       const record = answerRows.get(answerKey(...ids));
       return record && !record.row.hidden;
@@ -2202,6 +2239,7 @@
       workflowBar.open = false;
       const target = missing.map(ids => answerRows.get(answerKey(...ids))).find(record => record && !record.row.hidden);
       if (!target) return;
+      toolbarSettings.open = false;
       selectedAnswerKey = target.key;
       updateVisibility();
       const row = target.row;
@@ -2283,13 +2321,20 @@
       }
       selector.value = workflow.round;
       selector.onchange = () => {
-        if (pendingAnswers.size) { selector.value = workflow.round; workflowInfo.textContent = "Дождитесь сохранения правок."; return; }
+        if (pendingAnswers.size) {
+          selector.value = workflow.round;
+          workflowNotice.textContent = "Дождитесь сохранения правок.";
+          return;
+        }
         sessionStorage.setItem("qa-retest-view:" + reportId, selector.value);
         location.reload();
       };
     }
     const phase = workflow.outcome === "qualified" ? "Принято с замечаниями" : workflowLabels[workflow.phase];
-    document.getElementById("workflow-stage").textContent = phase + " · " + workflow.round + (workflow.archived ? " · архив" : "");
+    const stage = phase + " · " + workflow.round + (workflow.archived ? " · архив" : "");
+    document.getElementById("workflow-stage").textContent = stage;
+    workflowBar.querySelector("summary").setAttribute("aria-label", stage + ". История этапов");
+    renderWorkflowHistory();
     for (const item of workflow.history || []) archivedTimeline.set(answerKey(item.sectionId, item.rowId), item.rounds);
     for (const result of workflow.results) retests.set(answerKey(result.sectionId, result.rowId), result);
     view.setAttribute("data-retest-table", "");
@@ -2311,8 +2356,6 @@
       transfer ? "Обновить основной чек-лист" : signInToTransfer ? "Войти как автор" : "";
     workflowAction.textContent = primary;
     workflowAction.hidden = !primary;
-    document.getElementById("workflow-menu-title").textContent = "История этапов";
-    workflowBar.querySelector("summary").setAttribute("aria-label", "Этап и история отчёта");
     workflowAction.setAttribute("aria-label", primary + (transfer || ready || signInToTransfer ? "" : " по всему отчёту"));
     const login = document.getElementById("workflow-login");
     login.hidden = !signInForRetest || workflow.author || workflow.archived || signInToTransfer;

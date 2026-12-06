@@ -89,8 +89,18 @@ async function main() {
   for (const button of [previous, next]) {
     assert.equal(await button.locator('svg use').getAttribute('href'), '#icon-chevron-down');
   }
-  assert.notEqual(await picker.getByRole('combobox', { name: 'Раздел чек-листа' })
-    .evaluate(select => getComputedStyle(select).backgroundImage), 'none');
+  const sectionSelect = picker.getByRole('combobox', { name: 'Раздел чек-листа' });
+  const sectionOptions = picker.getByRole('listbox', { name: 'Раздел чек-листа' });
+  await sectionSelect.press('Enter');
+  await sectionOptions.waitFor();
+  const allSections = sectionOptions.getByRole('option', { name: 'Все разделы', exact: true });
+  assert.equal(await allSections.getAttribute('aria-selected'), 'true');
+  assert.equal(await sectionSelect.getAttribute('aria-activedescendant'), await allSections.getAttribute('id'));
+  await sectionSelect.press('Escape');
+  await sectionOptions.waitFor({ state: 'hidden' });
+  assert.equal(await picker.isVisible(), true);
+  assert.equal(await sectionSelect.evaluate(node => node === document.activeElement), true);
+  assert.equal(await page.locator('#reportSelectList').evaluate(node => node.parentElement === document.body), true);
   await check(0, 0).check();
   assert.equal(await page.evaluate(() => selectedSharedExclusions().length), 0);
   await search.press('Escape');
@@ -109,7 +119,10 @@ async function main() {
   await check(59, 49).check();
   await search.fill('');
   await picker.getByRole('button', { name: /^Исключённые/ }).click();
-  await picker.getByRole('combobox', { name: 'Раздел чек-листа' }).selectOption('section-59');
+  await sectionSelect.press('ArrowDown');
+  await sectionSelect.press('End');
+  await sectionSelect.press('Enter');
+  assert.match(await sectionSelect.textContent(), /Каталог — группа 60/);
   assert.equal(await picker.locator('.exclusion-picker-row').count(), 1);
   await picker.getByRole('button', { name: 'Вернуть найденные', exact: true }).click();
   assert.equal(await picker.locator('.exclusion-picker-row').count(), 0);
@@ -119,7 +132,9 @@ async function main() {
   assert.equal(await page.locator('#shareReportExclusionBadge').textContent(), 'Исключено: 50');
   assert.match(await page.locator('#sharedTagCount').textContent(), /2950 из 3000/);
   await open();
-  await picker.getByRole('combobox', { name: 'Раздел чек-листа' }).selectOption('section-1');
+  await sectionSelect.click();
+  await sectionOptions.getByRole('option', { name: /^2\. Каталог — группа 2 · 50$/ }).click();
+  assert.match(await sectionSelect.textContent(), /Каталог — группа 2 · 50/);
   await picker.getByRole('button', { name: 'Исключить найденные', exact: true }).click();
   assert.match(await picker.locator('.exclusion-picker-total').textContent(), /100 из 3000/);
   assert.equal(await picker.locator('.exclusion-picker-row').count(), 30);
@@ -133,6 +148,13 @@ async function main() {
   await picker.getByRole('button', { name: /^Исключённые/ }).click();
   assert.equal(await picker.locator('.exclusion-picker-row').count(), 30);
   await page.setViewportSize({ width: 390, height: 844 });
+  await sectionSelect.click();
+  const [panelBounds, triggerBounds, menuBounds] = await Promise.all(
+    [picker.boundingBox(), sectionSelect.boundingBox(), sectionOptions.boundingBox()]);
+  assert.ok(menuBounds.y >= panelBounds.y && menuBounds.y + menuBounds.height <= panelBounds.y + panelBounds.height);
+  assert.ok(Math.abs(menuBounds.width - triggerBounds.width) <= 1);
+  await search.click();
+  await sectionOptions.waitFor({ state: 'hidden' });
   assert.ok(await picker.evaluate(node => { const r = node.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight && node.scrollWidth <= node.clientWidth; }));
   await picker.screenshot({ path: path.join(artifacts, 'mobile.png') });
   await picker.getByRole('button', { name: 'Отмена', exact: true }).click();

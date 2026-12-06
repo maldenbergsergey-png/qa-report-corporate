@@ -193,7 +193,7 @@
   background-size: 16px 16px;
 }
 
-.qa-ui :is(.toolbar-format-select, .status-select-control) select[hidden],
+.qa-ui :is(.toolbar-format-select, .status-select-control, .field) select[hidden],
 .qa-ui .ui-select-list[hidden] { display: none; }
 
 .qa-ui .ui-select-trigger {
@@ -221,14 +221,26 @@
   transform: none;
 }
 
+.qa-ui .field .field-select-trigger {
+  width: 100%;
+  min-width: 0;
+  min-height: var(--ui-control-height);
+  border: 1px solid var(--ui-outline);
+  color: var(--ui-text);
+  background: var(--ui-field);
+  font: inherit;
+  font-size: 13px;
+}
+.qa-ui .field .field-select-trigger > .ui-select-label { color: inherit; font: inherit; }
+.qa-ui .field-select-trigger:disabled { border-color: var(--line); }
 .qa-ui .status-select-trigger { width: 100%; min-height: 34px; font-size: 11px; font-weight: 800; }
 .qa-ui .ui-select-trigger:focus-visible,
 .qa-ui .ui-select-trigger[aria-expanded="true"] {
   outline: 2px solid var(--ui-focus);
   outline-offset: -2px;
 }
-.qa-ui .toolbar-format-trigger:enabled:is(:hover, [aria-expanded="true"]) { background: var(--ui-hover); }
-.qa-ui .toolbar-format-trigger:enabled:active { background: var(--ui-pressed); }
+.qa-ui :is(.toolbar-format-trigger, .field-select-trigger):enabled:is(:hover, [aria-expanded="true"]) { background: var(--ui-hover); }
+.qa-ui :is(.toolbar-format-trigger, .field-select-trigger):enabled:active { background: var(--ui-pressed); }
 .qa-ui .status-select-trigger:enabled:hover { box-shadow: inset 0 0 0 1px currentColor; }
 .qa-ui .status-select-trigger:enabled:active { box-shadow: inset 0 0 0 2px currentColor; }
 .qa-ui .ui-select-trigger:disabled { color: var(--muted); background: var(--canvas); cursor: default; }

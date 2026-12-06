@@ -31,7 +31,7 @@
   function button(text, cls, action) {
     const el = node("button", cls, text); el.type = "button"; el.addEventListener("click", action); return el;
   }
-  function create({ getSource, selected = [], onApply, notify = () => {}, returnFocus, icon }) {
+  function create({ getSource, selected = [], onApply, notify = () => {}, returnFocus, icon, enhanceSelect }) {
     let saved = selectedSet(selected), pending = new Set(saved), rows = [], sections = [], page = 0, excludedOnly = false, loading = false, generation = 0;
     const dialog = node("dialog", "modal exclusion-picker"); dialog.id = "shareExclusionPicker";
     dialog.setAttribute("aria-labelledby", "exclusionPickerTitle");
@@ -72,6 +72,7 @@
       saved = selectedSet(result); dismiss();
     }); apply.id = "applyShareExclusions";
     actions.append(cancel, apply); footer.append(summary, pager, actions); dialog.append(heading, controls, list, footer); document.body.append(dialog);
+    const syncSectionSelect = enhanceSelect(section);
     function matches() { return matchingRows(rows, pending, { query: search.value, sectionId: section.value, excludedOnly }); }
     function render() {
       const matching = matches(), result = pageRows(matching, page); page = result.page;
@@ -84,6 +85,7 @@
       previous.disabled = loading || page === 0; next.disabled = loading || page >= result.pages - 1;
       pageLabel.textContent = `${result.start}–${result.end} из ${result.total}`; pager.hidden = result.total <= PAGE_SIZE;
       apply.disabled = loading; search.disabled = loading; section.disabled = loading; all.disabled = loading; only.disabled = loading;
+      syncSectionSelect();
       list.replaceChildren();
       if (loading || !matching.length) {
         const message = loading ? "Загружаем пункты…" : excludedOnly && !search.value && !section.value ? "Исключённых пунктов пока нет" : "Пункты не найдены";
@@ -132,15 +134,16 @@
     function dismiss() { generation++; if (dialog.open) dialog.close(); returnFocus?.focus({ preventScroll: true }); }
     async function open() {
       if (dialog.open) return;
-      const current = ++generation; pending = new Set(saved); rows = []; sections = []; page = 0; excludedOnly = false; search.value = ""; section.replaceChildren(); loading = true;
+      const current = ++generation; pending = new Set(saved); rows = []; sections = []; page = 0; excludedOnly = false; search.value = ""; section.replaceChildren(new Option("Все разделы", "")); loading = true;
       dialog.showModal(); render();
       try {
         const source = await getSource(() => current !== generation);
         if (current !== generation) return;
         sections = source; rows = indexRows(sections);
         const valid = new Set(rows.map(key)); pending = new Set([...pending].filter(value => valid.has(value)));
-        const first = node("option", "", "Все разделы"); first.value = ""; section.append(first);
-        for (const item of sections) { const option = node("option", "", `${item.title} · ${item.rows.length}`); option.value = item.id; section.append(option); }
+        for (const item of sections) {
+          section.append(new Option(`${item.title} · ${item.rows.length}`, item.id));
+        }
         loading = false; render(); search.focus({ preventScroll: true });
       } catch (error) { if (current === generation) { dismiss(); notify(error.message || "Не удалось открыть выбор пунктов"); } }
     }

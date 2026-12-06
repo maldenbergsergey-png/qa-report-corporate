@@ -17,7 +17,7 @@ body:has(.exclusion-picker[open]) #shareReportModal > .share-report-dialog { vis
   padding: 12px var(--ui-dialog-padding);
   border-bottom: 1px solid var(--line);
 }
-.exclusion-picker .field :is(input, select) {
+.exclusion-picker .field input {
   height: var(--ui-control-height);
   font: inherit;
   font-size: 13px;

@@ -2742,16 +2742,18 @@ function getSectionTableWidth(section) {
   return Math.max(56, ChecklistNumbering.columnWidth(draft)) + 164 + 40 + (selectionMode ? 44 : 0) + section.columns.filter(column => column.type !== "tags" || window.QaReportTags.editorScope.showTags).reduce((sum, item) => sum + (Number(item.width) || 240), 0);
 }
 
-function positionEditorPopover(trigger, panel, { alignEnd = false, sheet = false, fitBeside = false } = {}) {
+function positionEditorPopover(trigger, panel, { alignEnd = false, sheet = false, fitBeside = false, dialog } = {}) {
   const margin = 16;
   const gap = 8;
   const viewportWidth = document.documentElement.clientWidth;
   const viewportHeight = document.documentElement.clientHeight;
   const anchor = trigger.getBoundingClientRect();
-  const viewportTop = sheet ? margin : editorTopbar.getBoundingClientRect().bottom + margin;
-  const maxHeight = Math.max(0, Math.min(520, viewportHeight - viewportTop - margin));
+  const dialogBounds = dialog?.getBoundingClientRect();
+  const viewportTop = sheet ? margin : (dialogBounds?.top ?? editorTopbar.getBoundingClientRect().bottom) + margin;
+  const viewportBottom = (dialogBounds?.bottom ?? viewportHeight) - margin;
+  const maxHeight = Math.max(0, Math.min(520, viewportBottom - viewportTop));
   const below = anchor.bottom + gap;
-  const spaceBelow = viewportHeight - margin - below;
+  const spaceBelow = viewportBottom - below;
   const spaceAbove = anchor.top - gap - viewportTop;
   const placeAbove = fitBeside && Math.min(panel.scrollHeight + 2, maxHeight) > spaceBelow && spaceAbove > spaceBelow;
   panel.style.maxHeight = `${fitBeside ? Math.max(0, Math.min(maxHeight, placeAbove ? spaceAbove : spaceBelow)) : maxHeight}px`;
@@ -2759,10 +2761,10 @@ function positionEditorPopover(trigger, panel, { alignEnd = false, sheet = false
   const above = anchor.top - height - gap;
   // Prefer the space below the trigger, then above, then fit over the document.
   const top = sheet ? viewportHeight - height - margin
-    : placeAbove || (below + height > viewportHeight - margin && above >= viewportTop) ? above : below;
+    : placeAbove || (below + height > viewportBottom && above >= viewportTop) ? above : below;
   const left = sheet ? (viewportWidth - width) / 2 : alignEnd ? anchor.right - width : anchor.left;
   panel.style.left = `${Math.max(margin, Math.min(left, viewportWidth - width - margin))}px`;
-  panel.style.top = `${Math.max(viewportTop, Math.min(top, viewportHeight - height - margin))}px`;
+  panel.style.top = `${Math.max(viewportTop, Math.min(top, viewportBottom - height))}px`;
 }
 
 function updateSelectionMenuLayout() {
@@ -3712,7 +3714,7 @@ function createUiIcon(name) {
 function syncReportSelect(trigger, select) {
   const label = select.selectedOptions[0]?.label || "";
   trigger.firstElementChild.textContent = label;
-  trigger.title = select.title;
+  trigger.title = select.title || (trigger.matches(".field-select-trigger") ? label : "");
   trigger.disabled = select.disabled;
   if (select.matches(".status-select")) {
     trigger.title = label;
@@ -3724,7 +3726,8 @@ function enhanceReportSelect(select) {
   const status = select.matches(".status-select");
   const trigger = document.createElement("button");
   trigger.type = "button";
-  trigger.className = `ui-select-trigger ${status ? "status-select-trigger" : "toolbar-format-trigger"}`;
+  const variant = status ? "status-select-trigger" : select.closest(".field") ? "field-select-trigger" : "toolbar-format-trigger";
+  trigger.className = `ui-select-trigger ${variant}`;
   trigger.setAttribute("role", "combobox");
   trigger.setAttribute("aria-controls", reportSelectList.id);
   trigger.setAttribute("aria-expanded", "false");
@@ -3741,6 +3744,9 @@ function enhanceReportSelect(select) {
   });
   trigger.addEventListener("keydown", event => handleReportSelectKey(event, trigger, select, status));
   select.addEventListener("change", () => syncReportSelect(trigger, select));
+  select.closest("dialog")?.addEventListener("close", () => {
+    if (openReportSelect?.trigger === trigger) closeReportSelect();
+  });
   select.after(trigger);
   select.hidden = true;
   return trigger;
@@ -3773,28 +3779,32 @@ function showReportSelect(trigger, select, status) {
     item.addEventListener("click", () => commitReportSelect(index));
     return item;
   });
+  const dialog = trigger.closest("dialog[open]");
+  if (dialog) dialog.append(reportSelectList);
   reportSelectList.replaceChildren(...items);
-  openReportSelect = { trigger, select, options, items, index: -1, search: "", lastKey: 0 };
+  openReportSelect = { trigger, select, options, items, index: -1, search: "", lastKey: 0, dialog };
   trigger.focus({ preventScroll: true });
   trigger.setAttribute("aria-expanded", "true");
-  reportSelectList.style.width = `${Math.max(status ? 240 : 172, trigger.offsetWidth)}px`;
+  reportSelectList.style.width = `${dialog ? trigger.offsetWidth : Math.max(status ? 240 : 172, trigger.offsetWidth)}px`;
   reportSelectList.hidden = false;
-  positionEditorPopover(trigger, reportSelectList, { fitBeside: true });
+  positionEditorPopover(trigger, reportSelectList, { fitBeside: true, dialog });
   reportSelectList.scrollTop = 0;
   highlightReportSelect(Math.max(0, options.findIndex(option => option.selected)));
 }
 
 function layoutReportSelect() {
   if (!openReportSelect) return;
-  const { trigger } = openReportSelect;
+  const { trigger, dialog } = openReportSelect;
   const bounds = trigger.getBoundingClientRect();
   const table = trigger.closest(".table-scroll")?.getBoundingClientRect();
-  if (!bounds.width || bounds.bottom <= editorTopbar.getBoundingClientRect().bottom || bounds.top >= window.innerHeight ||
+  const top = dialog?.getBoundingClientRect().top ?? editorTopbar.getBoundingClientRect().bottom;
+  if (!bounds.width || bounds.bottom <= top || bounds.top >= window.innerHeight ||
       (table && (bounds.right <= table.left || bounds.left >= table.right))) {
     closeReportSelect();
     return;
   }
-  positionEditorPopover(trigger, reportSelectList, { fitBeside: true });
+  if (dialog) reportSelectList.style.width = `${trigger.offsetWidth}px`;
+  positionEditorPopover(trigger, reportSelectList, { fitBeside: true, dialog });
 }
 
 function highlightReportSelect(index) {
@@ -3818,6 +3828,7 @@ function closeReportSelect() {
   openReportSelect.trigger.removeAttribute("aria-activedescendant");
   reportSelectList.hidden = true;
   reportSelectList.replaceChildren();
+  if (openReportSelect.dialog) document.body.append(reportSelectList);
   openReportSelect = null;
 }
 
@@ -9081,6 +9092,10 @@ function renderSharedExclusions(excludedRows = []) {
   sharedExclusionPicker = window.QaReportExclusions.create({
     selected: sharedExcludedRows({ excludedRows }).filter(row => valid.has(JSON.stringify([row.sectionId, row.rowId]))),
     returnFocus: shareReport.ExclusionSummary, notify: showToast, icon: createUiIcon,
+    enhanceSelect: select => {
+      const trigger = enhanceReportSelect(select);
+      return () => syncReportSelect(trigger, select);
+    },
     getSource: async cancelled => {
       const source = draft, numbers = ChecklistNumbering.rowNumbers(source), sections = [];
       let count = 0;

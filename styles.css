@@ -2438,31 +2438,6 @@ body.focus-mode-active .floating-help-button {
   background: color-mix(in srgb, var(--red) 10%, transparent);
 }
 
-.cell-image {
-  position: relative;
-  display: block;
-  width: min(100%, 520px);
-  max-width: 100%;
-  margin: 5px 0;
-  border: 1px solid transparent;
-  border-radius: 7px;
-  cursor: grab;
-  user-select: none;
-  transition:
-    border-color 150ms ease,
-    box-shadow 150ms ease;
-}
-
-.cell-image img {
-  display: block;
-  width: 100%;
-  height: auto;
-  max-width: 100%;
-  border: 0;
-  border-radius: 5px;
-  object-fit: contain;
-}
-
 .image-resize-hint {
   position: absolute;
   right: -1px;
@@ -2528,66 +2503,9 @@ body.resizing-image .cell-image.image-selected .image-resize-hint {
   margin-left: auto;
 }
 
-.cell-file {
-  position: relative;
-  display: grid;
-  width: min(100%, 340px);
-  max-width: 100%;
-  min-height: 58px;
-  grid-template-columns: 52px minmax(0, 1fr);
-  align-items: center;
-  gap: 10px;
-  margin: 6px 0;
-  padding: 8px 94px 8px 8px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: color-mix(in srgb, var(--surface) 92%, var(--canvas));
-  color: var(--ink);
-  cursor: default;
-  user-select: none;
-  transition:
-    border-color 150ms ease,
-    background 150ms ease,
-    box-shadow 150ms ease;
-}
-
 .cell-file.file-selected {
   outline: 2px solid var(--primary);
   outline-offset: 2px;
-}
-
-.file-type-badge {
-  display: grid;
-  min-width: 44px;
-  height: 40px;
-  place-items: center;
-  border-radius: 7px;
-  background: color-mix(in srgb, var(--primary) 16%, var(--surface));
-  color: var(--primary);
-  font-size: 12px;
-  font-weight: 800;
-  letter-spacing: 0.02em;
-}
-
-.file-card-body {
-  min-width: 0;
-}
-
-.file-card-name {
-  display: block;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--ink);
-  font-size: 13px;
-  line-height: 1.25;
-  white-space: nowrap;
-}
-
-.file-card-meta {
-  display: block;
-  margin-top: 3px;
-  color: var(--muted);
-  font-size: 12px;
 }
 
 .media-viewer-modal {
@@ -3360,12 +3278,6 @@ body.resizing-code * {
   border-color: #363b43;
   color: #e9f2ff;
   background: #111317;
-}
-
-:root[data-theme="dark"] .cell-file,
-:root[data-theme="graphite"] .cell-file {
-  border-color: #363b43;
-  background: #1b2027;
 }
 
 :root[data-theme="dark"] .file-type-badge,

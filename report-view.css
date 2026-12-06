@@ -661,3 +661,101 @@
 .qa-report-view .report-column-resizer { position: absolute; z-index: 5; inset-block: 0; inset-inline-end: -4px; width: 9px; cursor: col-resize; touch-action: none; }
 .qa-report-view .report-column-resizer::after { content: ""; position: absolute; inset-block: 20%; inset-inline-start: 4px; width: 1px; background: transparent; }
 .qa-report-view .report-column-resizer:hover::after, .qa-report-view .report-column-resizer:focus-visible::after { background: var(--primary); }
+
+.cell-image,
+.answer-attachment-editor .image-object {
+  position: relative;
+  display: block;
+  width: min(100%, 520px);
+  max-width: 100%;
+  margin: 5px 0;
+  border: 1px solid transparent;
+  border-radius: 7px;
+  cursor: grab;
+  user-select: none;
+  transition:
+    border-color 150ms ease,
+    box-shadow 150ms ease;
+}
+
+.cell-image img,
+.answer-attachment-editor .image-object img {
+  display: block;
+  width: 100%;
+  height: auto;
+  max-width: 100%;
+  border: 0;
+  border-radius: 5px;
+  object-fit: contain;
+}
+
+.cell-file,
+.answer-attachment-editor .file-card {
+  position: relative;
+  display: grid;
+  width: min(100%, 340px);
+  max-width: 100%;
+  min-height: 58px;
+  grid-template-columns: 52px minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  margin: 6px 0;
+  padding: 8px 94px 8px 8px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: color-mix(in srgb, var(--surface) 92%, var(--canvas));
+  color: var(--ink, var(--text));
+  cursor: default;
+  user-select: none;
+  transition:
+    border-color 150ms ease,
+    background 150ms ease,
+    box-shadow 150ms ease;
+}
+
+:where(.cell-file) .file-type-badge,
+.answer-attachment-editor .file-type-badge {
+  display: grid;
+  min-width: 44px;
+  height: 40px;
+  place-items: center;
+  border-radius: 7px;
+  background: color-mix(in srgb, var(--primary) 16%, var(--surface));
+  color: var(--primary);
+  font-size: 12px;
+  font-weight: 800;
+  letter-spacing: 0.02em;
+}
+
+.file-card-body {
+  min-width: 0;
+}
+
+.file-card-name,
+.answer-attachment-editor .file-card .file-name {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  color: var(--ink, var(--text));
+  font-size: 13px;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.file-card-meta,
+.answer-attachment-editor .file-card .file-size {
+  display: block;
+  margin-top: 3px;
+  color: var(--muted);
+  font-size: 12px;
+}
+
+:root[data-theme="dark"] .cell-file,
+:root[data-theme="graphite"] .cell-file,
+:root:is([data-theme="dark"], [data-theme="graphite"]) .answer-attachment-editor .file-card {
+  border-color: #363b43;
+  background: #1b2027;
+}
+:root:is([data-theme="dark"], [data-theme="graphite"]) .answer-attachment-editor .file-type-badge {
+  background: rgba(76, 154, 255, 0.16);
+}

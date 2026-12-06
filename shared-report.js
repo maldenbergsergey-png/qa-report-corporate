@@ -904,8 +904,21 @@
     setTimeout(() => URL.revokeObjectURL(url), 60000);
   }
 
-  function fileItem(file, path = `/files/${encodeURIComponent(file.id)}`, attachment, editor) {
+  function fileExtension(file) {
+    return /\.([a-z0-9]{1,6})$/i.exec(file.name)?.[1].toUpperCase() || "ФАЙЛ";
+  }
+
+  function fileCardContents(file, extension, detail) {
+    const body = element("span", "file-card-body");
+    const name = element("strong", "file-name", file.name);
+    name.title = file.name;
+    body.append(name, element("span", "file-size", detail));
+    return [element("span", "file-type-badge", extension), body];
+  }
+
+  function fileItem(file, path = `/files/${encodeURIComponent(file.id)}`, { attachment, editor, compact } = {}) {
     const item = element(attachment ? "span" : "li", "file");
+    const editorCard = attachment && !compact;
     const object = element("span", "file-object");
     const actions = element("span", "object-action-panel");
     const message = element("span", "file-error");
@@ -993,7 +1006,7 @@
           image.src = url;
           image.alt = "";
           preview.replaceChildren(image);
-          if (attachment) {
+          if (compact) {
             const expand = element("span", "answer-image-expand");
             expand.append(objectIcon("expand"));
             preview.append(expand);
@@ -1023,12 +1036,8 @@
       }
     } else {
       card = textFile ? button(undefined, "file-card") : element("span", "file-card");
-      const extension = /\.([a-z0-9]{1,6})$/i.exec(file.name)?.[1].toUpperCase() || "ФАЙЛ";
-      const body = element("span", "file-card-body");
-      const name = element("span", "file-name", file.name);
-      name.title = file.name;
-      body.append(name, element("span", "file-size", textFile ? detail : `${detail} · Доступно для скачивания`));
-      card.append(element("span", "file-type-badge", extension), body);
+      const extension = fileExtension(file);
+      card.append(...fileCardContents(file, extension, editorCard || textFile ? detail : `${detail} · Доступно для скачивания`));
       if (textFile) {
         card.setAttribute("aria-label", `Открыть ${file.name}`);
         card.setAttribute("aria-haspopup", "dialog");
@@ -1050,7 +1059,7 @@
     }
     actions.append(downloadButton);
     if (attachment) {
-      item.classList.add("answer-attachment");
+      item.classList.add("answer-attachment", compact ? "answer-attachment-compact" : "answer-attachment-editor");
       item.dataset.answerAttachment = file.id;
       item.contentEditable = "false";
       if (imageFile) {
@@ -1061,7 +1070,7 @@
       if (editor) addAnswerAttachmentActions({ item, file, path, editor, actions, message });
     }
     object.append(card, unavailable, actions);
-    if (attachment && imageFile) {
+    if (compact && imageFile) {
       const name = element("span", "file-name answer-image-name", file.name);
       name.title = file.name;
       object.append(name);
@@ -1071,7 +1080,7 @@
   }
 
   function addAnswerAttachmentActions({ item, file, path, editor, actions, message }) {
-    const remove = objectAction("close", `Удалить ${file.name}`, async () => {
+    const remove = objectAction("trash", `Удалить ${file.name}`, async () => {
       if (remove.disabled) return;
       remove.disabled = true;
       remove.setAttribute("aria-busy", "true");
@@ -1278,9 +1287,9 @@
     attachments.set(key, items);
   }
 
-  function answerAttachment(file, attachment, editor) {
+  function answerAttachment(file, attachment, { editor, compact } = {}) {
     const kind = file.retestRound ? "retest-files" : "answer-files";
-    return fileItem(file, `/${kind}/${encodeURIComponent(file.id)}`, attachment || {}, editor);
+    return fileItem(file, `/${kind}/${encodeURIComponent(file.id)}`, { attachment: attachment || {}, editor, compact });
   }
 
   function renderAnswerComment(target, value, key, editor, files = answerFiles.get(key) || [], includeUnplaced = true) {
@@ -1292,11 +1301,11 @@
         const file = unplaced.get(attachment.id);
         if (!file) return null;
         unplaced.delete(file.id);
-        return answerAttachment(file, attachment, editor);
+        return answerAttachment(file, attachment, { editor });
       });
     }
     if (includeUnplaced) {
-      for (const file of unplaced.values()) target.append(answerAttachment(file, null, editor));
+      for (const file of unplaced.values()) target.append(answerAttachment(file, null, { editor }));
     }
     target.append(...uploading);
   }
@@ -1404,7 +1413,7 @@
             }
             rememberAnswerFile(file);
             if (![...comment.querySelectorAll("[data-answer-attachment]")].some(card => card.dataset.answerAttachment === file.id)) {
-              const card = answerAttachment(file, null, comment);
+              const card = answerAttachment(file, null, { editor: comment });
               if (comment.contains(entry.item)) entry.item.replaceWith(card);
               else comment.append(card);
             }
@@ -1445,12 +1454,16 @@
           continue;
         }
         const id = [...crypto.getRandomValues(new Uint8Array(16))].map(byte => byte.toString(16).padStart(2, "0")).join("");
-        const item = element("span", "answer-upload");
+        const item = element("span", "answer-upload answer-attachment-editor");
         item.dataset.answerUpload = "";
         item.contentEditable = "false";
-        const tile = element("span", "answer-upload-preview");
-        const name = element("span", "file-name", file.name);
-        name.title = file.name;
+        const imageFile = rasterTypes.has(file.type);
+        const tile = element("span", imageFile ? "answer-upload-preview image-object" : "answer-upload-preview file-object");
+        if (!imageFile) {
+          const label = element("span", "file-card");
+          label.append(...fileCardContents(file, fileExtension(file), formatSize(file.size)));
+          tile.append(label);
+        }
         const spinner = element("span", "shared-spinner");
         spinner.setAttribute("role", "status");
         spinner.setAttribute("aria-label", "Загружаем файл");
@@ -1458,7 +1471,7 @@
         const stateKey = `file:${id}`;
         const cleanupRetry = button(`Повторить удаление файла «${file.name}»`, "answer-upload-notice");
         cleanupRetry.hidden = true;
-        const preview = rasterTypes.has(file.type) ? createImagePreview(file, file.type).catch(() => undefined) : undefined;
+        const preview = imageFile ? createImagePreview(file, file.type).catch(() => undefined) : undefined;
         const message = element("span", "file-error");
         const entry = { id, stateKey, file, item, spinner, retry, message, preview, cleanupRetry, queued: true };
         const remove = objectAction("close", `Удалить ${file.name}`, () => {
@@ -1475,7 +1488,7 @@
         message.setAttribute("role", "status");
         retry.hidden = true;
         tile.append(spinner, retry, remove);
-        item.append(tile, name, message);
+        item.append(tile, message);
         position = commentTools.insertAttachment(comment, item, position);
         comment.dataset.empty = "false";
         pending.set(id, entry);
@@ -1912,7 +1925,7 @@
           if (version.commentDocument) {
             commentTools.render(preview, version.comment, version.commentDocument, attachment => {
               const file = versionFiles.get(attachment.id);
-              return file?.available ? answerAttachment(file, attachment) : element("p", "file-error", "Вложение недоступно");
+              return file?.available ? answerAttachment(file, attachment, { compact: true }) : element("p", "file-error", "Вложение недоступно");
             });
           } else preview.textContent = version.comment?.trim() ? version.comment : "Комментарий пустой.";
           const restore = button("Восстановить эту версию");

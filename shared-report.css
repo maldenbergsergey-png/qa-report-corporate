@@ -381,21 +381,17 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 .object-action-button.object-action-danger:hover { color: var(--negative, #d63d37); }
 .answer-upload-notice:empty { display: none; }
 .answer-upload-notice { margin: 0 9px 8px; }
-.answer-upload,
-.answer-attachment {
+.answer-attachment-compact {
   --answer-preview-height: 5rem;
   display: block;
   width: min(100%, 9rem);
-  max-width: none;
   margin-block: 6px;
   white-space: normal;
 }
-.answer-attachment[data-align="center"] { margin-inline: auto; }
-.answer-attachment[data-align="right"] { margin-inline-start: auto; }
-.answer-attachment[data-align="right"] .answer-image-resize { inset-inline: 0 auto; cursor: nesw-resize; }
-.answer-upload-preview,
-.answer-attachment .file-preview,
-.answer-attachment .file-object:not(.image-object)::before {
+.answer-attachment-compact[data-align="center"] { margin-inline: auto; }
+.answer-attachment-compact[data-align="right"] { margin-inline-start: auto; }
+.answer-attachment-compact .file-preview,
+.answer-attachment-compact .file-object:not(.image-object)::before {
   display: grid;
   grid-template: minmax(0, 1fr) / minmax(0, 1fr);
   place-items: center;
@@ -406,31 +402,16 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
   overflow: hidden;
   background: var(--surface-subtle);
 }
-.answer-upload-preview > :not(.answer-attachment-remove),
-.answer-attachment .file-preview > * { grid-area: 1 / 1; }
-.answer-upload-preview img,
-.answer-attachment .file-preview img {
-  width: 100%;
-  height: 100%;
-  min-height: 0;
-  object-fit: contain;
-}
-.answer-upload-preview .shared-spinner {
-  z-index: 1;
-  background: var(--surface);
-}
-.answer-upload-preview .file-retry { z-index: 1; }
-.answer-attachment .file-object { width: 100%; }
-.answer-attachment .object-action-panel { display: contents; opacity: 1; pointer-events: auto; }
-.answer-attachment .answer-image-expand,
-.answer-attachment .answer-attachment-download,
-.answer-upload-preview .answer-attachment-remove,
-.answer-attachment .answer-attachment-remove {
+.answer-attachment-compact .file-preview > * { grid-area: 1 / 1; }
+.answer-attachment-compact .file-preview img { width: 100%; height: 100%; min-height: 0; object-fit: contain; }
+.answer-attachment-compact .file-object { width: 100%; }
+.answer-attachment-compact .object-action-panel { display: contents; opacity: 1; pointer-events: auto; }
+.answer-attachment-compact :is(.answer-image-expand, .answer-attachment-download) {
   z-index: 1;
   border: 1px solid var(--line);
   background: var(--surface);
 }
-.answer-attachment .answer-image-expand {
+.answer-image-expand {
   display: grid;
   place-items: center;
   width: 2rem;
@@ -439,38 +420,73 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
   color: var(--text);
 }
 .answer-image-expand svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
-.answer-upload-preview .answer-attachment-remove,
-.answer-attachment .answer-attachment-remove {
-  position: absolute;
-  inset: 4px 4px auto auto;
-  width: 24px;
-  height: 24px;
-}
-.answer-attachment .answer-attachment-download {
+.answer-attachment-compact .answer-attachment-download {
   position: absolute;
   inset: calc(var(--answer-preview-height) - 32px) 4px auto auto;
 }
-.answer-attachment[data-load-failed] .image-object .answer-attachment-download { inset: auto 4px 4px auto; }
-.answer-attachment[data-load-failed] .image-object .file-unavailable { padding: 8px 32px 32px 8px; }
-.answer-attachment[data-load-failed] .answer-image-name { display: none; }
-.answer-image-name,
-.answer-upload > .file-name { display: block; margin-block-start: 4px; }
-.answer-attachment .file-object:not(.image-object)::before { content: ""; }
-.answer-attachment .file-object:not(.image-object) .answer-attachment-download {
+.answer-attachment-compact[data-load-failed] .image-object .answer-attachment-download { inset: auto 4px 4px auto; }
+.answer-attachment-compact[data-load-failed] .image-object .file-unavailable { padding: 8px 32px 32px 8px; }
+.answer-attachment-compact[data-load-failed] .answer-image-name { display: none; }
+.answer-image-name { display: block; margin-block-start: 4px; }
+.answer-attachment-compact .file-object:not(.image-object)::before { content: ""; }
+.answer-attachment-compact .file-object:not(.image-object) .answer-attachment-download {
   inset: calc((var(--answer-preview-height) - 32px) / 2) auto auto 50%;
   width: 32px;
   height: 32px;
   transform: translateX(-50%);
 }
-.answer-attachment .file-card {
+.answer-attachment-compact .file-card {
   display: block;
   min-height: 0;
   padding: 4px 0 0;
   border: 0;
   background: transparent;
 }
-.answer-attachment .file-type-badge { display: none; }
-.answer-attachment button.file-card:hover .file-name { text-decoration: underline; }
+.answer-attachment-compact .file-type-badge { display: none; }
+.answer-attachment-compact button.file-card:hover .file-name { text-decoration: underline; }
+.answer-attachment-editor { display: block; max-width: 100%; white-space: normal; }
+.answer-attachment-editor[data-align="center"] > .image-object { margin-inline: auto; }
+.answer-attachment-editor[data-align="right"] > .image-object { margin-inline-start: auto; }
+.answer-attachment-editor .file-preview { min-height: 0; border: 0; border-radius: 5px; }
+.answer-attachment-editor .file-preview:not(:has(img)) { min-height: 80px; }
+.answer-attachment-editor button.file-card { cursor: pointer; }
+.answer-attachment-editor .file-card .file-name { font-weight: 700; }
+.answer-attachment-editor > .image-object:is(:hover, :focus-within),
+.answer-attachment-editor > .file-object:is(:hover, :focus-within) > .file-card {
+  border-color: color-mix(in srgb, var(--primary) 62%, var(--line));
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 12%, transparent);
+}
+.answer-attachment-editor .object-action-panel {
+  inset: 8px 8px auto auto;
+  gap: 4px;
+  padding: 3px;
+  background: color-mix(in srgb, var(--surface) 94%, transparent);
+  box-shadow: 0 5px 14px rgba(9, 30, 66, 0.12);
+}
+.answer-attachment-editor .object-action-button {
+  width: 30px;
+  height: 30px;
+  border-radius: 6px;
+}
+.answer-attachment-editor .file-unavailable { padding-inline-end: 84px; }
+.answer-attachment-editor .answer-upload-preview {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  place-items: center;
+}
+.answer-upload-preview.image-object { min-height: 80px; }
+.answer-upload-preview > :not(.answer-attachment-remove) { grid-area: 1 / 1; }
+.answer-upload-preview .shared-spinner { background: var(--surface); }
+.answer-upload-preview :is(.shared-spinner, .file-retry) { z-index: 1; }
+.answer-attachment-editor .answer-upload-preview .answer-attachment-remove {
+  position: absolute;
+  z-index: 1;
+  inset: 4px 4px auto auto;
+  width: 24px;
+  height: 24px;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
 [data-tone="positive"] { color: var(--positive); background: var(--positive-bg); }
 [data-tone="warning"] { color: var(--warning); background: var(--warning-bg); }
 [data-tone="clarification"] { color: var(--clarification); background: var(--clarification-bg); }

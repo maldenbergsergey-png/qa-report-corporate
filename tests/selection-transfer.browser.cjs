@@ -85,19 +85,32 @@ async function main() {
       return {
         toolbar: css('#selectionToolbar').backgroundColor,
         toolbarBorder: css('#selectionToolbar').borderTopWidth,
+        toolbarLine: css('#selectionToolbar').borderTopColor,
+        surface: css('#selectionMoveMenu').backgroundColor,
+        menuLine: css('#selectionMoveMenu').borderTopColor,
         commandBorder: css('#selectionMoveButton').borderTopColor,
         closeBorder: css('#selectionMoveClose').borderTopWidth,
         focus: css('#selectionSearch').outlineColor,
         accent: css('#selectionStatusApply').backgroundColor,
         choice: css('.selection-transfer-options label:has(input:checked)').borderTopColor,
+        scrollbar: css('#selectionDestinations').scrollbarColor,
+        edges: [css('#selectionDestinations').borderTopWidth, css('#selectionDestinations').borderBottomWidth],
       };
     });
-    assert.equal(colors.toolbar, 'rgba(0, 0, 0, 0)');
-    assert.equal(colors.toolbarBorder, '0px');
+    assert.equal(colors.toolbar, colors.surface);
+    assert.equal(colors.toolbarBorder, '1px');
+    assert.equal(colors.toolbarLine, colors.menuLine);
     assert.equal(colors.commandBorder, 'rgba(0, 0, 0, 0)');
     assert.equal(colors.closeBorder, '0px');
     assert.equal(colors.focus, colors.accent);
     assert.equal(colors.choice, colors.accent);
+    assert.deepEqual(colors.edges, ['1px', '1px']);
+    const scrollbar = {
+      light: 'rgb(115, 130, 154) rgb(244, 245, 247)',
+      dark: 'rgb(100, 119, 149) rgb(17, 24, 39)',
+      graphite: 'rgb(105, 117, 134) rgb(23, 25, 29)',
+    };
+    assert.equal(colors.scrollbar, scrollbar[theme]);
   }
   if (process.env.QA_REPORT_SELECTION_SCREENSHOT) await page.screenshot({ path: process.env.QA_REPORT_SELECTION_SCREENSHOT });
   await page.check('[name="selectionTransferAction"][value="move"]');

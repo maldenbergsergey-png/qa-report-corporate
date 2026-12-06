@@ -6,6 +6,8 @@
   --ui-field: var(--surface);
   --ui-hover: var(--line-soft, #ebecf0);
   --ui-pressed: var(--line);
+  --ui-scroll-thumb: var(--ui-outline);
+  --ui-scroll-track: var(--canvas, var(--surface));
   --ui-accent-pressed: #004cb9;
   --ui-accent-tint: #eaf2ff;
   --ui-accent-pressed-tint: #d7e8ff;
@@ -487,6 +489,18 @@
   box-shadow: inset 0 0 0 1px var(--ui-focus);
 }
 
+.qa-ui .selection-toolbar {
+  padding: 3px 5px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-surface);
+  background: var(--surface);
+}
+
+@media (max-width: 600px) {
+  .qa-ui .selection-toolbar { padding-inline-end: 40px; }
+  .qa-ui .selection-toolbar .selection-exit { inset-block-start: 4px; inset-inline-end: 4px; }
+}
+
 .qa-ui .selection-toolbar .selection-command { min-height: 34px; padding-inline: 8px; font-size: 13px; white-space: nowrap; }
 .qa-ui .selection-command .ui-icon { flex: none; width: 16px; height: 16px; }
 .qa-ui .selection-command:is(.filter-active, [aria-expanded="true"]) {
@@ -516,6 +530,41 @@
 .qa-ui .selection-move-menu .field input:focus { outline-color: var(--ui-focus); }
 .qa-ui .selection-destinations .button { min-height: 34px; padding-inline: 8px; }
 .qa-ui .selection-destinations .button:focus-visible { outline-offset: -2px; }
+
+/* Bounded option lists share the theme's scrollbar, including on short popovers. */
+.qa-ui :is(#selectionMoveMenu, #selectionStatusMenu, #selectionStatusOptions, .selection-destinations, .qa-tags-picker, .qa-tag-list) {
+  scrollbar-width: thin;
+  scrollbar-color: var(--ui-scroll-thumb) var(--ui-scroll-track);
+}
+.qa-ui :is(.selection-destinations, .qa-tag-list) {
+  border-block: 1px solid var(--line);
+  padding-block: 4px;
+}
+
+@supports not (scrollbar-color: black white) {
+  @media not all and (forced-colors: active) {
+    .qa-ui :is(#selectionMoveMenu, #selectionStatusMenu, #selectionStatusOptions, .selection-destinations, .qa-tags-picker, .qa-tag-list)::-webkit-scrollbar {
+      width: 10px;
+      height: 10px;
+    }
+    .qa-ui :is(#selectionMoveMenu, #selectionStatusMenu, #selectionStatusOptions, .selection-destinations, .qa-tags-picker, .qa-tag-list)::-webkit-scrollbar-track {
+      border-radius: 999px;
+      background: var(--ui-scroll-track);
+    }
+    .qa-ui :is(#selectionMoveMenu, #selectionStatusMenu, #selectionStatusOptions, .selection-destinations, .qa-tags-picker, .qa-tag-list)::-webkit-scrollbar-thumb {
+      border: 2px solid var(--ui-scroll-track);
+      border-radius: 999px;
+      background: var(--ui-scroll-thumb);
+    }
+  }
+}
+
+@media (forced-colors: active) {
+  .qa-ui :is(#selectionMoveMenu, #selectionStatusMenu, #selectionStatusOptions, .selection-destinations, .qa-tags-picker, .qa-tag-list) {
+    scrollbar-width: auto;
+    scrollbar-color: auto;
+  }
+}
 
 .qa-ui .qa-tags-picker { --tag-action: var(--ui-text); }
 .qa-ui .qa-tags-picker .qa-tags-search { min-height: var(--ui-control-height); border-color: var(--ui-outline); background: var(--ui-field); }

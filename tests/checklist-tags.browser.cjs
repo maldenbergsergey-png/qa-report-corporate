@@ -505,6 +505,14 @@ async function main() {
   assert.deepEqual(await picker.boundingBox(), fixedBounds);
   await picker.getByRole('button', { name: 'Глобальные', exact: true }).click();
   const list = picker.locator('.qa-tag-list');
+  const scrollStyle = await list.evaluate(node => {
+    const css = getComputedStyle(node);
+    const popup = getComputedStyle(node.closest('.qa-tags-picker'));
+    return { overflow: node.scrollHeight > node.clientHeight, width: css.scrollbarWidth,
+      themed: css.scrollbarColor !== 'auto' && css.scrollbarColor === popup.scrollbarColor,
+      edges: [css.borderTopWidth, css.borderBottomWidth] };
+  });
+  assert.deepEqual(scrollStyle, { overflow: true, width: 'thin', themed: true, edges: ['1px', '1px'] });
   const bottomItem = list.locator('.qa-tag-item').last();
   const editLast = bottomItem.getByRole('button', { name: 'Редактировать метку «Метка 16»' });
   await list.evaluate(node => { node.scrollTop = node.scrollHeight; });

@@ -2647,8 +2647,9 @@ function renderTable(fragment, section, rowNumbers) {
     cell.append(checkbox);
     header.append(cell);
   }
-  bodyColgroup.append(createColumnElement("number-col", Math.max(56, ChecklistNumbering.columnWidth(draft))));
-  headerColgroup.append(createColumnElement("number-col", Math.max(56, ChecklistNumbering.columnWidth(draft))));
+  const numberColumnWidth = Math.max(76, ChecklistNumbering.columnWidth(draft));
+  bodyColgroup.append(createColumnElement("number-col", numberColumnWidth));
+  headerColgroup.append(createColumnElement("number-col", numberColumnWidth));
   header.append(createNumberHeader(section));
 
   let totalWidth = Math.max(56, ChecklistNumbering.columnWidth(draft)) + 164 + 40 + (selectionMode ? 44 : 0);
@@ -3059,6 +3060,19 @@ function createEditorColumnPin(column) {
   return button;
 }
 
+function createNumberingPreview(columns, icon) {
+  const preview = document.createElement("span");
+  preview.className = "numbering-preview";
+  preview.setAttribute("aria-hidden", "true");
+  for (const numbers of columns) {
+    const column = document.createElement("span");
+    column.textContent = numbers.join("\n");
+    preview.append(column);
+  }
+  if (icon) preview.append(createUiIcon(icon));
+  return preview;
+}
+
 function createNumberHeader(section) {
   const header = createHeader("");
   header.className = "number-header";
@@ -3070,28 +3084,38 @@ function createNumberHeader(section) {
   picker.setAttribute("aria-label", "Нумерация пунктов");
   picker.setAttribute("aria-haspopup", "menu");
   picker.setAttribute("aria-expanded", "false");
-  const options = [["section", "С начала раздела"], ["continuous", "Сквозная"],
-    ["hierarchical", "Раздел.пункт"], ["manual", "Вручную"]];
+  const options = [
+    ["section", "С начала раздела", [[1, 2], [1, 2]]],
+    ["continuous", "Сквозная", [[1, 2], [3, 4]]],
+    ["hierarchical", "Раздел.пункт", [["1.1", "1.2"]]],
+    ["manual", "Вручную", [[7]], "pencil"],
+  ];
   const mode = ChecklistNumbering.normalizeMode(draft.numberingMode);
   picker.dataset.numberingMode = mode;
   picker.title = `Нумерация пунктов: ${options.find(([value]) => value === mode)[1]}`;
   const label = document.createElement("span");
   label.textContent = "№";
-  picker.append(label, createUiIcon("chevron-down"));
+  const chevron = createUiIcon("chevron-down");
+  chevron.classList.add("ui-select-chevron");
+  picker.append(label, chevron);
   picker.addEventListener("click", event => {
     event.stopPropagation();
     if (picker.getAttribute("aria-expanded") === "true") { closeFloatingMenu(); return; }
-    showFloatingMenu(picker, options.map(([value, text]) => ({ label: text, icon: "check", action() {
-      if (value !== draft.numberingMode) {
-        flushDraftFromDom();
-        ChecklistNumbering.setMode(draft, value);
-        renderSections();
-        saveLocalMutationNow();
-      }
-      elements.sections.querySelector(`[data-section-id="${CSS.escape(section.id)}"] .numbering-mode-picker`)?.focus({ preventScroll: true });
-    } })));
+    showFloatingMenu(picker, options.map(([value, text, columns, icon]) => ({
+      label: text,
+      leading: createNumberingPreview(columns, icon),
+      trailingIcon: "check",
+      action() {
+        if (value !== draft.numberingMode) {
+          flushDraftFromDom();
+          ChecklistNumbering.setMode(draft, value);
+          renderSections();
+          saveLocalMutationNow();
+        }
+        elements.sections.querySelector(`[data-section-id="${CSS.escape(section.id)}"] .numbering-mode-picker`)?.focus({ preventScroll: true });
+      },
+    })), "numbering-menu");
     const menu = floatingMenu;
-    menu.classList.add("numbering-menu");
     menu.setAttribute("role", "menu");
     menu.setAttribute("aria-label", "Нумерация пунктов");
     menu.numberingTrigger = picker;
@@ -3717,17 +3741,20 @@ function enableSectionDragging(sectionElement, sectionId) {
   });
 }
 
-function showFloatingMenu(anchor, items) {
+function showFloatingMenu(anchor, items, className) {
   closeFloatingMenu();
   const menu = document.createElement("div");
   menu.className = "floating-context-menu";
+  if (className) menu.classList.add(className);
   items.forEach((item) => {
     const button = document.createElement("button");
     button.type = "button";
     if (item.icon) button.append(createUiIcon(item.icon));
+    if (item.leading) button.append(item.leading);
     const label = document.createElement("span");
     label.textContent = item.label;
     button.append(label);
+    if (item.trailingIcon) button.append(createUiIcon(item.trailingIcon));
     if (item.danger) button.className = "danger-text";
     button.disabled = Boolean(item.disabled);
     if (item.disabled) button.title = "Верните исходный порядок строк, чтобы выполнить действие";
@@ -3741,13 +3768,14 @@ function showFloatingMenu(anchor, items) {
   document.body.append(menu);
   floatingMenu = menu;
   const anchorRect = anchor.getBoundingClientRect();
-  const menuRect = menu.getBoundingClientRect();
+  const width = menu.offsetWidth;
+  const height = menu.offsetHeight;
   const margin = 8;
-  let left = Math.min(anchorRect.right - menuRect.width, window.innerWidth - menuRect.width - margin);
+  let left = Math.min(anchorRect.right - width, window.innerWidth - width - margin);
   left = Math.max(margin, left);
   let top = anchorRect.bottom + 6;
-  if (top + menuRect.height > window.innerHeight - margin) {
-    top = Math.max(margin, anchorRect.top - menuRect.height - 6);
+  if (top + height > window.innerHeight - margin) {
+    top = Math.max(margin, anchorRect.top - height - 6);
   }
   menu.style.left = `${left}px`;
   menu.style.top = `${top}px`;

@@ -6377,14 +6377,23 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
   .topbar .header-report-actions { position: relative; left: -24px; }
   .topbar .header-integrations > .header-dropdown:has(#copyMenuButton) { margin-right: 16px; }
 }
-.report-editor-dock { isolation: isolate; }
+.report-editor-dock {
+  --editor-dock-cover-overhang: 18px;
+  --intro-scroll-fade-depth: 24px;
+  isolation: isolate;
+}
 .report-editor-dock.is-stuck { background: transparent; box-shadow: none; }
 .report-editor-dock.is-stuck::before {
-  content: ""; position: absolute; z-index: -1; inset: -18px -12px -18px;
+  content: ""; position: absolute; z-index: -1;
+  inset: -18px -12px calc(-1 * var(--editor-dock-cover-overhang));
   border-radius: 8px; background: var(--canvas);
   background: color-mix(in srgb, var(--canvas) 94%, transparent);
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
   pointer-events: none;
+}
+.report-editor-dock.is-stuck.is-covering-intro:has(.intro-quick-panel[hidden])::before {
+  bottom: calc(-1 * (var(--editor-dock-cover-overhang) + var(--intro-scroll-fade-depth)));
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--intro-scroll-fade-depth)), transparent);
 }
 .report-editor-dock.is-stuck::after {
   content: "";

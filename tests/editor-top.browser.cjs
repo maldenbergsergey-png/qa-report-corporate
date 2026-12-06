@@ -399,6 +399,8 @@ async function main() {
     const bottom = document.querySelector('.editor-toolbar').getBoundingClientRect().bottom;
     return home.top < bottom && home.bottom > bottom;
   }), true, 'The tab appears when the intro is only partly covered');
+  const dockCoverMask = () => page.locator('.report-editor-dock').evaluate(node => getComputedStyle(node, '::before').maskImage);
+  assert.match(await dockCoverMask(), /^linear-gradient\(/, 'The inline intro fades at the edge of the blurred cover');
   const partialScroll = await page.evaluate(() => window.scrollY);
   await page.click('#introQuickToggle');
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
@@ -406,6 +408,7 @@ async function main() {
   assert.equal(await page.locator('#introQuickToggle').getAttribute('aria-expanded'), 'true');
   assert.equal(await page.evaluate(() => window.scrollY), partialScroll, 'Opening from partial coverage preserves scroll position');
   assert.equal(await page.locator('#introQuickPanel #introEditor').innerText(), 'Текст отчёта');
+  assert.equal(await dockCoverMask(), 'none', 'The expanded intro has a clear edge');
   const partialOpenGap = await page.evaluate(() => {
     const intro = document.getElementById('introPanel').getBoundingClientRect();
     const table = document.querySelector('.section-sticky-block').getBoundingClientRect();
@@ -417,6 +420,7 @@ async function main() {
   await headerToggle.press('Enter');
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await page.waitForFunction(() => !document.getElementById('introQuickToggle').hidden);
+  assert.equal(await dockCoverMask(), 'none', 'The cover fades only over the inline intro');
   const layout = await page.evaluate(() => {
     const header = document.querySelector('.topbar').getBoundingClientRect();
     const dock = document.querySelector('.report-editor-dock').getBoundingClientRect();

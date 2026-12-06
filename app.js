@@ -10684,6 +10684,9 @@ const introPanel = document.getElementById("introPanel");
 const introQuickPanel = document.getElementById("introQuickPanel");
 const introQuickToggle = document.getElementById("introQuickToggle");
 const INTRO_HEIGHT_KEY = "qa-report-intro-height";
+const introDockStyle = getComputedStyle(editorDock);
+const introCoverOverhang = parseFloat(introDockStyle.getPropertyValue("--editor-dock-cover-overhang"));
+const introScrollFadeDepth = parseFloat(introDockStyle.getPropertyValue("--intro-scroll-fade-depth"));
 
 function closeIntroQuickPanel(restoreFocus = false) {
   if (introQuickPanel.hidden) return;
@@ -10702,7 +10705,11 @@ function updateIntroQuickVisibility() {
   editorDock.style.setProperty("--intro-quick-available", `${Math.max(120, innerHeight - toolbarBottom - 100)}px`);
   // Opening the panel also shifts the inline position down by the panel's height and margin.
   const coverBottom = introQuickPanel.hidden ? toolbarBottom : introQuickPanel.getBoundingClientRect().bottom;
-  const covered = introHome.getClientRects().length && introHome.getBoundingClientRect().top < coverBottom;
+  const inlineIntro = introHome.getBoundingClientRect();
+  const covered = inlineIntro.width > 0 && inlineIntro.top < coverBottom;
+  const dockCoverBottom = toolbarBottom + introCoverOverhang;
+  editorDock.classList.toggle("is-covering-intro", introQuickPanel.hidden && inlineIntro.height > 0 &&
+    inlineIntro.top < dockCoverBottom + introScrollFadeDepth && inlineIntro.bottom > dockCoverBottom);
   const showToggle = inFocusMode || covered;
   if (!showToggle) closeIntroQuickPanel();
   introQuickToggle.hidden = !showToggle;

@@ -23,7 +23,10 @@
 }
 :root[data-theme="graphite"] .task-context-fetch { --task-fetch-border: #697586; }
 :root[data-theme="dark"] .task-context-fetch { --task-fetch-border: #647795; }
-.task-context-fetch:hover:not(:disabled) { background: var(--button-secondary-bg); }
+.task-context-fetch:hover:not(:disabled) {
+  border-color: var(--button-primary-bg);
+  background: var(--line-soft);
+}
 .task-context-fetch:disabled {
   border: 1px solid var(--line);
   color: var(--muted);

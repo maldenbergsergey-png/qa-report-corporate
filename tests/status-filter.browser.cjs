@@ -50,16 +50,22 @@ async function main() {
   page.setDefaultTimeout(10000);
   await page.goto(origin);
   await page.waitForSelector('#settingsButton');
-  const taskColors = {
-    graphite: { accent: 'rgb(239, 68, 68)', border: 'rgb(105, 117, 134)', hover: 'rgb(42, 31, 34)' },
-    dark: { accent: 'rgb(87, 157, 255)', border: 'rgb(100, 119, 149)', hover: 'rgb(36, 59, 90)' },
-    light: { accent: 'rgb(12, 102, 228)', border: 'rgb(115, 130, 154)', hover: 'rgb(233, 242, 255)' },
+  const popoverColors = {
+    graphite: { accent: 'rgb(239, 68, 68)', accentHover: 'rgb(255, 90, 90)', border: 'rgb(105, 117, 134)', surface: 'rgb(31, 35, 41)', hover: 'rgb(38, 42, 48)' },
+    dark: { accent: 'rgb(87, 157, 255)', accentHover: 'rgb(133, 184, 255)', border: 'rgb(100, 119, 149)', surface: 'rgb(29, 38, 53)', hover: 'rgb(45, 59, 80)' },
+    light: { accent: 'rgb(12, 102, 228)', accentHover: 'rgb(0, 85, 204)', border: 'rgb(115, 130, 154)', surface: 'rgb(255, 255, 255)', hover: 'rgb(235, 236, 240)' },
   };
   for (const [theme, width] of [['graphite', 1440], ['graphite', 390], ['dark', 1440], ['light', 1440]]) {
     await page.evaluate(theme => applyTheme(theme), theme);
-    const colors = taskColors[theme];
+    const colors = popoverColors[theme];
     await page.setViewportSize({ width, height: 900 });
-    await page.click('#reportContextEdit');
+    const taskTrigger = page.locator('#reportContextEdit');
+    await taskTrigger.hover();
+    assert.deepEqual(await taskTrigger.locator('#reportContextKey').evaluate(label => {
+      const style = getComputedStyle(label);
+      return [style.color, style.textDecorationLine];
+    }), [colors.accent, 'underline']);
+    await taskTrigger.click();
     const panel = page.locator('#taskDetailsPanel');
     const issue = panel.locator('#issueUrl');
     const fetch = panel.getByRole('button', { name: 'Получить данные' });
@@ -69,15 +75,26 @@ async function main() {
       const focusStyle = getComputedStyle(input);
       return [input === document.activeElement, focusStyle.outlineColor, focusStyle.outlineOffset];
     }), [true, colors.accent, '-2px']);
-    assert.equal(await panel.locator('.context-done').evaluate(button => getComputedStyle(button).backgroundColor), colors.accent);
+    const done = panel.getByRole('button', { name: 'Готово' });
+    const doneText = await done.evaluate(button => getComputedStyle(button).color);
+    assert.equal(await done.evaluate(button => getComputedStyle(button).backgroundColor), colors.accent);
+    await done.hover();
+    assert.deepEqual(await done.evaluate(button => {
+      const style = getComputedStyle(button);
+      return [style.backgroundColor, style.color];
+    }), [colors.accentHover, doneText]);
     await issue.fill('QA-123');
     assert.equal(await fetch.isEnabled(), true);
     assert.deepEqual(await fetch.evaluate(button => {
       const style = getComputedStyle(button);
       return [style.backgroundColor, style.borderColor, Boolean(button.querySelector('svg'))];
     }), ['rgba(0, 0, 0, 0)', colors.border, false]);
+    const fetchText = await fetch.evaluate(button => getComputedStyle(button).color);
     await fetch.hover();
-    assert.equal(await fetch.evaluate(button => getComputedStyle(button).backgroundColor), colors.hover);
+    assert.deepEqual(await fetch.evaluate(button => {
+      const style = getComputedStyle(button);
+      return [style.backgroundColor, style.borderColor, style.color];
+    }), [colors.hover, colors.accent, fetchText]);
     await page.mouse.move(0, 0);
     const [fieldBox, buttonBox] = await Promise.all([issue.boundingBox(), fetch.boundingBox()]);
     assert.equal(fieldBox.height, buttonBox.height);
@@ -363,14 +380,29 @@ async function main() {
   for (const [theme, width] of [['light', 1440], ['dark', 1440], ['graphite', 1440], ['graphite', 1100], ['graphite', 820], ['graphite', 390]]) {
     await page.evaluate(theme => applyTheme(theme), theme);
     await page.setViewportSize({ width, height: 900 });
-    await page.click('#selectionFilterButton');
-    const accent = { light: 'rgb(12, 102, 228)', dark: 'rgb(87, 157, 255)', graphite: 'rgb(239, 68, 68)' }[theme];
-    assert.equal(await page.locator('#selectionFilterApply').evaluate(button => getComputedStyle(button).backgroundColor), accent);
+    const colors = popoverColors[theme];
+    const filterButton = page.locator('#selectionFilterButton');
     await page.mouse.move(0, 0);
-    assert.deepEqual(await page.locator('#selectionFilterButton').evaluate(button => {
+    const filterText = await filterButton.evaluate(button => getComputedStyle(button).color);
+    assert.deepEqual(await filterButton.evaluate(button => {
       const style = getComputedStyle(button);
       return [style.borderColor, style.backgroundColor];
-    }), [accent, { light: 'rgb(255, 255, 255)', dark: 'rgb(29, 38, 53)', graphite: 'rgb(31, 35, 41)' }[theme]]);
+    }), [colors.accent, colors.surface]);
+    await filterButton.hover();
+    assert.deepEqual(await filterButton.evaluate(button => {
+      const style = getComputedStyle(button);
+      return [style.borderColor, style.backgroundColor, style.color];
+    }), [colors.accent, colors.hover, filterText]);
+    await filterButton.click();
+    const apply = page.locator('#selectionFilterApply');
+    const applyText = await apply.evaluate(button => getComputedStyle(button).color);
+    assert.equal(await apply.evaluate(button => getComputedStyle(button).backgroundColor), colors.accent);
+    await apply.hover();
+    assert.deepEqual(await apply.evaluate(button => {
+      const style = getComputedStyle(button);
+      return [style.backgroundColor, style.color];
+    }), [colors.accentHover, applyText]);
+    await page.mouse.move(0, 0);
     assert.equal(await page.locator('#selectionFilterCount').textContent(), '2 из 7');
     await page.waitForFunction(() => {
       const r = document.getElementById('selectionFilterMenu').getBoundingClientRect();

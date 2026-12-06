@@ -6385,7 +6385,8 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
 .context-trigger { display: inline-flex; align-items: center; gap: 8px; min-height: 36px; max-width: 100%; padding: 0; border: 0; border-radius: 5px; color: var(--ink); background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
 .context-trigger .ui-icon { width: 16px; height: 16px; flex: none; color: var(--muted); }
 .context-trigger:hover { color: var(--blue); }
-.context-task-trigger { color: var(--button-primary-bg); }
+.context-task-trigger, .context-task-trigger:hover { color: var(--button-primary-bg); }
+.context-task-trigger:hover #reportContextKey { text-decoration: underline; text-underline-offset: 3px; }
 #reportContextKey { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 #reportContextTitle { display: none; flex: 0 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 650; line-height: 20px; }
 .report-editor-dock.is-stuck #reportContextTitle:not([hidden]) { display: block; }
@@ -6427,11 +6428,8 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
 .report-filter-trailing { display: flex; align-items: center; gap: 12px; margin-left: auto; }
 .report-filter-clear:disabled { display: none; }
 .report-filter-controls .report-status-filter-trigger, .report-filter-controls .qa-tags-toolbar > button { border-color: var(--line); }
-#selectionFilterButton.filter-active {
-  border-color: var(--button-primary-bg);
-  background: var(--surface);
-}
-#selectionFilterButton.filter-active:hover { background: var(--line-soft); }
+#selectionFilterButton.filter-active, #selectionFilterButton:hover { border-color: var(--button-primary-bg); }
+#selectionFilterButton:hover, #selectionFilterReset:hover { background: var(--line-soft); }
 #selectionToggle { order: 1; }
 .selection-toolbar { flex: 0 1 auto; align-items: center; min-height: 36px; padding: 3px 7px; border-color: var(--line); background: var(--surface); gap: 8px; }
 .selection-summary { flex-direction: row-reverse; gap: 8px; }

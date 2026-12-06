@@ -27,7 +27,7 @@
     <script src="/report-text-format.js?v=1&amp;view=shared" defer></script>
     <script src="/report-view.js?v=32&amp;view=shared" defer></script>
     <script src="/shared-table-layout.js?v=9&amp;view=shared" defer></script>
-    <script src="/shared-mcp-setup.js?v=9&amp;view=shared" defer></script>
+    <script src="/shared-mcp-setup.js?v=10&amp;view=shared" defer></script>
     <script src="/retest.js?v=8&amp;view=shared" defer></script>
     <script src="/ui-select.js?v=4&amp;view=shared" defer></script>
     <script src="/shared-report.js?v=86&amp;view=shared" defer></script>
@@ -292,13 +292,15 @@
       </header>
       <div class="mcp-settings-body">
         <p id="shared-mcp-permission"></p>
+        <p id="shared-mcp-guide" class="mcp-note">Подключение через чат настраивается один раз. После этого можно открывать отчёты по ссылкам. Разовое подключение подходит для текущего отчёта.</p>
         <div class="mcp-settings-choices">
           <div class="field">
             <span id="shared-mcp-client-label">Ассистент</span>
-            <select id="shared-mcp-client" aria-labelledby="shared-mcp-client-label">
+            <select id="shared-mcp-client" aria-labelledby="shared-mcp-client-label" aria-describedby="shared-mcp-guide">
               <optgroup label="Через чат">
                 <option value="codex-chat">Codex — через чат</option>
                 <option value="claude-chat">Claude Code — через чат</option>
+                <option value="other-chat">Другой ИИ — через чат</option>
               </optgroup>
               <optgroup label="Разовое подключение к этому отчёту">
                 <option value="codex">Codex — команда</option>
@@ -316,11 +318,13 @@
             </select>
           </div>
         </div>
-        <p id="shared-mcp-help" class="mcp-note"></p>
+        <div>
+          <p id="shared-mcp-help" class="mcp-note"></p>
+          <p class="mcp-note">Для запуска нужен <a href="https://nodejs.org/" target="_blank" rel="noreferrer">Node.js 22+</a>.</p>
+        </div>
         <details id="shared-mcp-options">
           <summary id="shared-mcp-summary">Текст запроса</summary>
-          <textarea class="mcp-settings-code" id="shared-mcp-code" readonly spellcheck="false" aria-label="Конфигурация подключения ИИ"></textarea>
-          <p class="mcp-note">Для запуска нужен <a href="https://nodejs.org/" target="_blank" rel="noreferrer">Node.js 22+</a>.</p>
+          <textarea class="mcp-settings-code" id="shared-mcp-code" readonly spellcheck="false" aria-labelledby="shared-mcp-summary"></textarea>
         </details>
         <div class="mcp-inline-actions">
           <button class="button button-primary" id="shared-mcp-copy" type="button" disabled>Скопировать запрос</button>

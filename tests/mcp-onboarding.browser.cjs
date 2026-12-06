@@ -130,11 +130,23 @@ async function main() {
     };
     assert.equal(await system.isVisible(), false);
     await assistant.click();
-    assert.equal(await assistants.getByRole("group", { name: "Через чат" }).getByRole("option").count(), 2);
+    assert.equal(await assistants.getByRole("group", { name: "Через чат" }).getByRole("option").count(), 3);
     assert.equal(await assistants.getByRole("group", { name: "Разовое подключение к этому отчёту" }).getByRole("option").count(), 4);
     await assistant.press("Escape");
     assert.equal(await assistants.isVisible(), false);
     assert.equal(await page.locator("#shared-mcp-dialog").isVisible(), true);
+    let issuedConnections = 0;
+    page.on("request", request => {
+      if (request.method() === "POST" && new URL(request.url()).pathname === "/api/mcp/connections") issuedConnections++;
+    });
+    await chooseAssistant("Другой ИИ — через чат");
+    assert.equal(await system.isVisible(), false);
+    await page.getByRole("button", { name: "Скопировать запрос" }).click();
+    const prompt = await page.evaluate(() => navigator.clipboard.readText());
+    assert.match(prompt, /пользовательских настроек MCP этого клиента/);
+    assert.match(prompt, /qa_report_connect/);
+    assert.ok(!prompt.includes(publication.replyToken));
+    assert.equal(issuedConnections, 0);
     await chooseAssistant("Claude Code — команда");
     await system.click();
     await page.getByRole("option", { name: "Windows (PowerShell)" }).click();
@@ -146,6 +158,7 @@ async function main() {
     await page.waitForFunction(() => document.getElementById("shared-mcp-code").value.startsWith("{"));
     const developer = Object.values(JSON.parse(await page.locator("#shared-mcp-code").inputValue()).mcpServers)[0];
     assert.ok(developer.env.QA_REPORT_MCP_ACCESS_TOKEN);
+    assert.equal(issuedConnections, 1);
     // Execute exactly the downloaded package from this corporate host, without browser cookies.
     client = await connectMcp({ ...developer.env, npm_config_cache: path.join(directory, "npm-cache"), npm_config_ignore_scripts: "true", npm_config_audit: "false", npm_config_fund: "false" }, undefined, undefined, { ...developer, timeoutMs: 120000 });
     const read = await client.call("qa_report_read"); assert.notEqual(read.result?.isError, true, JSON.stringify(read));

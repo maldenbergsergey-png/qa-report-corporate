@@ -9737,14 +9737,19 @@ function renderSharedAuthor(context, publication) {
 }
 
 function sharedJiraComment(report, url) {
-  const heading = jiraReportHeading(report).map(({ text, color }) => {
+  const overallStatus = report.overallStatus?.trim();
+  const fields = jiraReportHeading({ environment: report.environment?.trim(), overallStatus });
+  if (!fields.length) {
+    fields.push({ text: report.title?.trim() || issueKeyFromUrl(report.issueUrl) || "Отчёт о тестировании" });
+  }
+  const heading = fields.map(({ text, color }) => {
     const bold = `<strong>${escapeHtml(text)}</strong>`;
     return color ? `<span style="color:${color}">${bold}</span>` : bold;
   });
-  const detail = report.overallStatus === "НЕ ОК" ? "Замечания описаны в отчёте по ссылке ниже."
+  const detail = overallStatus === "НЕ ОК" ? "Замечания описаны в отчёте по ссылке ниже."
     : "Подробности проверки — в отчёте по ссылке ниже.";
   const body = `${detail}<br><a href="${escapeHtml(url)}">Открыть отчёт</a>`;
-  const html = `<p>${heading.length ? `${heading.join("<br>")}<br><br>` : ""}${body}</p>`;
+  const html = `<p>${heading.join("<br>")}<br><br>${body}</p>`;
   return { html, wiki: htmlToWiki(html, { forPublication: true }) };
 }
 

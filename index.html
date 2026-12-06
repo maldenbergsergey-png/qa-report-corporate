@@ -10,7 +10,7 @@
     <script src="/pwa.js?v=7" defer></script>
     <script src="/usage.js?v=2" defer></script>
     <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=214" />
+    <link rel="stylesheet" href="/styles.css?v=215" />
     <link rel="stylesheet" href="/retest-timeline.css?v=1" />
     <link rel="stylesheet" href="/share-exclusions.css?v=5" />
     <link rel="stylesheet" href="/checklist-tags.css?v=21" />
@@ -628,7 +628,6 @@
               <summary class="icon-button" id="shareReportMore" aria-label="Управление публикацией" title="Управление публикацией"><svg class="ui-icon" aria-hidden="true"><use href="#icon-more"></use></svg></summary>
               <div class="header-dropdown-menu header-dropdown-menu-right share-report-management" id="shareReportManagement">
                 <button class="header-dropdown-item" id="shareReportUpdate" type="button" hidden>Обновить отчёт по ссылке</button>
-                <button class="header-dropdown-item" id="shareReportRevoke" type="button" hidden>Отозвать ссылку</button>
                 <p class="share-report-hint share-report-author" id="shareReportAuthor" role="status"></p>
               </div>
             </details>
@@ -715,6 +714,9 @@
           <span id="shareReportAvailabilityStatus" class="sr-only" role="status"></span>
           <p id="sharedTagCount" class="share-report-count" role="status" hidden></p>
           <button class="button button-ghost" id="shareReportBackground" type="button" hidden>Свернуть в панель</button>
+          <button class="button button-ghost share-report-revoke" id="shareReportRevoke" type="button" hidden>
+            <svg class="ui-icon" aria-hidden="true"><use href="#icon-unlink"></use></svg> Отозвать ссылку
+          </button>
           <button class="button button-secondary" id="shareReportCopy" type="button" hidden>
             <svg class="ui-icon" aria-hidden="true"><use href="#icon-copy"></use></svg> Копировать ссылку
           </button>
@@ -1577,7 +1579,7 @@
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
     <script src="/checklist-numbering.js?v=4"></script>
-    <script src="/release-notes.js?v=227"></script>
+    <script src="/release-notes.js?v=228"></script>
     <script src="/jira-upload-client.js?v=1"></script>
     <script src="/jira-attachment-reuse.js?v=5"></script>
     <script src="/attachment-limits.js?v=1"></script>
@@ -1721,7 +1723,7 @@
     <script src="/task-context-ui.js?v=8"></script>
     <script src="/retest.js?v=7"></script>
     <script src="/ui-select.js?v=3"></script>
-    <script src="/app.js?v=251"></script>
+    <script src="/app.js?v=252"></script>
     <script src="/corporate-profile.js?v=1"></script>
     <script src="/shared-mcp-setup.js?v=8"></script>
     <script src="/local-import-client.js?v=14"></script>

@@ -5738,7 +5738,7 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
 .share-report-exclusion-section label span { min-width: 0; overflow-wrap: anywhere; }
 .share-report-links { display: grid; gap: 12px; }
 .share-report-result { display: grid; gap: 8px; min-width: 0; }
-#shareReportModal.is-published .share-report-dialog { width: min(480px, 100%); }
+#shareReportModal.is-published .share-report-dialog { width: min(540px, 100%); }
 #shareReportModal.is-published .modal-header { align-items: flex-start; position: relative; z-index: 1; }
 #shareReportModal.is-published .share-report-body { align-content: start; }
 .share-report-result-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: 22px; margin-top: 4px; }
@@ -5755,7 +5755,8 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
   overflow: auto;
 }
 .share-report-management .header-dropdown-item { white-space: normal; }
-.share-report-management .share-report-author { margin: 4px 4px 0; padding: 8px 6px; border-top: 1px solid var(--line); }
+.share-report-management .share-report-author { margin: 0 4px; padding: 8px 6px; }
+#shareReportUpdate:not([hidden]) + .share-report-author { margin-block-start: 4px; border-block-start: 1px solid var(--line); }
 .share-report-result h3 { margin: 0; font-size: 14px; }
 .share-report-preview-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6px 10px; }
 .share-report-preview-header .button { min-height: 32px; margin-inline-start: auto; padding: 5px 8px; font-size: 12px; }
@@ -5793,6 +5794,11 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
 .share-report-attempt { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; font-size: 14px; }
 .share-report-attempt :is(time, span) { color: var(--muted); }
 .share-report-footer { justify-content: flex-end; flex-wrap: wrap; gap: 10px; }
+.qa-ui .share-report-footer .share-report-revoke {
+  --ui-button-text: var(--ui-danger);
+  margin-inline-end: auto;
+  padding-inline: 6px;
+}
 .share-report-count { margin: 0 auto 0 0; color: var(--ui-text); font-weight: 600; }
 @media (max-width: 520px) {
   #shareReportModal { padding: 12px; }

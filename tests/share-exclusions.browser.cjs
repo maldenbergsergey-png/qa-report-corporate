@@ -200,6 +200,13 @@ async function main() {
   assert.equal(await updatedAt.isHidden(), true);
   const footer = page.locator('#shareReportFooter');
   assert.equal(await footer.locator('#shareReportOpen.button-primary').isVisible(), true);
+  const revoke = footer.getByRole('button', { name: 'Отозвать ссылку', exact: true });
+  assert.equal(await revoke.isVisible(), true);
+  assert.equal(await page.locator('#shareReportManage').getAttribute('open'), null);
+  await revoke.click();
+  assert.equal(await page.getByRole('heading', { name: 'Отозвать ссылку?' }).isVisible(), true);
+  await page.click('#cancelConfirmButton');
+  assert.equal(await revoke.evaluate(button => button === document.activeElement), true);
   const initialHeight = (await dialog.boundingBox()).height;
   await page.click('#shareReportMore');
   await page.locator('#shareReportAuthor').filter({ hasText: 'qa@example.test' }).waitFor();
@@ -317,6 +324,13 @@ async function main() {
     assert.ok(actions.y + actions.height <= frame.y + frame.height + 1);
     const copyComment = await page.locator('#shareReportCopyJira').boundingBox();
     const previewHeading = await dialog.locator('#shareReportPreviewTitle').boundingBox();
+    const revokeBox = await revoke.boundingBox();
+    const openBox = await footer.locator('#shareReportOpen').boundingBox();
+    assert.ok(revokeBox.x >= frame.x && revokeBox.x + revokeBox.width <= frame.x + frame.width);
+    if (width === 1280) {
+      assert.ok(Math.abs(revokeBox.y + revokeBox.height / 2 - openBox.y - openBox.height / 2) < 1, JSON.stringify({ revokeBox, openBox, frame }));
+      assert.ok(revokeBox.x + revokeBox.width < openBox.x);
+    }
     assert.ok(copyComment.x > previewHeading.x);
     assert.ok(copyComment.y + copyComment.height <= actions.y);
     await dialog.screenshot({ path: path.join(os.tmpdir(), path.basename(root) + '-published-result-' + width + '.png') });
@@ -353,6 +367,9 @@ async function main() {
   await page.selectOption('#shareReportLinkSelect', publication.id);
   await page.locator('#shareReportRetryPreview').waitFor();
   assert.equal(await page.locator('#shareReportPreview a').count(), 0);
+  const priorSnapshot = snapshots.get(publication.id);
+  const fallbackTitle = 'Проверка <ссылки> и вложений';
+  snapshots.set(publication.id, { ...priorSnapshot, title: fallbackTitle, environment: '', overallStatus: '' });
   let releaseSnapshot;
   failSnapshot = false;
   snapshotGate = new Promise(resolve => { releaseSnapshot = resolve; });
@@ -363,6 +380,19 @@ async function main() {
   releaseSnapshot();
   await preview.locator('a').waitFor();
   assert.ok((await preview.boundingBox()).height > loadingHeight, 'The preview follows the size of its content');
+  assert.deepEqual(await preview.locator('strong').allTextContents(), [fallbackTitle]);
+  await page.click('#shareReportCopyJira');
+  await checkClipboardText(`*${fallbackTitle}*\n\nПодробности проверки — в отчёте по ссылке ниже.\n[Открыть отчёт|${publishedUrl}]`);
+  const fallbackHtml = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    const html = await (await item.getType('text/html')).text();
+    const document = new DOMParser().parseFromString(html, 'text/html');
+    return document.querySelector('p > strong')?.textContent;
+  });
+  assert.equal(fallbackHtml, fallbackTitle);
+  snapshots.set(publication.id, priorSnapshot);
+  await page.selectOption('#shareReportLinkSelect', current.id);
+  await page.selectOption('#shareReportLinkSelect', publication.id);
   const comments = await page.evaluate(url => {
     const source = { environment: 'STAGE', overallStatus: 'OK', workflow: { phase: 'retest' }, sections: [], intro: '' };
     return {
@@ -411,8 +441,7 @@ async function main() {
   assert.equal(requests.at(-1).update.nextRound, 2);
   assert.equal(requests.at(-1).update.round, 1);
   for (const link of [current, publication]) {
-    await page.click('#shareReportMore');
-    await page.click('#shareReportRevoke');
+    await revoke.click();
     await page.click('#acceptConfirmButton');
     await page.waitForFunction(id => !shareReportBusy && !sharedPublications(draft.reportId).some(value => value.id === id), link.id);
     assert.equal(await openReport.getAttribute('href'), link === current ? publishedUrl : null);

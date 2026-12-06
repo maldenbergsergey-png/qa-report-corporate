@@ -73,4 +73,17 @@
   background: var(--qa-negative-bg);
   color: var(--qa-negative);
 }
+.retest-message .retest-status-chip {
+  display: block;
+  margin-block-start: 4px;
+  padding: 0;
+  padding-inline-start: 7px;
+  border-inline-start: 2px solid currentColor;
+  border-radius: 0;
+  background: transparent;
+  font-size: .75rem;
+  font-weight: 600;
+  line-height: 1.25;
+  white-space: normal;
+}
 .retest-empty { color: var(--muted); }

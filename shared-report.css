@@ -430,10 +430,95 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 @media (hover: none) { .answer-image-resize { opacity: 1; } }
 .object-action-button.object-action-danger:hover { color: var(--negative, #d63d37); }
 .answer-upload-notice:empty { display: none; }
-.answer-upload { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; margin-bottom: 8px; }
-.answer-upload .file-error { flex: 0 0 100%; }
-.answer-upload button { min-height: 30px; font-size: .8rem; }
 .answer-upload-notice { margin: 0 9px 8px; }
+.answer-upload,
+.answer-comment-slot .answer-attachment {
+  --answer-preview-height: 5rem;
+  display: block;
+  width: min(100%, 9rem);
+  max-width: none;
+  margin-block: 6px;
+  white-space: normal;
+}
+.answer-upload-preview,
+.answer-comment-slot .answer-attachment .file-preview,
+.answer-comment-slot .answer-attachment .file-object:not(.image-object)::before {
+  display: grid;
+  grid-template: minmax(0, 1fr) / minmax(0, 1fr);
+  place-items: center;
+  position: relative;
+  height: var(--answer-preview-height);
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--surface-subtle);
+}
+.answer-upload-preview > :not(.answer-attachment-remove),
+.answer-comment-slot .answer-attachment .file-preview > * { grid-area: 1 / 1; }
+.answer-upload-preview img,
+.answer-comment-slot .answer-attachment .file-preview img {
+  width: 100%;
+  height: 100%;
+  min-height: 0;
+  object-fit: contain;
+}
+.answer-upload-preview .shared-spinner {
+  z-index: 1;
+  background: var(--surface);
+}
+.answer-upload-preview .file-retry { z-index: 1; }
+.answer-image-expand, .answer-image-name { display: none; }
+.answer-comment-slot .answer-attachment .file-object { width: 100%; }
+.answer-comment-slot .answer-attachment :is(.answer-image-menu, .answer-image-options, .answer-image-resize, .attachment-content-action) { display: none; }
+.answer-comment-slot .answer-attachment .object-action-panel { display: contents; opacity: 1; pointer-events: auto; }
+.answer-comment-slot .answer-attachment .answer-image-expand,
+.answer-comment-slot .answer-attachment .answer-attachment-download,
+.answer-upload-preview .answer-attachment-remove,
+.answer-comment-slot .answer-attachment .answer-attachment-remove {
+  z-index: 1;
+  border: 1px solid var(--line);
+  background: var(--surface);
+}
+.answer-comment-slot .answer-attachment .answer-image-expand {
+  display: grid;
+  place-items: center;
+  width: 2rem;
+  height: 2rem;
+  border-radius: 50%;
+  color: var(--text);
+}
+.answer-image-expand svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.8; }
+.answer-upload-preview .answer-attachment-remove,
+.answer-comment-slot .answer-attachment .answer-attachment-remove {
+  position: absolute;
+  inset: 4px 4px auto auto;
+  width: 24px;
+  height: 24px;
+}
+.answer-comment-slot .answer-attachment .answer-attachment-download {
+  position: absolute;
+  inset: calc(var(--answer-preview-height) - 32px) 4px auto auto;
+}
+.answer-comment-slot .answer-attachment[data-load-failed] .image-object .answer-attachment-download { inset: auto 4px 4px auto; }
+.answer-comment-slot .answer-attachment[data-load-failed] .image-object .file-unavailable { padding: 8px 32px 32px 8px; }
+.answer-comment-slot .answer-attachment:not([data-load-failed]) .answer-image-name,
+.answer-upload > .file-name { display: block; margin-block-start: 4px; }
+.answer-comment-slot .answer-attachment .file-object:not(.image-object)::before { content: ""; }
+.answer-comment-slot .answer-attachment .file-object:not(.image-object) .answer-attachment-download {
+  inset: calc((var(--answer-preview-height) - 32px) / 2) auto auto 50%;
+  width: 32px;
+  height: 32px;
+  transform: translateX(-50%);
+}
+.answer-comment-slot .answer-attachment .file-card {
+  display: block;
+  min-height: 0;
+  padding: 4px 0 0;
+  border: 0;
+  background: transparent;
+}
+.answer-comment-slot .answer-attachment .file-type-badge { display: none; }
+.answer-comment-slot .answer-attachment button.file-card:hover .file-name { text-decoration: underline; }
 [data-tone="positive"] { color: var(--positive); background: var(--positive-bg); }
 [data-tone="warning"] { color: var(--warning); background: var(--warning-bg); }
 [data-tone="clarification"] { color: var(--clarification); background: var(--clarification-bg); }
@@ -800,6 +885,10 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .answer-comment-slot > :is(.answer-comment-editor, .answer-comment-view) { min-height: 190px; height: auto; border: 1px solid var(--line); border-radius: 6px; color: var(--text); }
 .answer-comment-slot > .point-context-notice { margin: 0 0 8px; }
 .answer-comment-slot .answer-comment-input { --answer-comment-min-height: 190px; }
+.answer-comment-slot > .answer-comment-editor { min-height: 0; }
+.answer-comment-slot .answer-comment-editor .answer-comment-input { --answer-comment-min-height: 108px; }
+.answer-comment-slot .answer-comment-editor .answer-comment-input.is-resized { height: auto !important; }
+.answer-comment-slot .answer-comment-editor > .answer-comment-resize { display: none; }
 .answer-comment-slot .answer-comment-editor:focus-within:not(:has(.answer-history :focus)) { outline: 2px solid var(--accent); outline-offset: -2px; }
 .answer-comment-slot .answer-comment-view { padding: 8px 9px; }
 .answer-panel-help { margin: 18px 0 0; color: var(--muted); font-size: .78rem; }

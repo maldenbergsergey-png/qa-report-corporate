@@ -836,6 +836,19 @@
     return new Blob([blob], { type });
   }
 
+  async function createImagePreview(blob, type) {
+    const url = URL.createObjectURL(await rasterPreview(blob, type));
+    try {
+      const image = new Image();
+      image.src = url;
+      await image.decode();
+      return url;
+    } catch {
+      URL.revokeObjectURL(url);
+      throw new Error("Не удалось открыть изображение.");
+    }
+  }
+
   function queueThumbnail(load) {
     thumbnailQueue.push(load);
     loadThumbnails();
@@ -856,17 +869,9 @@
     if (!imagePreviews.has(path)) {
       const pending = (async () => {
         const blob = await (await request(path)).blob();
-        const url = URL.createObjectURL(await rasterPreview(blob, file.type));
-        try {
-          const image = new Image();
-          image.src = url;
-          await image.decode();
-          imagePreviewUrls.add(url);
-          return url;
-        } catch {
-          URL.revokeObjectURL(url);
-          throw new Error("Не удалось открыть изображение.");
-        }
+        const url = await createImagePreview(blob, file.type);
+        imagePreviewUrls.add(url);
+        return url;
       })().catch(error => {
         imagePreviews.delete(path);
         throw error;
@@ -915,7 +920,7 @@
       item.toggleAttribute("data-load-failed", failed);
       unavailable.hidden = !failed;
       card.hidden = failed;
-      actions.hidden = failed && !editor;
+      actions.hidden = failed && !attachment;
       unavailableMessage.textContent = failed
         ? (imageFile ? "Не удалось загрузить изображение." : "Не удалось загрузить файл.") : "";
     }
@@ -947,9 +952,20 @@
       if (item.isConnected) onReady?.(content);
     }
 
-    const downloadButton = objectAction("download", `Скачать ${file.name}`,
-      () => loadAttachment(() => downloadAttachment(file, path), downloadButton));
-    downloadButton.classList.add("attachment-content-action");
+    const downloadButton = objectAction("download", `Скачать ${file.name}`, async () => {
+      if (!attachment) return loadAttachment(() => downloadAttachment(file, path), downloadButton);
+      if (downloadButton.hasAttribute("aria-busy")) return;
+      downloadButton.setAttribute("aria-busy", "true");
+      message.textContent = "";
+      try {
+        await downloadAttachment(file, path);
+      } catch {
+        message.textContent = "Не удалось скачать вложение. Попробуйте ещё раз.";
+      } finally {
+        downloadButton.removeAttribute("aria-busy");
+      }
+    });
+    downloadButton.classList.add(attachment ? "answer-attachment-download" : "attachment-content-action");
 
     if (imageFile) {
       const preview = card = button(undefined, "file-preview");
@@ -966,6 +982,11 @@
           image.src = url;
           image.alt = "";
           preview.replaceChildren(image);
+          if (attachment) {
+            const expand = element("span", "answer-image-expand");
+            expand.append(objectIcon("resize"));
+            preview.append(expand);
+          }
         }
       };
       const load = () => loadImagePreview(file, path);
@@ -1025,6 +1046,11 @@
       if (editor) addAnswerAttachmentActions({ item, object, file, path, editor, actions, message, imageFile });
     }
     object.append(card, unavailable, actions);
+    if (attachment && imageFile) {
+      const name = element("span", "file-name answer-image-name", file.name);
+      name.title = file.name;
+      object.append(name);
+    }
     item.append(object, message);
     return item;
   }
@@ -1106,7 +1132,7 @@
 
   function addAnswerAttachmentActions({ item, object, file, path, editor, actions, message, imageFile }) {
     const changed = () => editor.dispatchEvent(new Event("input", { bubbles: true }));
-    const remove = objectAction("trash", `Удалить ${file.name}`, async () => {
+    const remove = objectAction("close", `Удалить ${file.name}`, async () => {
       if (remove.disabled) return;
       remove.disabled = true;
       remove.setAttribute("aria-busy", "true");
@@ -1114,7 +1140,7 @@
       setAnswerSaveState(stateKey, "saving");
       message.textContent = "";
       try {
-        await request(path, { method: "DELETE" });
+        await request(path, { method: "DELETE", accountToken: file.retestRound ? await getSessionToken() : undefined });
         const key = answerKey(file.sectionId, file.rowId);
         const attachments = file.retestRound ? retestFiles : answerFiles;
         attachments.set(key, (attachments.get(key) || []).filter(entry => entry.id !== file.id));
@@ -1132,7 +1158,7 @@
         remove.removeAttribute("aria-busy");
       }
     });
-    remove.classList.add("object-action-danger");
+    remove.classList.add("object-action-danger", "answer-attachment-remove");
     actions.prepend(remove);
     item.addEventListener("keydown", event => {
       if (["Backspace", "Delete"].includes(event.key) && !event.target.matches("input, select")) {
@@ -1429,8 +1455,28 @@
     editor.append(notice);
     const pending = new Map();
     const key = answerKey(sectionId, rowId);
+    const uploadPath = retest ? "/retest-files" : "/answer-files";
     let uploading = false;
     let pickerRange;
+
+    async function finishCancellation(entry) {
+      if (entry.submitted) {
+        setAnswerSaveState(entry.stateKey, "saving");
+        try {
+          await request(`${uploadPath}/${entry.id}`, {
+            method: "DELETE", accountToken: retest ? await getSessionToken() : undefined,
+          });
+        } catch (error) {
+          if (error.status !== 404) {
+            entry.cleanupRetry.hidden = false;
+            setAnswerSaveState(entry.stateKey, "error");
+            return;
+          }
+        }
+      }
+      entry.cleanupRetry.remove();
+      setAnswerSaveState(entry.stateKey, "saved");
+    }
 
     async function uploadPending() {
       if (uploading) return;
@@ -1441,7 +1487,8 @@
           const entry = [...pending.values()].find(item => item.queued);
           if (!entry) break;
           entry.queued = false;
-          entry.retry.hidden = entry.remove.hidden = true;
+          entry.uploading = true;
+          entry.retry.hidden = true;
           entry.item.setAttribute("aria-busy", "true");
           entry.spinner.hidden = false;
           entry.message.textContent = "";
@@ -1454,8 +1501,11 @@
               const sessionToken = await access;
               accountToken = await sessionToken?.();
             }
+            if (!pending.has(entry.id)) continue;
             const data = await readFileData(entry.file);
-            const response = await request(retest ? "/retest-files" : "/answer-files", {
+            if (!pending.has(entry.id)) continue;
+            entry.submitted = true;
+            const response = await request(uploadPath, {
               method: "POST",
               accountToken,
               body: { id: entry.id, sectionId, rowId, name: entry.file.name, type: entry.file.type, data,
@@ -1466,6 +1516,14 @@
                 typeof file.name !== "string" || typeof file.type !== "string" || !Number.isSafeInteger(file.size) || file.size !== entry.file.size) {
               throw new Error("Сервер не подтвердил загрузку файла. Нажмите «Повторить». Текст комментария сохранён.");
             }
+            const previewUrl = await entry.preview;
+            if (!pending.has(entry.id)) continue;
+            if (previewUrl) {
+              if (file.type === entry.file.type) {
+                imagePreviews.set(`${uploadPath}/${encodeURIComponent(file.id)}`, entry.preview);
+                imagePreviewUrls.add(previewUrl);
+              } else URL.revokeObjectURL(previewUrl);
+            }
             rememberAnswerFile(file);
             if (![...comment.querySelectorAll("[data-answer-attachment]")].some(card => card.dataset.answerAttachment === file.id)) {
               const card = answerAttachment(file, null, comment);
@@ -1474,16 +1532,22 @@
             }
             pending.delete(entry.id);
             entry.item.remove();
+            entry.cleanupRetry.remove();
             comment.dispatchEvent(new Event("answer-attachment-change"));
             setAnswerSaveState(entry.stateKey, "saved");
           } catch (error) {
-            if (!comment.contains(entry.item)) comment.append(entry.item);
-            entry.message.textContent = uploadErrorMessage(error);
-            entry.retry.hidden = entry.remove.hidden = false;
-            setAnswerSaveState(entry.stateKey, "error");
+            if (pending.has(entry.id)) {
+              if (!comment.contains(entry.item)) comment.append(entry.item);
+              entry.message.textContent = uploadErrorMessage(error);
+              entry.retry.hidden = false;
+              setAnswerSaveState(entry.stateKey, "error");
+            }
           } finally {
+            entry.uploading = false;
             entry.item.removeAttribute("aria-busy");
             entry.spinner.hidden = true;
+            // A sent POST may still commit after the card is removed. Delete only after it settles.
+            if (entry.cancelled) await finishCancellation(entry);
           }
         }
       } finally {
@@ -1506,34 +1570,54 @@
         const item = element("span", "answer-upload");
         item.dataset.answerUpload = "";
         item.contentEditable = "false";
+        const tile = element("span", "answer-upload-preview");
         const name = element("span", "file-name", file.name);
+        name.title = file.name;
         const spinner = element("span", "shared-spinner");
         spinner.setAttribute("role", "status");
         spinner.setAttribute("aria-label", "Загружаем файл");
-        spinner.hidden = true;
-        const retry = button("Повторить");
-        const remove = button("Убрать");
-        remove.setAttribute("aria-label", `Убрать ${file.name} из очереди загрузки`);
-        const message = element("span", "file-error");
-        message.setAttribute("role", "status");
-        retry.hidden = remove.hidden = true;
-        item.append(name, spinner, message, retry, remove);
+        const retry = button("Повторить", "file-retry");
         const stateKey = `file:${id}`;
+        const cleanupRetry = button(`Повторить удаление файла «${file.name}»`, "answer-upload-notice");
+        cleanupRetry.hidden = true;
+        const preview = rasterTypes.has(file.type) ? createImagePreview(file, file.type).catch(() => undefined) : undefined;
+        const message = element("span", "file-error");
+        const entry = { id, stateKey, file, item, spinner, retry, message, preview, cleanupRetry, queued: true };
+        const remove = objectAction("close", `Удалить ${file.name}`, () => {
+          entry.cancelled = true;
+          pending.delete(id);
+          preview?.then(url => { if (url) URL.revokeObjectURL(url); });
+          const focused = document.activeElement === remove;
+          item.remove();
+          comment.dispatchEvent(new Event("input", { bubbles: true }));
+          if (focused) comment.focus({ preventScroll: true });
+          if (!entry.uploading) void finishCancellation(entry);
+        });
+        remove.classList.add("object-action-danger", "answer-attachment-remove");
+        message.setAttribute("role", "status");
+        retry.hidden = true;
+        tile.append(spinner, retry, remove);
+        item.append(tile, name, message);
         position = commentTools.insertAttachment(comment, item, position);
         comment.dataset.empty = "false";
-        const entry = { id, stateKey, file, item, spinner, retry, remove, message, queued: true };
         pending.set(id, entry);
+        editor.append(cleanupRetry);
+        cleanupRetry.addEventListener("click", async () => {
+          cleanupRetry.hidden = true;
+          await finishCancellation(entry);
+        });
+        preview?.then(url => {
+          if (!url || !pending.has(id)) return;
+          const image = element("img");
+          image.src = url;
+          image.alt = "";
+          tile.prepend(image);
+        });
         setAnswerSaveState(stateKey, "dirty");
         retry.addEventListener("click", () => {
           entry.queued = true;
           setAnswerSaveState(stateKey, "dirty");
           uploadPending();
-        });
-        remove.addEventListener("click", () => {
-          pending.delete(id);
-          item.remove();
-          comment.dispatchEvent(new Event("input", { bubbles: true }));
-          setAnswerSaveState(stateKey, "saved");
         });
       }
       if (position && document.activeElement === comment) {

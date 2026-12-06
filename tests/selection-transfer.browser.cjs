@@ -100,6 +100,11 @@ async function main() {
     assert.equal(colors.choice, colors.accent);
   }
   if (process.env.QA_REPORT_SELECTION_SCREENSHOT) await page.screenshot({ path: process.env.QA_REPORT_SELECTION_SCREENSHOT });
+  await page.check('[name="selectionTransferAction"][value="move"]');
+  await page.evaluate(() => document.activeElement.blur());
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#selectionMoveMenu').isHidden(), true);
+  assert.equal(await page.locator('#selectionMoveButton').evaluate(node => node === document.activeElement), true);
   await page.click('#selectionStatusButton');
   await page.click('#selectionStatusClose');
   assert.equal(await page.locator('#selectionStatusMenu').isHidden(), true);

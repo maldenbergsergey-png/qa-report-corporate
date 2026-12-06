@@ -10881,12 +10881,18 @@ document.getElementById("reportStatusFilterBar").addEventListener("keydown", (ev
     closeReportStatusFilter();
   }
 });
-selectionUi.Toolbar.addEventListener("keydown", (event) => {
-  if (event.key !== "Escape") return;
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.isComposing) return;
+  const openName = ["Status", "Move"].find((name) => !selectionUi[`${name}Menu`].hidden);
+  if (!openName) return;
+  event.preventDefault();
   event.stopPropagation();
-  const openName = ["Status", "Filter", "Move"].find((name) => !selectionUi[`${name}Menu`].hidden);
-  if (openName) closeRowSelectionMenu(openName);
-  else setSelectionMode(false);
+  closeRowSelectionMenu(openName);
+}, true);
+selectionUi.Toolbar.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || event.isComposing) return;
+  event.stopPropagation();
+  setSelectionMode(false);
 });
 const editorDockObserver = new ResizeObserver(scheduleStickySectionUpdate);
 editorDockObserver.observe(editorDock);

@@ -156,7 +156,7 @@ async function main() {
     f.db.prepare("UPDATE shared_publications SET round_no = ? WHERE id = ?").run(round, f.publication.id);
     await page.reload();
     await table.locator("th.retest-history-column").waitFor();
-    assert.match(await table.locator("td.retest-history-column").first().innerText(), /Исправили форму[\s\S]*Ошибка осталась/);
+    assert.match(await table.locator("td.retest-history-column").first().innerText(), /Ошибка осталась[\s\S]*Исправили форму/);
     assert.equal(await pin("qa").getAttribute("aria-pressed"), "true");
     assert.equal(await pin("previousRetest").getAttribute("aria-pressed"), "true");
     assert.ok((await editor.boundingBox()).height >= 52);

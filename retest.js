@@ -17,6 +17,7 @@
   }
 
   const hasDeveloperReply = answer => Boolean((answer.status && answer.status !== "unreviewed") || answer.comment?.trim() || answer.commentDocument?.length);
+  const hasRetestEntry = result => Boolean(result.status || result.comment?.trim() || result.commentDocument?.length);
 
   function requiredPoints(sections, answers, files, handoff = {}, defaults = []) {
     const scoped = scopedPoints(sections, defaults, handoff);
@@ -35,7 +36,7 @@
   }
 
   function review(workflow) {
-    const results = new Map(workflow.results.map(item => [key(item.sectionId, item.rowId), item.status]));
+    const results = new Map(workflow.results.filter(hasRetestEntry).map(item => [key(item.sectionId, item.rowId), item.status]));
     const points = new Set([...workflow.required.map(ids => key(...ids)), ...results.keys()]);
     const pending = [], issues = [];
     let passed = 0, minor = 0;
@@ -78,6 +79,7 @@
   function effectiveResults(workflow, answers) {
     const results = new Map((workflow.handoff?.points || []).map(result => [key(result.sectionId, result.rowId), result]));
     for (const result of workflow.results) {
+      if (!result.status) continue;
       const id = key(result.sectionId, result.rowId);
       results.set(id, { ...result, answer: results.get(id)?.answer });
     }
@@ -91,21 +93,39 @@
 
   function roundEntries(answers, results, workflow = {}) {
     const points = new Map();
-    const add = (item, role) => {
+    const recorded = results.filter(hasRetestEntry);
+    const groupFiles = files => {
+      const byPoint = new Map();
+      for (const file of files || []) {
+        const id = key(file.sectionId, file.rowId);
+        if (!byPoint.has(id)) byPoint.set(id, []);
+        byPoint.get(id).push(file);
+      }
+      return byPoint;
+    };
+    const developerFiles = groupFiles(workflow.answerFiles);
+    const testerFiles = groupFiles(workflow.files);
+    const add = (item, role, files) => {
       const id = key(item.sectionId, item.rowId);
       if (!points.has(id)) points.set(id, []);
-      points.get(id).push({ role, status: item.status, comment: item.comment, updatedAt: item.updatedAt });
+      points.get(id).push({ role, status: item.status, comment: item.comment, updatedAt: item.updatedAt,
+        ...(item.commentDocument?.length && { commentDocument: item.commentDocument }),
+        ...(files?.length && { files }) });
     };
     for (const answer of answers) {
-      if (hasDeveloperReply(answer)) add(answer, "developer");
+      const files = developerFiles.get(key(answer.sectionId, answer.rowId));
+      if (hasDeveloperReply(answer) || files?.length) add(answer, "developer", files);
+    }
+    for (const [id, files] of developerFiles) {
+      if (!points.has(id)) add(files[0], "developer", files);
     }
     if (workflow.closedAt) {
-      for (const [sectionId, rowId] of [...(workflow.required || []), ...results.map(item => [item.sectionId, item.rowId])]) {
+      for (const [sectionId, rowId] of [...(workflow.required || []), ...recorded.map(item => [item.sectionId, item.rowId])]) {
         if (!points.has(key(sectionId, rowId))) add({ sectionId, rowId, updatedAt: workflow.closedAt,
           comment: "Разработчик не указал статус и не оставил комментарий." }, "stage");
       }
     }
-    for (const result of results) add(result, "tester");
+    for (const result of recorded) add(result, "tester", result.commentDocument?.length && testerFiles.get(key(result.sectionId, result.rowId)));
     return points;
   }
 
@@ -122,7 +142,8 @@
       const events = entries.map(entry => {
         const role = entry.role === "stage" ? "Доработка завершена" : entry.role === "developer" ? "Разработчик" : "Тестировщик";
         const status = entry.role === "developer" ? (replies[entry.status] || entry.status) : entry.status;
-        return `<div class="retest-event retest-event-${entry.role === "stage" ? "stage" : entry.role === "developer" ? "developer" : "tester"} retest-tone-${tone(entry)}"><div class="retest-event-meta"><strong>${role}</strong>${entry.updatedAt ? `<span class="retest-event-date">${html(date(entry.updatedAt))}</span>` : ""}</div>${status ? `<span class="retest-status-chip retest-tone-${tone(entry)}">${html(status)}</span>` : ""}${entry.comment ? `<p class="retest-event-comment">${html(entry.comment)}</p>` : ""}</div>`;
+        const comment = [entry.comment, ...(entry.files || []).map(file => file.name)].filter(Boolean).join("\n");
+        return `<div class="retest-event retest-event-${entry.role === "stage" ? "stage" : entry.role === "developer" ? "developer" : "tester"} retest-tone-${tone(entry)}"><div class="retest-event-meta"><strong>${role}</strong>${entry.updatedAt ? `<span class="retest-event-date">${html(date(entry.updatedAt))}</span>` : ""}</div>${status ? `<span class="retest-status-chip retest-tone-${tone(entry)}">${html(status)}</span>` : ""}${comment ? `<p class="retest-event-comment">${html(comment)}</p>` : ""}</div>`;
       }).join("");
       const label = `<div class="retest-round-label">Доработка ${html(round)}</div>`;
       return `<div class="retest-round${marker}">${label}${events}</div>`;
@@ -135,7 +156,7 @@
     const rows = new Map(draft.sections.flatMap(section => section.rows.map(row => [key(section.id, row.id), row])));
     const originals = new Map(report.sections.flatMap(section => section.rows.map(row => [key(section.id, row.id), { section, row }])));
     const rounds = new Map((report.workflow.history || []).map(item => [key(item.sectionId, item.rowId), item.rounds]));
-    const current = roundEntries(report.answers, report.workflow.results, report.workflow);
+    const current = roundEntries(report.answers, report.workflow.results, { ...report.workflow, answerFiles: report.answerFiles });
     const results = new Map(effectiveResults(report.workflow, report.answers)
       .filter(result => result.status !== "НЕ ПРОВЕРЕНО").map(result => [key(result.sectionId, result.rowId), result]));
     for (const id of new Set([...rounds.keys(), ...current.keys(), ...results.keys()])) {
@@ -151,7 +172,7 @@
       const priorRound = report.workflow.round > 1 ? `-${report.workflow.round}` : "";
       const wasApplied = Boolean(row.cells[`retest-${report.id}${priorRound}`]);
       const priorStatuses = (rounds.get(id) || []).filter(item => existing.includes(`retest-round-${report.id}-${item.round}"`))
-        .flatMap(item => item.entries).filter(item => item.role === "tester" && item.status !== "НЕ ПРОВЕРЕНО");
+        .flatMap(item => item.entries).filter(item => item.role === "tester" && item.status && item.status !== "НЕ ПРОВЕРЕНО");
       const transferredStatus = priorStatuses.at(-1)?.status;
       if (!wasApplied && ((row.status !== original.row.status && row.status !== result?.status && row.status !== transferredStatus) || (original.row.sourceHash &&
           fingerprint(row, original.section.columns) !== original.row.sourceHash))) {
@@ -202,7 +223,7 @@
     }
   }
 
-  const api = { hasDeveloperReply, outcomes, replies, key, scopedPoints, requiredPoints, review, historyColumn, historyLabel, isHistoryColumn, serviceColumn,
+  const api = { hasDeveloperReply, hasRetestEntry, outcomes, replies, key, scopedPoints, requiredPoints, review, historyColumn, historyLabel, isHistoryColumn, serviceColumn,
     withoutServiceColumns, effectiveResults, roundEntries, timelineHtml, planMerge, applyMerge };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.QaReportRetest = api;

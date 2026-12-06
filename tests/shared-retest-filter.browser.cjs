@@ -18,6 +18,10 @@ async function main() {
     const path = "/" + publication.id;
     const post = (action, body = {}) => f.json(path + "/" + action, { method: "POST", token: publication.replyToken, body });
     const read = async () => (await f.json(path, { token: publication.replyToken })).data.report;
+    const developerFile = { id: "developer-log", sectionId: "s", rowId: "new-issue", name: "Ответ.txt", type: "text/plain", data: "eA==" };
+    assert.equal((await post("answer-files", developerFile)).status, 200);
+    assert.equal((await post("answers", { sectionId: "s", rowId: "new-issue", revision: 0, status: "fixed",
+      comment: "Обновил форму", commentDocument: ["Обновил форму", { tag: "attachment", id: developerFile.id }] })).status, 200);
     for (const action of ["close-corrections", "start-retest"]) assert.equal((await post(action)).status, 200);
     for (const [rowId, status] of [["explicit-pending", "НЕ ПРОВЕРЕНО"], ["new-issue", "НЕ ОК"]]) {
       assert.equal((await post("retest-result", { sectionId: "s", rowId, status, revision: 0, comment: "" })).status, 200);
@@ -45,6 +49,7 @@ async function main() {
     const comment = page.getByRole("textbox", { name: "Комментарий ретеста пункта 1.1", exact: true });
     const menu = page.locator("#answer-status-options");
     const resize = page.getByRole("separator", { name: "Изменить высоту комментария к пункту 1.1", exact: true });
+    assert.equal(await comment.evaluate(node => getComputedStyle(node).resize), "none");
     await result.click();
     await menu.waitFor();
     assert.equal(await result.getAttribute("aria-controls"), "answer-status-options");
@@ -60,14 +65,27 @@ async function main() {
     const grip = await resize.boundingBox();
     const size = () => comment.evaluate(node => node.getBoundingClientRect().height);
     const before = Math.round(await size());
-    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    assert.ok(before >= 128);
+    await comment.fill(Array.from({ length: 60 }, (_, index) => "Строка " + index).join("\n"));
+    assert.ok(await size() > before + 100);
+    await comment.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    const tableViewport = page.locator(".report-content");
+    await comment.hover({ position: { x: 30, y: 40 } });
+    const tableScroll = await tableViewport.evaluate(node => node.scrollTop);
+    await page.mouse.wheel(0, 250);
+    await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+    assert.equal(await tableViewport.evaluate(node => node.scrollTop), tableScroll);
+    await comment.fill("");
+    const handleBounds = await resize.boundingBox();
+    await page.mouse.move(handleBounds.x + grip.width / 2, handleBounds.y + grip.height / 2);
     await page.mouse.down();
-    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2 + 120, { steps: 5 });
+    await page.mouse.move(handleBounds.x + grip.width / 2, handleBounds.y + grip.height / 2 + 120, { steps: 5 });
     await page.mouse.up();
     assert.equal(await size(), before + 120);
     await openFilter();
-    await page.locator("#hide-retest-ok").check();
+    await page.getByRole("checkbox", { name: "Скрыть прошедшие ретест", exact: true }).check();
     assert.match(await page.locator("#retest-filter-feedback").innerText(), /Скрыто по ретесту: 0/);
+    await page.locator("#hide-retest-ok").uncheck();
     await filter.locator("summary").click();
     await chooseAnswerView(page, "side");
     assert.equal(await size(), before + 120);
@@ -75,26 +93,90 @@ async function main() {
     await resize.press("ArrowDown");
     assert.equal(await size(), before + 136);
     const save = () => page.waitForResponse(res => res.url().endsWith("/retest-result") && res.ok());
+    const liveHistory = page.locator("#answer-panel-timeline .retest-current-round");
+    const tester = liveHistory.locator(".retest-event-tester");
     const firstSave = save();
+    await comment.fill("Первый комментарий");
+    await firstSave;
+    await tester.getByText("Первый комментарий", { exact: true }).waitFor();
+    assert.equal(await tester.locator(".retest-status-chip").count(), 0);
+    const savedPoint = async () => (await read()).workflow.results.find(item => item.rowId === "passed");
+    assert.equal((await savedPoint()).status, "");
+    await page.reload();
+    await waitStage("Ретест · 1");
+    await chooseAnswerView(page, "side");
+    await comment.waitFor();
+    assert.equal(await comment.textContent(), "Первый комментарий");
+    assert.equal(await result.textContent(), "Выбрать…");
+
+    const writeRemote = async text => {
+      const { sectionId, rowId, status, revision } = await savedPoint();
+      assert.equal((await post("retest-result", { sectionId, rowId, status, revision, comment: text })).status, 200);
+    };
+    await writeRemote("Комментарий из другой вкладки");
+    const statusSave = save();
     await result.press("Enter");
     await result.press("Home");
     await result.press("Enter");
-    await comment.fill("Первый комментарий");
-    await firstSave;
-    const liveHistory = page.locator("#answer-panel-timeline .retest-current-round");
-    const tester = liveHistory.locator(".retest-event-tester");
-    await tester.getByText("Первый комментарий", { exact: true }).waitFor();
+    await comment.focus();
+    await statusSave;
+    await tester.getByText("Комментарий из другой вкладки", { exact: true }).waitFor();
+    assert.match(await liveHistory.innerText(), /Тестировщик.*OK.*Доработка завершена/s);
+    const sortHistory = page.getByRole("combobox", { name: "Порядок истории проверки", exact: true });
+    assert.equal(await sortHistory.textContent(), "Сначала новые");
+    async function sortHistoryBy(label) {
+      await sortHistory.click();
+      await menu.getByRole("option", { name: label, exact: true }).click();
+    }
+    await sortHistoryBy("Сначала старые");
     assert.match(await liveHistory.innerText(), /Доработка завершена.*Тестировщик.*OK/s);
+    await sortHistoryBy("Сначала новые");
+    await comment.focus();
     assert.notEqual(await tester.locator(".retest-event-date").textContent(), "");
-    const nextSave = save();
+
+    await writeRemote("Сохранённый текст из другой вкладки");
     await comment.fill("Уточнение к тому же ретесту");
+    const conflict = page.locator("#answer-panel-comment .conflict");
+    await conflict.getByText(/Сохранённый текст из другой вкладки/).waitFor();
+    assert.equal(await comment.textContent(), "Уточнение к тому же ретесту");
+    const nextSave = save();
+    await conflict.getByRole("button", { name: "Сохранить мои правки" }).click();
+    await comment.focus();
     await nextSave;
     await tester.getByText("Уточнение к тому же ретесту", { exact: true }).waitFor();
     assert.equal(await tester.count(), 1);
     const savedReport = await read();
     assert.equal(savedReport.workflow.round, 1);
     assert.equal(savedReport.workflow.results.find(item => item.rowId === "passed").comment, "Уточнение к тому же ретесту");
+    const attachmentSave = save();
+    await comment.evaluate(async node => {
+      const data = new DataTransfer();
+      const canvas = document.createElement("canvas");
+      canvas.width = canvas.height = 12;
+      canvas.getContext("2d").fillRect(0, 0, 12, 12);
+      const png = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+      data.items.add(new File([png], "Ретест.png", { type: "image/png" }));
+      data.items.add(new File(["Test output"], "Лог.txt", { type: "text/plain" }));
+      for (const name of ["Сборка.txt", "Ввод.txt", "Вывод.txt"])
+        data.items.add(new File([name], name, { type: "text/plain" }));
+      node.dispatchEvent(new ClipboardEvent("paste", { bubbles: true, cancelable: true, clipboardData: data }));
+    });
+    await attachmentSave;
+    await tester.getByRole("button", { name: "Скачать Ретест.png" }).scrollIntoViewIfNeeded();
+    const lastFile = tester.getByRole("button", { name: "Скачать Вывод.txt" });
+    await lastFile.waitFor();
+    assert.equal(await tester.locator(".retest-attachments").evaluate(node => new Set(
+      [...node.children].map(child => child.getBoundingClientRect().top)).size), 1);
+    await tester.locator("img").waitFor();
+    const downloadWait = page.waitForEvent("download");
+    await lastFile.click();
+    assert.equal((await downloadWait).suggestedFilename(), "Вывод.txt");
+    const retested = await savedPoint();
+    assert.equal(retested.comment, "Уточнение к тому же ретесту");
+    assert.deepEqual(retested.commentDocument.filter(item => item.tag === "attachment").map(item => item.id).sort(),
+      (await read()).workflow.files.map(file => file.id).sort());
     await openFilter();
+    await page.locator("#hide-retest-ok").check();
     await page.locator("tbody tr").first().waitFor({ state: "hidden" });
     assert.match(await page.locator("#retest-filter-feedback").innerText(), /Скрыто по ретесту: 1/);
     await page.locator("#hide-retest-ok").uncheck();
@@ -134,11 +216,15 @@ async function main() {
     assert.equal((await post("return-to-corrections", { revision: 4 })).status, 409);
     assert.deepEqual((await read()).workflow.rounds, [1, 2]);
     await openFilter();
-    await source.locator('[value="retest"]').click();
     assert.equal(await source.locator('[aria-pressed="true"]').textContent(), "Ретест 1");
-    await option("НЕ ОК").check();
+    assert.equal(await option("НЕ ОК").isChecked(), true);
+    assert.equal(await option("НЕ ПРОВЕРЕНО").isChecked(), true);
+    assert.equal(await option("OK").isChecked(), false);
+    await option("НЕ ПРОВЕРЕНО").uncheck();
     assert.deepEqual(await visible(), ["1.4"]);
-    await filter.locator("summary").click();
+    const archiveDownload = page.waitForEvent("download");
+    await page.getByRole("button", { name: "Скачать Ответ.txt", exact: true }).click();
+    assert.equal((await archiveDownload).suggestedFilename(), "Ответ.txt");
     await action.click();
     await page.locator("#workflow-dialog [value=accept]").click();
     await waitStage("Готов к ретесту · 2");
@@ -147,6 +233,8 @@ async function main() {
     assert.deepEqual(prior.rounds.map(round => [round.round, round.entries.map(entry => entry.role)]), [[1, ["stage"]]]);
     const currentHistory = page.locator(".retest-current-round:visible").first();
     assert.match(await currentHistory.innerText(), /Доработка 2/);
+    const roundLabels = page.locator("tbody tr:visible").first().locator(".retest-round-label");
+    assert.deepEqual(await roundLabels.allTextContents(), ["Доработка 2", "Доработка 1"]);
     assert.equal(await page.locator("th.retest-current-column:visible").count(), 0);
     const required = [["s", "pending"], ["s", "explicit-pending"], ["s", "new-issue"]];
     const stored = f.db.prepare("SELECT retest_required FROM shared_publications WHERE id=?").get(publication.id);

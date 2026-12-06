@@ -91,7 +91,14 @@
   }
   function endCommentEditOutside(target) {
     if (!activeComment) return;
-    if (target instanceof Node && (activeComment.closest(".answer-comment-field")?.contains(target) || commentToolbar.contains(target))) return;
+    if (target instanceof Node) {
+      if (activeComment.closest(".answer-comment-field")?.contains(target) || commentToolbar.contains(target)) return;
+      if (panelComment.contains(activeComment) && target instanceof Element) {
+        const panelHistory = target.closest(".retest-panel-history-heading, #answer-panel-timeline");
+        const historyMenu = answerStatusSelect.list.contains(target) && answerStatusSelect.trigger?.closest(".retest-panel-history-heading");
+        if (panelHistory || historyMenu) return;
+      }
+    }
     endCommentEdit();
   }
   document.addEventListener("focusout", event => endCommentEditOutside(event.relatedTarget));
@@ -110,6 +117,7 @@
   const dateFormat = new Intl.DateTimeFormat("ru-RU", { dateStyle: "medium", timeStyle: "short" });
   const answers = new Map();
   const answerFiles = new Map();
+  const retestFiles = new Map();
   const pointBindings = new Map();
   const pointStates = new Map();
   let draggedAnswerAttachment;
@@ -151,6 +159,10 @@
   const emptyAnswer = { status: "unreviewed", comment: "", revision: 0 };
   const answerRows = new Map();
   const Retest = window.QaReportRetest;
+  const timelineSorts = [];
+  const timelineOrderKey = "qa-report:history-order:" + reportId;
+  let timelineOrder = "newest";
+  try { if (sessionStorage.getItem(timelineOrderKey) === "oldest") timelineOrder = "oldest"; } catch {}
   const panelTimeline = document.getElementById("answer-panel-timeline");
   const answerPanel = document.getElementById("answer-panel");
   const panelStatus = document.getElementById("answer-panel-status");
@@ -750,7 +762,7 @@
       csrf = (await response.json()).csrfToken;
     }
     const round = workflow?.round || requestedRound;
-    const pinned = round && (!path || /^\/(?:files|answer-files)\//.test(path)) && (!options.method || options.method === "GET");
+    const pinned = round && !path.includes("?") && (!path || /^\/(?:files|answer-files)\//.test(path)) && (!options.method || options.method === "GET");
     const response = await fetch(`${api}${path}${pinned ? "?round=" + round : ""}`, {
       method: options.method || "GET",
       headers: { "X-QA-Report-Token": token, Authorization: `Bearer ${token}`, ...(options.body ? { "Content-Type": "application/json" } : {}),
@@ -761,7 +773,7 @@
       credentials: corporateSession ? "same-origin" : "omit",
       cache: "no-store",
       redirect: "error",
-      signal: AbortSignal.timeout(/^\/(?:files|answer-files|point-files)(?:\/|$)/.test(path) ? 60000 : 30000),
+      signal: AbortSignal.timeout(/^\/(?:files|answer-files|point-files|retest-files)(?:\/|$)/.test(path) ? 60000 : 30000),
     });
     if (!response.ok) {
       const payload = await response.json().catch(() => null);
@@ -1091,7 +1103,8 @@
       try {
         await request(path, { method: "DELETE" });
         const key = answerKey(file.sectionId, file.rowId);
-        answerFiles.set(key, (answerFiles.get(key) || []).filter(entry => entry.id !== file.id));
+        const attachments = file.retestRound ? retestFiles : answerFiles;
+        attachments.set(key, (attachments.get(key) || []).filter(entry => entry.id !== file.id));
         // The answer may have rerendered while the request was in flight.
         for (const card of editor.querySelectorAll("[data-answer-attachment]")) {
           if (card.dataset.answerAttachment === file.id) card.remove();
@@ -1321,18 +1334,20 @@
 
   function rememberAnswerFile(file) {
     const key = answerKey(file.sectionId, file.rowId);
-    const items = answerFiles.get(key) || [];
+    const attachments = file.retestRound ? retestFiles : answerFiles;
+    const items = attachments.get(key) || [];
     if (items.some(item => item.id === file.id)) return;
     items.push(file);
-    answerFiles.set(key, items);
+    attachments.set(key, items);
   }
 
   function answerAttachment(file, attachment, editor) {
-    return fileItem(file, `/answer-files/${encodeURIComponent(file.id)}`, attachment || {}, editor);
+    const kind = file.retestRound ? "retest-files" : "answer-files";
+    return fileItem(file, `/${kind}/${encodeURIComponent(file.id)}`, attachment || {}, editor);
   }
 
-  function renderAnswerComment(target, value, key, editor) {
-    const unplaced = new Map((answerFiles.get(key) || []).map(file => [file.id, file]));
+  function renderAnswerComment(target, value, key, editor, files = answerFiles.get(key) || [], includeUnplaced = true) {
+    const unplaced = new Map(files.map(file => [file.id, file]));
     const uploading = [...target.querySelectorAll("[data-answer-upload]")];
     if (!editor && !value?.commentDocument) appendContent(target, { text: value?.comment });
     else {
@@ -1343,7 +1358,9 @@
         return answerAttachment(file, attachment, editor);
       });
     }
-    for (const file of unplaced.values()) target.append(answerAttachment(file, null, editor));
+    if (includeUnplaced) {
+      for (const file of unplaced.values()) target.append(answerAttachment(file, null, editor));
+    }
     target.append(...uploading);
   }
 
@@ -1387,7 +1404,7 @@
     return "Не удалось загрузить файл. Нажмите «Повторить». Текст комментария сохранён.";
   }
 
-  function addAnswerFilePicker(comment, editor, sectionId, rowId) {
+  function addAnswerFilePicker(comment, editor, sectionId, rowId, retest = false) {
     const picker = element("input");
     picker.type = "file";
     picker.multiple = true;
@@ -1417,11 +1434,15 @@
           entry.message.textContent = "";
           setAnswerSaveState(entry.stateKey, "saving");
           try {
-            access ||= answerAttachmentSession();
-            const sessionToken = await access;
-            const accountToken = await sessionToken?.();
+            let accountToken;
+            if (retest) accountToken = await getSessionToken();
+            else {
+              access ||= answerAttachmentSession();
+              const sessionToken = await access;
+              accountToken = await sessionToken?.();
+            }
             const data = await readFileData(entry.file);
-            const response = await request("/answer-files", {
+            const response = await request(retest ? "/retest-files" : "/answer-files", {
               method: "POST",
               accountToken,
               body: { id: entry.id, sectionId, rowId, name: entry.file.name, type: entry.file.type, data,
@@ -1460,7 +1481,7 @@
     function queueFiles(selected, position) {
       const rejected = [];
       for (const file of selected) {
-        if ((answerFiles.get(key)?.length || 0) + pending.size >= maxAnswerFilesPerPoint) {
+        if (((retest ? retestFiles : answerFiles).get(key)?.length || 0) + pending.size >= maxAnswerFilesPerPoint) {
           rejected.push("К одному пункту можно прикрепить до 10 файлов.");
           break;
         }
@@ -1585,7 +1606,7 @@
     const next = ["error", "saving", "dirty"].find(value => states.has(value)) || "saved";
     if (saveIndicator.dataset.state === next) return;
     if (next === "saved") window.removeEventListener("beforeunload", warnAboutUnsavedAnswers);
-    else if (!isRetest()) window.addEventListener("beforeunload", warnAboutUnsavedAnswers);
+    else window.addEventListener("beforeunload", warnAboutUnsavedAnswers);
     saveIndicator.dataset.state = next;
     saveLabel.textContent = saveLabels[next];
   }
@@ -2221,10 +2242,10 @@
   function progress() {
     const missing = workflow.required.filter(ids => {
       const result = retests.get(answerKey(...ids));
-      return !result || result.status === "НЕ ПРОВЕРЕНО";
+      return !result?.status || result.status === "НЕ ПРОВЕРЕНО";
     });
     const requiredKeys = new Set(workflow.required.map(ids => answerKey(...ids)));
-    const additional = [...retests.keys()].filter(key => !requiredKeys.has(key)).length;
+    const additional = [...retests].filter(([key, result]) => !requiredKeys.has(key) && Retest.hasRetestEntry(result)).length;
     workflowStats.hidden = !isRetest() && !additional;
     checkedCount.parentElement.hidden = !isRetest();
     checkedCount.textContent = `${workflow.required.length - missing.length} из ${workflow.required.length}`;
@@ -2303,6 +2324,10 @@
   function configureWorkflow(report) {
     workflow = report.workflow;
     if (!workflow) return;
+    const timelineHeading = element("div", "retest-panel-history-heading");
+    timelineHeading.append(element("strong", "", Retest.historyLabel));
+    panelTimeline.before(timelineHeading);
+    addTimelineSort(timelineHeading);
     closedWithoutReply = workflow.closedAt && !(report.answers || []).some(Retest.hasDeveloperReply);
     for (const ids of workflow.required) requiredKeysForTimeline.add(answerKey(...ids));
     document.getElementById("answer-panel-fields").hidden = !showCurrentWork();
@@ -2337,6 +2362,7 @@
     renderWorkflowHistory();
     for (const item of workflow.history || []) archivedTimeline.set(answerKey(item.sectionId, item.rowId), item.rounds);
     for (const result of workflow.results) retests.set(answerKey(result.sectionId, result.rowId), result);
+    for (const file of workflow.files || []) rememberAnswerFile(file);
     view.setAttribute("data-retest-table", "");
     if (isRetest()) {
       document.getElementById("answer-panel-status-label").textContent = "Результат ретеста";
@@ -2412,18 +2438,89 @@
     currentCell.append(fields);
   }
 
+  function addTimelineSort(container) {
+    const select = element("select");
+    select.setAttribute("aria-label", "Порядок истории проверки");
+    select.add(new Option("Сначала новые", "newest"));
+    select.add(new Option("Сначала старые", "oldest"));
+    select.value = timelineOrder;
+    container.append(select);
+    const control = answerStatusSelect.enhance(select, { variant: "field-select-trigger", minWidth: 150 });
+    control.trigger.classList.add("retest-history-sort");
+    timelineSorts.push({ select, sync: control.sync });
+    select.addEventListener("change", () => {
+      timelineOrder = select.value;
+      try { sessionStorage.setItem(timelineOrderKey, timelineOrder); } catch {}
+      for (const item of timelineSorts) {
+        item.select.value = timelineOrder;
+        item.sync();
+      }
+      for (const record of answerRows.values()) refreshTimeline(record);
+      syncReportLayout();
+    });
+  }
+
+  function appendTimelineAttachments(node, files, round) {
+    if (!files?.length) return;
+    const grid = element("div", "retest-attachments");
+    const feedback = element("p", "file-error retest-attachment-feedback");
+    feedback.setAttribute("role", "status");
+    for (const file of files) {
+      const path = file.retestRound ? `/retest-files/${encodeURIComponent(file.id)}`
+        : `/answer-files/${encodeURIComponent(file.id)}?round=${round}`;
+      const thumb = objectAction("download", `Скачать ${file.name}`, async () => {
+        if (thumb.hasAttribute("aria-busy")) return;
+        thumb.setAttribute("aria-busy", "true");
+        feedback.textContent = "";
+        try { await downloadAttachment(file, path); }
+        catch { feedback.textContent = `Не удалось скачать «${file.name}».`; }
+        finally { thumb.removeAttribute("aria-busy"); }
+      });
+      thumb.classList.add("retest-attachment-thumb");
+      if (rasterTypes.has(file.type)) {
+        const load = async () => {
+          if (!thumb.isConnected) return;
+          try {
+            const src = await loadImagePreview(file, path);
+            if (thumb.isConnected) {
+              const image = element("img");
+              image.alt = "";
+              image.src = src;
+              thumb.prepend(image);
+            }
+          } catch { /* The download button remains available if there is no preview. */ }
+        };
+        if (thumbnailObserver) {
+          thumbnailLoads.set(thumb, load);
+          thumbnailObserver.observe(thumb);
+        } else queueThumbnail(load);
+      } else {
+        const extension = /\.([a-z0-9]{1,5})$/i.exec(file.name)?.[1]?.toUpperCase();
+        if (extension) thumb.prepend(element("span", "retest-attachment-extension", extension));
+      }
+      grid.append(thumb);
+    }
+    node.append(grid, feedback);
+  }
+
   function refreshTimeline(record) {
     if (!record?.timeline) return;
     const answer = workflow?.closedAt ? answers.get(record.key) : null;
     const result = retests.get(record.key);
-    if (record.lastAnswer === answer && record.lastResult === result && record.timelineReady) return;
+    if (record.lastAnswer === answer && record.lastResult === result && record.timelineOrder === timelineOrder) return;
     record.lastAnswer = answer;
     record.lastResult = result;
-    record.timelineReady = true;
+    record.timelineOrder = timelineOrder;
     const prior = archivedTimeline.get(record.key) || [];
     const required = requiredKeysForTimeline.has(record.key) ? [JSON.parse(record.key)] : [];
-    const entries = Retest.roundEntries(answer ? [answer] : [], result ? [result] : [], { closedAt: workflow.closedAt, required }).get(record.key) || [];
-    const rounds = [...prior, ...(entries.length ? [{ round: workflow.round, entries }] : [])];
+    const files = retestFiles.get(record.key);
+    const developerFiles = workflow.closedAt ? answerFiles.get(record.key) : undefined;
+    const entries = Retest.roundEntries(answer ? [answer] : [], result ? [result] : [],
+      { closedAt: workflow.closedAt, required, files, answerFiles: developerFiles }).get(record.key) || [];
+    let rounds = [...prior, ...(entries.length ? [{ round: workflow.round, entries }] : [])];
+    if (timelineOrder === "newest") {
+      rounds = rounds.reverse().map(item => ({ ...item, entries: [...item.entries].reverse() }));
+    }
     const formatter = value => {
       const text = element("span", "", String(value ?? ""));
       return text.innerHTML;
@@ -2435,19 +2532,26 @@
     record.timeline.innerHTML = Retest.timelineHtml(rounds, reportId, formatter, shortDate);
     const current = record.timeline.querySelector(`.retest-round-${reportId}-${workflow.round}`);
     if (current) current.classList.add("retest-current-round");
-    if (workflow.closedAt && answer?.commentDocument?.length) {
-      const node = current?.querySelector(".retest-event-developer");
-      if (node) {
+    for (const [index, round] of rounds.entries()) {
+      const events = record.timeline.children[index]?.querySelectorAll(".retest-event");
+      for (const [eventIndex, entry] of round.entries.entries()) {
+        if (!entry.commentDocument?.length && !entry.files?.length) continue;
+        const node = events?.[eventIndex];
+        if (!node) continue;
         node.querySelector(".retest-event-comment")?.remove();
-        const rich = element("div", "retest-event-comment");
-        renderAnswerComment(rich, answer, record.key);
-        node.append(rich);
+        if (entry.comment) {
+          const rich = element("div", "retest-event-comment answer-comment-view");
+          if (entry.commentDocument?.length) commentTools.render(rich, entry.comment, entry.commentDocument, () => null);
+          else appendText(rich, entry.comment);
+          node.append(rich);
+        }
+        appendTimelineAttachments(node, entry.files, round.round);
       }
     }
     if (!rounds.length) record.timeline.append(element("span", "retest-empty", "—"));
   }
 
-  function appendRetest(tr, sectionId, rowId, number, historyCell, currentCell) {
+  function appendRetest(tr, sectionId, rowId, number, historyCell, currentCell, uploadsPaused) {
     const key = answerKey(sectionId, rowId);
     let saved = retests.get(key);
     const statusCell = element("div", "correction-status");
@@ -2456,7 +2560,10 @@
     statusCell.dataset.tone = saved ? statusMeta(saved.status).tone : "neutral";
     if (!canRetest()) {
       statusCell.append(readOnlyStatus(saved?.status || "Без результата", statusCell.dataset.tone));
-      commentCell.append(element("div", "answer-comment-view prose", saved?.comment || "—"));
+      const readOnly = element("div", "answer-comment-view prose");
+      if (saved && Retest.hasRetestEntry(saved)) renderAnswerComment(readOnly, saved, key, null, retestFiles.get(key) || [], false);
+      else readOnly.textContent = "—";
+      commentCell.append(readOnly);
     } else {
       statusCell.classList.add("is-editable");
       const select = element("select");
@@ -2465,62 +2572,177 @@
       select.options[0].disabled = true;
       for (const status of window.QaReportRetest.outcomes) select.add(new Option(status, status));
       select.value = saved?.status || "";
-      const comment = element("textarea", "retest-comment");
+      const comment = element("div", "answer-comment-input retest-comment");
       comment.id = `shared-answer-comment-${answerRows.size}`;
-      comment.maxLength = 10000;
-      comment.value = saved?.comment || "";
+      comment.contentEditable = "true";
+      comment.setAttribute("role", "textbox");
+      comment.setAttribute("aria-multiline", "true");
       comment.setAttribute("aria-label", "Комментарий ретеста пункта " + number);
-      comment.placeholder = "Добавить комментарий…";
+      comment.setAttribute("aria-keyshortcuts", "Alt+F10");
+      comment.setAttribute("aria-placeholder", "Добавить комментарий…");
+      comment.dataset.placeholder = "Добавить комментарий…";
       const message = element("p", "file-error");
       message.setAttribute("role", "status");
       const retry = button("Повторить сохранение");
       retry.hidden = true;
+      const conflict = element("div", "conflict");
+      conflict.hidden = true;
+      const remoteText = element("p", "prose");
+      const conflictActions = element("div", "conflict-actions");
+      const keepRemote = button("Принять сохранённое");
+      const keepLocal = button("Сохранить мои правки");
+      conflictActions.append(keepRemote, keepLocal);
+      conflict.append(element("p", "", "Сохранённая версия изменилась. Ваши правки остались в полях."), remoteText, conflictActions);
       statusCell.append(select);
-      answerStatusSelect.enhance(select, { variant: "field-select-trigger", minWidth: 240 });
+      const statusControl = answerStatusSelect.enhance(select, { variant: "field-select-trigger", minWidth: 240 });
       const commentEditor = element("div", "retest-comment-editor");
-      commentEditor.append(comment, createCommentResizer(comment, number));
+      const commentField = element("div", "answer-comment-field");
+      commentField.append(comment);
+      commentEditor.append(commentField, createCommentResizer(comment, number));
+      const chooseFiles = uploadsPaused ? undefined : addAnswerFilePicker(comment, commentEditor, sectionId, rowId, true);
+      if (uploadsPaused) comment.addEventListener("paste", event => commentTools.paste(comment, event));
       commentCell.classList.add("is-editable");
-      commentCell.append(commentEditor, message, retry);
-      let busy = false, timer;
-      const dirty = () => select.value !== (saved?.status || "") || comment.value !== (saved?.comment || "");
+      commentCell.append(commentEditor, message, retry, conflict);
+
+      function updatePlaceholder(values = commentTools.read(comment)) {
+        comment.dataset.empty = String(!values.comment && !comment.querySelector("[data-answer-attachment], [data-answer-upload]"));
+      }
+      function writeComment(value) {
+        renderAnswerComment(comment, value, key, comment, retestFiles.get(key) || [], false);
+        updatePlaceholder();
+      }
+      writeComment(saved);
+      let busy = false, timer, latest;
+      const fieldNames = ["status", "note"];
+      const readFields = () => ({ status: select.value, note: commentTools.read(comment) });
+      const savedFields = () => ({ status: saved?.status || "", note: saved || {} });
+      const sameComment = (first, second) => (first.comment || "") === (second.comment || "") &&
+        JSON.stringify(first.commentDocument ?? null) === JSON.stringify(second.commentDocument ?? null);
+      const sameField = (first, second, field) => field === "note" ? sameComment(first.note, second.note) : first.status === second.status;
+      const dirty = (values = readFields()) => fieldNames.some(field => !sameField(values, savedFields(), field));
       const queue = () => {
         clearTimeout(timer);
-        message.textContent = !select.value && comment.value ? "Выберите результат, чтобы сохранить комментарий." : "";
+        if (latest) return;
+        const values = readFields();
+        updatePlaceholder(values.note);
+        message.textContent = values.note.error || "";
         retry.hidden = true;
-        setAnswerSaveState(key, busy ? "saving" : dirty() ? "dirty" : "saved");
-        if (select.value && dirty() && !busy) timer = setTimeout(save, 350);
+        if (values.note.error) {
+          setAnswerSaveState(key, "error");
+          return;
+        }
+        const changed = dirty(values);
+        setAnswerSaveState(key, busy ? "saving" : changed ? "dirty" : "saved");
+        if (changed && !busy) timer = setTimeout(save, 350);
       };
+
+      function acceptSaved(result) {
+        const previousStatus = saved?.status || "";
+        saved = result;
+        retests.set(key, saved);
+        statusCell.dataset.tone = statusMeta(saved.status).tone;
+        queue();
+        if (saved.status !== previousStatus) {
+          if (filteringResults()) configureStatusFilter();
+          updateVisibility();
+        } else {
+          refreshTimeline(answerRows.get(key));
+          progress();
+          showSelectedAnswer();
+        }
+      }
+
+      function resolveConflict(useLocal) {
+        const base = savedFields(), local = readFields();
+        const remote = { status: latest.status, note: latest };
+        const useField = field => !sameField(local, base, field) && (useLocal || sameField(remote, base, field))
+          ? local[field] : remote[field];
+        const status = useField("status"), note = useField("note");
+        if (select.value !== status) {
+          select.value = status;
+          statusControl.sync();
+        }
+        if (!sameComment(local.note, note)) writeComment(note);
+        const accepted = latest;
+        latest = undefined;
+        conflict.hidden = true;
+        acceptSaved(accepted);
+      }
+
+      function reviewConflict(remote) {
+        const base = savedFields(), local = readFields();
+        latest = remote;
+        const remoteFields = { status: remote.status, note: remote };
+        const overlaps = fieldNames.some(field => !sameField(local, base, field) &&
+          !sameField(remoteFields, base, field) && !sameField(local, remoteFields, field));
+        if (!overlaps) {
+          resolveConflict(true);
+          return;
+        }
+        remoteText.replaceChildren(element("strong", "", remote.status || "Без результата"));
+        const preview = element("div", "answer-comment-view");
+        if (Retest.hasRetestEntry({ ...remote, status: "" })) renderAnswerComment(preview, remote, key, null, retestFiles.get(key) || [], false);
+        else preview.textContent = "Комментария нет.";
+        remoteText.append(preview);
+        conflict.hidden = false;
+        setAnswerSaveState(key, "error");
+      }
+
+      async function fetchLatest() {
+        const report = await getReport();
+        if (report.workflow?.round !== workflow.round || report.workflow.phase !== "retest" || report.workflow.archived) return;
+        for (const file of report.workflow.files || []) rememberAnswerFile(file);
+        return report.workflow.results.find(item => item.sectionId === sectionId && item.rowId === rowId);
+      }
+
       async function save() {
-        if (busy || !select.value || !dirty()) return;
+        if (busy || latest) return;
+        const submitted = readFields();
+        if (submitted.note.error || !dirty(submitted)) return;
+        const { comment: text, commentDocument } = submitted.note;
         busy = true;
+        retry.hidden = true;
+        message.textContent = "";
         setAnswerSaveState(key, "saving");
         try {
           const response = await request("/retest-result", { method: "POST", accountToken: await getSessionToken(),
-            body: { sectionId, rowId, status: select.value, comment: comment.value, revision: saved?.revision || 0 } });
-          const previousStatus = saved?.status;
-          saved = (await response.json()).result;
-          retests.set(key, saved);
-          statusCell.dataset.tone = statusMeta(saved.status).tone;
+            body: { sectionId, rowId, status: submitted.status, comment: text, commentDocument, revision: saved?.revision || 0 } });
+          const { result } = await response.json();
           busy = false;
-          queue();
-          if (saved.status !== previousStatus) {
-            if (filteringResults()) configureStatusFilter();
-            updateVisibility();
-          } else {
-            refreshTimeline(answerRows.get(key));
-            progress();
-            showSelectedAnswer();
-          }
+          acceptSaved(result);
         } catch (error) {
+          const remote = error.errorCode === "RETEST_RESULT_CHANGED" ? await fetchLatest().catch(() => undefined) : undefined;
           busy = false;
-          message.textContent = error.message;
-          retry.hidden = error.status === 409;
+          if (remote && remote.revision > (saved?.revision || 0)) {
+            reviewConflict(remote);
+            return;
+          }
+          message.textContent = error.errorCode === "RETEST_RESULT_CHANGED"
+            ? "Не удалось получить сохранённую версию. Ваши правки остались в полях." : error.message;
+          retry.hidden = error.status === 409 && error.errorCode !== "RETEST_RESULT_CHANGED";
           setAnswerSaveState(key, "error");
         }
       }
       retry.onclick = save;
+      keepRemote.onclick = () => resolveConflict(false);
+      keepLocal.onclick = () => resolveConflict(true);
       select.addEventListener("change", queue);
-      comment.addEventListener("input", queue);
+      comment.addEventListener("focusin", () => {
+        if (activeComment === comment) return;
+        activeComment = comment;
+        finishActiveComment = () => { if (retry.hidden) queue(); };
+        (answerView === "side" ? panelComment : view).append(commentToolbar);
+        activateCommentTools(comment, chooseFiles);
+      });
+      comment.addEventListener("keydown", event => {
+        if (event.altKey && event.key === "F10") {
+          event.preventDefault();
+          commentToolbar.querySelector("button, select")?.focus();
+        }
+      });
+      comment.addEventListener("input", event => { if (!event.isComposing) queue(); });
+      comment.addEventListener("compositionend", queue);
+      comment.addEventListener("answer-attachment-change", queue);
       comment.addEventListener("blur", () => {
         if (filteringResults() || hidePassed.checked) requestAnimationFrame(updateVisibility);
       });
@@ -2570,7 +2792,7 @@
       tr.append(currentCell);
     }
     if (workflow?.phase === "ready") registerAnswer(tr, answerKey(section.id, row.id), number, false, element("div"), element("div"), historyCell);
-    else if (isRetest()) appendRetest(tr, section.id, row.id, number, historyCell, currentCell);
+    else if (isRetest()) appendRetest(tr, section.id, row.id, number, historyCell, currentCell, uploadsPaused);
     else appendAnswer(tr, section.id, row.id, number, canReply, uploadsPaused, historyCell, currentCell);
     return tr;
   }
@@ -2599,8 +2821,9 @@
         const editingComment = document.activeElement?.matches(".retest-comment") && selectedAnswerKey === row.key;
         const inSelection = !selected.size || selected.has(status);
         const passed = hidePassed.checked && result === "OK";
-        const matches = editingComment || (inSelection && !passed);
-        if (inSelection && passed && !editingComment) hiddenPassed++;
+        const editingRetest = editingComment || isRetest() && pendingAnswers.has(row.key);
+        const matches = editingRetest || (inSelection && !passed);
+        if (inSelection && passed && !editingRetest) hiddenPassed++;
         row.element.hidden = !matches;
         if (section.points.children[index] !== row.element) section.points.insertBefore(row.element, section.points.children[index] || null);
         if (matches) sectionVisible++;
@@ -2637,6 +2860,13 @@
   }
 
   function loadReportView(defaults) {
+    if (workflow?.phase === "corrections" && resultRound()) {
+      statusSource = "retest";
+      for (const section of sections) for (const row of section.rows) {
+        const status = resultStatus(row);
+        if (status !== "OK") selectedResults.add(status);
+      }
+    }
     try {
       const saved = JSON.parse(sessionStorage.getItem(viewStorageKey()) || "null");
       if (saved) {
@@ -2644,6 +2874,7 @@
         if (["side", "table"].includes(saved.answerView)) answerView = saved.answerView;
         if (resultRound() && saved.resultRound === resultRound()) {
           statusSource = saved.source === "retest" ? "retest" : "original";
+          selectedResults.clear();
           for (const status of saved.results || []) if (Retest.outcomes.includes(status)) selectedResults.add(status);
           hidePassed.checked = saved.hidePassed === true;
         }
@@ -2819,8 +3050,8 @@
     titleNode.textContent = window.QaReportTrackerLinks.parse(report.issueUrl)?.key || title;
     titleNode.title = title;
     saveIndicator.hidden = !(report.canReply || canRetest());
-    if (report.canReply && report.uploadsPaused) {
-      document.getElementById("report-sections").before(element("p", "prose", "Загрузка вложений приостановлена. Текстовые ответы доступны."));
+    if ((report.canReply || canRetest()) && report.uploadsPaused) {
+      document.getElementById("report-sections").before(element("p", "prose", "Загрузка вложений приостановлена. Текстовые комментарии доступны."));
     }
     for (const file of report.files || []) files.set(file.id, file);
     for (const answer of report.answers || []) answers.set(answerKey(answer.sectionId, answer.rowId), answer);
@@ -2865,6 +3096,8 @@
         head.querySelector(".qa-status").before(spacer);
       }
       pins.attach(table);
+      const historyHeader = head.querySelector(".retest-history-column");
+      if (historyHeader) addTimelineSort(historyHeader);
       const columnSizing = createColumnResizers(table, labels.length, syncReportLayout);
       root.append(node);
       layoutObserver.observe(table);

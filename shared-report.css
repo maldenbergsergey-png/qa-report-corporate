@@ -902,15 +902,19 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .retest-comment {
   display: block;
   width: 100%;
-  min-height: 8rem;
+  --answer-comment-min-height: 8rem;
   padding: 10px 10px 12px;
   resize: none;
+  overflow: auto;
+  overscroll-behavior-y: contain;
   border: 1px solid var(--line);
   border-radius: var(--radius-control);
   color: var(--text);
   background: var(--surface);
   font: inherit;
 }
+.retest-comment:not(.is-resized) { max-height: max(8rem, min(56dvh, 36rem)); }
+.answer-comment-slot .retest-comment { --answer-comment-min-height: 10rem; }
 #workflow-dialog { width: min(440px, 92vw); color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 10px; padding: 20px; }
 #workflow-dialog h2 { margin-top: 0; font-size: 1.15rem; }
 #workflow-dialog::backdrop { background: #0008; }
@@ -1149,7 +1153,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 #report .retest-current-column .correction-comment.is-editable { height: auto; }
 #report .retest-current-column .answer-comment-input { --answer-comment-min-height: 5rem; }
 #report[data-retest-table] .column-pin:disabled { opacity: .45; }
-#report .retest-current-column .retest-comment { min-height: 52px; }
+#report .retest-current-column .retest-comment { min-height: 8rem; }
 #report .retest-current-column .correction-comment:focus-within { outline: 0; }
 #report .retest-current-column :is(.retest-comment, .answer-comment-input):focus { outline: 2px solid var(--accent); outline-offset: -1px; }
 #report[data-retest-table] .report-table tbody tr.answer-selected > :is([data-retest-pin-start], [data-retest-pin-end]) {
@@ -1161,6 +1165,52 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .retest-field .correction-comment .answer-comment-input { border: 1px solid var(--line); border-radius: var(--radius-control); }
 #answer-panel-timeline:not(:empty) { display: block; margin-top: 15px; }
 #answer-panel-timeline:not(:has(.retest-event)) { display: none; }
+.retest-panel-history-heading {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  margin-top: 16px;
+  font-size: .875rem;
+}
+.retest-panel-history-heading:not(:has(+ #answer-panel-timeline .retest-event)) { display: none; }
+.qa-ui .retest-history-sort { width: auto; min-height: 28px; font-size: .75rem; }
+.retest-history-column .retest-history-sort { margin-top: 5px; }
+.retest-attachments {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+  width: min(100%, 220px);
+  margin-top: 6px;
+}
+.retest-attachments .retest-attachment-thumb {
+  display: grid;
+  place-items: center;
+  position: relative;
+  aspect-ratio: 1;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  padding: 0;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: var(--surface-subtle);
+}
+.retest-attachment-thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.retest-attachments .retest-attachment-thumb svg { width: 14px; height: 14px; }
+.retest-attachment-thumb:has(img, .retest-attachment-extension) svg {
+  position: absolute;
+  inset: auto 1px 1px auto;
+  width: 16px;
+  height: 16px;
+  padding: 2px;
+  border-radius: 4px;
+  color: var(--text);
+  background: var(--surface);
+}
+.retest-attachment-extension { max-width: 100%; margin-bottom: 6px; color: var(--muted); font-size: .62rem; }
+.retest-attachment-feedback:empty { display: none; }
 .answer-panel-fields.is-read-only .answer-status-slot { background: transparent; color: var(--text); }
 .answer-panel-fields.is-read-only .answer-comment-view {
   min-height: 0;

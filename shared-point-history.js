@@ -386,7 +386,7 @@ function create(db) {
     const answer = db.prepare("SELECT * FROM shared_report_answers WHERE publication_id=? AND section_id=? AND row_id=?")
       .get(p.publication_id, p.answer_section_id, p.answer_row_id);
     const answerFiles = db.prepare(`SELECT id,name,type,size FROM shared_report_answer_files WHERE publication_id=? AND section_id=? AND row_id=?
-      AND (deleted_at IS NULL OR history_retained=1)`).all(p.publication_id, p.answer_section_id, p.answer_row_id);
+      AND retest_round IS NULL AND (deleted_at IS NULL OR history_retained=1)`).all(p.publication_id, p.answer_section_id, p.answer_row_id);
     return { pointId: p.point_id, active: Boolean(p.active), reason: p.reason, snapshot, answerFiles,
       answer: answer ? describeAnswer(answer) : null,
       answerVersionCount: db.prepare("SELECT COUNT(*) AS n FROM shared_report_answer_versions WHERE publication_id=? AND section_id=? AND row_id=?")

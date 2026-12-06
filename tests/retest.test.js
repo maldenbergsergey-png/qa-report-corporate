@@ -128,6 +128,44 @@ test("one publication keeps each round, rejects stale edits and only accepts ret
   assert.equal((await call(url + "?round=1", undefined, p.readToken, outsider)).status, 404);
 });
 
+test("a comment and attachment without a status stay pending and are retained in the retest archive", async t => {
+  const call = sharingFixture(t);
+  const owner = "publisher";
+  const rows = ["issue", "other"].map(id => ({ id, number: id, status: "НЕ ОК", cells: { check: { text: id } } }));
+  const snapshot = { sections: [{ id: "s", columns: [{ id: "check", label: "Проверка" }], rows }] };
+  const pub = (await call("", { files: [], snapshot, publishKey: key() }, null, owner)).data.publication;
+  const url = "/" + pub.id;
+  const post = (path, body, user = owner) => call(url + "/" + path, body, pub.replyToken, user);
+  const file = { sectionId: "s", rowId: "issue", id: "test-output", type: "text/plain", name: "output.txt", data: "eA==" };
+  assert.equal((await post("retest-files", file)).status, 409);
+  for (const action of ["close-corrections", "start-retest"]) assert.equal((await post(action, {})).status, 200);
+  assert.equal((await post("retest-files", file, "other")).status, 403);
+  const uploaded = await post("retest-files", file);
+  assert.equal(uploaded.status, 200, uploaded.error);
+  assert.equal(uploaded.data.file.retestRound, 1);
+  const result = { sectionId: "s", rowId: "issue", status: "", revision: 0, comment: "QA note",
+    commentDocument: ["QA note", { tag: "attachment", id: file.id }] };
+  assert.equal((await post("retest-result", { ...result, rowId: "other" })).status, 400);
+  assert.equal((await post("retest-result", result)).status, 200);
+  assert.equal((await post("retest-result", result)).status, 409);
+  const report = (await call(url, undefined, pub.readToken)).data.report;
+  assert.equal(report.workflow.results[0].status, "");
+  assert.equal(report.workflow.files.length, 1);
+  assert.equal(report.answerFiles.length, 0);
+  assert.deepEqual(Retest.review(report.workflow).pending, [["s", "issue"], ["s", "other"]]);
+  assert.deepEqual(Retest.effectiveResults(report.workflow, report.answers), []);
+  assert.equal((await call(url + "/answer-files/" + file.id, undefined, pub.replyToken)).status, 404);
+  assert.equal((await call(url + "/retest-files/" + file.id, undefined, pub.readToken)).status, 200);
+  assert.equal((await call(url + "/retest-files/" + file.id, undefined, pub.replyToken, "other", 1, "DELETE")).status, 403);
+  assert.equal((await post("return-to-corrections", { revision: 1 })).status, 200);
+  const returned = (await call(url, undefined, pub.readToken)).data.report;
+  const tester = returned.workflow.history[0].rounds[0].entries.find(entry => entry.role === "tester");
+  assert.deepEqual(tester.commentDocument, result.commentDocument);
+  assert.equal(tester.files[0].id, file.id);
+  assert.equal((await call(url + "/retest-files/" + file.id, undefined, pub.replyToken, owner, 2, "DELETE")).status, 409);
+  assert.equal((await call(url + "/retest-files/" + file.id, undefined, pub.readToken)).status, 200);
+});
+
 test("only the author receives the original checklist path, with cloud preferred and preserved on updates", async t => {
   const call = sharingFixture(t);
   const author = "author";

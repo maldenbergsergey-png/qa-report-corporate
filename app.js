@@ -8053,7 +8053,8 @@ function renderImportChoices() {
     onChange: summary => {
       importPlanSummary = summary; pendingImportedDraft = null; pendingImportErrors = [];
       const footer = elements.importModal.querySelector(".modal-footer > span");
-      footer.textContent = summary.issue || `${summary.destinationText} · Пунктов: ${summary.count}`;
+      footer.textContent = summary.issue || (summary.mode === "replace"
+        ? `К импорту: ${summary.count} ${window.QaReportImportOptions.itemWord(summary.count)}` : summary.destinationText);
       footer.classList.toggle("import-footer-warning", !summary.valid);
       footer.title = footer.textContent;
       elements.importWarning.hidden = true;
@@ -8090,7 +8091,7 @@ async function analyzeImport() {
     preparedImport = null;
   } finally {
     setImportBusy(false); pwaPendingOperations--;
-    if (preparedImport) document.getElementById("importTab-rows")?.focus();
+    if (preparedImport) document.getElementById("importStatusHeading")?.focus({ preventScroll: true });
   }
 }
 

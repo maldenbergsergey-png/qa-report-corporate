@@ -236,13 +236,75 @@ async function main() {
   await page.evaluate(() => {
     window.originalJiraRequest = jiraRequest; window.originalValidateJiraSettings = window.validateJiraSettings;
     if (window.validateJiraSettings) window.validateJiraSettings = () => {};
-    jiraRequest = async () => ({ format: 'wiki', body: '||Номер||Проверка||Статус||\n|1|Комментарий Jira|OK|', attachments: [], issueUrl: 'https://jira.example/browse/QA-1' });
+    jiraRequest = async () => ({ format: 'wiki', body: [
+      'h2. Основные проверки', '||Номер||Проверка||Статус||',
+      '|1|Успешная проверка|OK|', '|2|Первое замечание|НЕ ОК|', '|3|Второе замечание|НЕ ОК|',
+      'h2. Дополнительные проверки', '||Номер||Проверка||Статус||',
+      '|4|Почти готово|ПОЧТИ ОК|', '|5|Запланировано|НЕ ПРОВЕРЕНО|', '|6|Блокировка|ЗАБЛОКИРОВАНО|',
+      '|7|Проверено частично|ЧАСТИЧНО ПРОВЕРЕНО|', '|8|Нужны детали|ТРЕБУЕТ УТОЧНЕНИЯ|',
+    ].join('\n'), attachments: [], issueUrl: 'https://jira.example/browse/QA-1' });
     openImport('comment');
   });
   await page.locator('#importWithAttachments').uncheck();
   await page.fill('#commentImportUrl', 'https://jira.example/browse/QA-1?focusedCommentId=123');
   await action.click(); await page.waitForFunction(() => preparedImport && !importBusy);
-  assert.match(await page.locator('#importConfigurator').innerText(), /Комментарий Jira/);
+  const config = page.locator('#importConfigurator');
+  const disclosure = name => config.locator(`[data-disclosure="${name}"] > summary`);
+  const status = name => config.locator(`input[data-focus="status-${name}"]`);
+  assert.equal(await config.locator(':scope > fieldset:first-child legend').innerText(), 'Статусы из источника');
+  assert.equal(await page.evaluate(() => document.activeElement.id), 'importStatusHeading');
+  assert.deepEqual(await config.locator('.publish-status-list input').evaluateAll(inputs => inputs.slice(0, 2).map(input => input.dataset.focus)), ['status-OK', 'status-НЕ ОК']);
+  assert.equal(await config.locator('details[open]').count(), 0);
+  const colors = name => status(name).evaluate(input => [
+    getComputedStyle(input.closest('label')).backgroundColor, getComputedStyle(input).backgroundColor,
+  ]);
+  await page.waitForFunction(() => !elements.toast.classList.contains('visible'));
+  for (const [theme, width] of [['light', 1440], ['graphite', 1440], ['dark', 390], ['graphite', 320]]) {
+    await page.evaluate(theme => applyTheme(theme), theme);
+    await page.setViewportSize({ width, height: 844 });
+    assert.equal(await config.evaluate(node => node.scrollWidth <= node.clientWidth), true);
+    const [lastStatus, footer] = await Promise.all([status('ТРЕБУЕТ УТОЧНЕНИЯ').boundingBox(), action.boundingBox()]);
+    assert(lastStatus.y + lastStatus.height < footer.y);
+    assert.equal((await colors('OK'))[0], 'rgba(0, 0, 0, 0)');
+    await screenshot(`comment-config-${theme}-${width}`);
+  }
+  await page.setViewportSize({ width: 1440, height: 1000 });
+  await page.evaluate(theme => applyTheme(theme), openingTheme);
+  const [rowColor, checkedColor] = await colors('OK');
+  await status('OK').focus();
+  await page.keyboard.press('Space');
+  assert.equal(await status('OK').isChecked(), false);
+  const [uncheckedRowColor, uncheckedColor] = await colors('OK');
+  assert.equal(uncheckedRowColor, rowColor);
+  assert.notEqual(uncheckedColor, checkedColor);
+  assert.equal(await status('OK').evaluate(node => node === document.activeElement), true);
+  await config.getByRole('button', { name: 'Только НЕ ОК' }).click();
+  assert.match(await disclosure('rows').innerText(), /2 из 8/);
+  await disclosure('rows').press('Enter');
+  const rows = config.locator('.import-row-choice');
+  await rows.first().waitFor();
+  assert.equal(await rows.count(), 2);
+  await rows.filter({ hasText: 'Первое замечание' }).locator('input').uncheck();
+  assert.match(await disclosure('rows').innerText(), /1 из 8/);
+  await config.getByRole('button', { name: 'Снять выбор' }).click();
+  assert.equal(await action.isDisabled(), true);
+  await config.getByRole('button', { name: 'Все статусы' }).click();
+  assert.match(await disclosure('rows').innerText(), /6 из 8/);
+  assert.equal(await rows.filter({ hasText: 'Первое замечание' }).locator('input').isChecked(), false);
+  await config.getByRole('button', { name: 'Выбрать показанные' }).click();
+  assert.match(await disclosure('rows').innerText(), /8 из 8/);
+  await config.getByRole('button', { name: 'Только НЕ ОК' }).click();
+  await disclosure('rows').click();
+  await disclosure('data').click();
+  await config.locator('[data-focus="content-preset"]').selectOption('retest');
+  await disclosure('data').click();
+  await disclosure('preview').click();
+  const preview = config.locator('.import-result-table tbody');
+  await preview.waitFor();
+  assert.equal(await preview.locator('tr').count(), 2);
+  assert.match(await preview.innerText(), /Первое замечание[\s\S]*НЕ ПРОВЕРЕНО/);
+  assert.doesNotMatch(await preview.innerText(), /Успешная проверка/);
+  assert.equal(await action.isDisabled(), false);
   await page.evaluate(() => { jiraRequest = window.originalJiraRequest; if (window.originalValidateJiraSettings) window.validateJiraSettings = window.originalValidateJiraSettings; });
   await page.click('#closeImportButton');
   // Exports remain accessible and use existing implementations.
@@ -298,7 +360,7 @@ async function main() {
   await page.evaluate(() => document.documentElement.dataset.theme = 'dark');
   await page.click('#importButton'); await tab('report').click(); await screenshot('report-dark');
   assert.deepEqual(errors, []);
-  console.log('PASS: report picker/drop, validation/read errors, explicit open, restoration with attachments/history, busy state, fixed geometry, small viewports, source regressions, export downloads');
+  console.log('PASS: report picker/drop, validation/read errors, explicit open, restoration with attachments/history, busy state, fixed geometry, status-first comment import, row exclusions, preview, small viewports, export downloads');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   await browser?.close();

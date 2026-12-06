@@ -181,8 +181,9 @@ async function main() {
   await page.fill('#importMarkup', 'h2. 8. Imported Eight\n||Номер||Check||Статус||\n|8.3|Eight|OK|\nh2. 12. Imported Twelve\n||Номер||Check||Статус||\n|12.7|Twelve|OK|');
   await page.click('#applyImportButton');
   await page.waitForFunction(() => preparedImport && !elements.applyImportButton.disabled);
+  await page.click('[data-focus="details-destination"]');
   await page.selectOption('[data-focus="destination-mode"]', 'replace');
-  await page.click('#importTab-data');
+  await page.click('[data-focus="details-data"]');
   await page.check('#importPreserveSectionNumbers');
   await page.uncheck('#importPreserveNumbers');
   await page.click('#applyImportButton');

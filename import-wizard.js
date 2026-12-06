@@ -8,6 +8,13 @@
     if (text != null) node.textContent = text;
     return node;
   };
+  function icon(name) {
+    const ns = "http://www.w3.org/2000/svg";
+    const svg = document.createElementNS(ns, "svg"), use = document.createElementNS(ns, "use");
+    svg.classList.add("ui-icon"); svg.setAttribute("aria-hidden", "true");
+    use.setAttribute("href", `#icon-${name}`); svg.append(use);
+    return svg;
+  }
   function plain(html) {
     const template = document.createElement("template"); template.innerHTML = html || "";
     template.content.querySelectorAll("img").forEach(img => img.replaceWith(document.createTextNode(img.dataset.fileName || img.alt || "Изображение")));
@@ -22,6 +29,7 @@
     let targetDocument = JSON.parse(JSON.stringify(currentDocument));
     const destination = { mode: defaultMode, afterId: "", targetId: hasHeaderless && targetDocument.sections.length === 1 ? targetDocument.sections[0].id : "", columns: new Map() };
     const placement = () => ({ ...destination, columns: new Map(destination.columns), preserveNumbers: preserve, preserveSectionNumbers: preserveSections });
+    const destinations = [["sections", "Добавить новые разделы"], ["rows", "Добавить в существующий раздел"], ["replace", "Заменить чек-лист"]];
     const selectedDocument = () => {
       const result = O.build(source, state);
       if (destination.mode !== "replace") result.intro = "";
@@ -42,7 +50,7 @@
       const index = targetDocument.sections.findIndex(s => s.id === destination.afterId);
       return index < 0 ? "Новые разделы · в конец чек-листа" : `Новые разделы · после «${sectionLabel(targetDocument.sections[index], index)}»`;
     };
-    let tab = "rows", preserve = root.ChecklistNumbering.hasSourceNumbers(source),
+    let preserve = root.ChecklistNumbering.hasSourceNumbers(source),
       preserveSections = root.ChecklistNumbering.hasSourceSectionNumbers(source), busy = false;
     let numbers = new Map(source.sections.flatMap(section => section.rows.map((row, index) => [row.id, row.manualNumber ?? `${index + 1}.`])));
     const nameOf = (section, row) => plain(row.cells[section.columns[0]?.id]) || "Пустой пункт";
@@ -67,14 +75,22 @@
       node.addEventListener("change", () => action(node.value)); return node;
     }
     function field(text, control, hint) {
-      const label = el("label", "import-setting"), copy = el("span", "import-setting-copy");
+      const label = el("label", "field import-setting"), copy = el("span", "import-setting-copy");
       copy.append(el("strong", "", text)); if (hint) copy.append(el("small", "", hint));
       label.append(copy, control); return label;
     }
-    function disclosure(id, title, fill, initial = false) {
+    function settingSummary(summary, id, title, symbol, value) {
+      summary.className = "share-report-setting"; summary.dataset.focus = `details-${id}`;
+      summary.replaceChildren();
+      if (symbol) summary.append(icon(symbol));
+      summary.append(el("span", "share-report-setting-label", title));
+      if (value) summary.append(el("span", "share-report-setting-value", value));
+      const arrow = icon("chevron-down"); arrow.classList.add("share-report-setting-arrow"); summary.append(arrow);
+    }
+    function disclosure(id, title, fill, { initial = false, symbol, value } = {}) {
       if (!initialized.has(id)) { initialized.add(id); if (initial) opened.add(id); }
       const node = el("details", "import-disclosure"); node.dataset.disclosure = id;
-      const summary = el("summary", "", title); summary.dataset.focus = `details-${id}`;
+      const summary = el("summary"); settingSummary(summary, id, title, symbol, value);
       const content = el("div", "import-disclosure-body"); node.append(summary, content);
       let filled = false;
       const populate = () => { if (!filled) { fill(content); filled = true; } };
@@ -109,12 +125,9 @@
           value => changeHeaderlessRoles(section, "statusColumn", value)));
       }
     }
-    function renderDestination(panel, result, plan) {
-      const block = el("div", "import-destination");
+    function renderDestination(block, result, plan) {
       renderHeaderless(block);
-      block.append(field("Куда импортировать", select("destination-mode", "Куда импортировать", [
-        ["sections", "Добавить новые разделы"], ["rows", "Добавить в существующий раздел"], ["replace", "Заменить чек-лист"],
-      ], destination.mode, value => { destination.mode = value; changed(false); })));
+      block.append(field("Способ импорта", select("destination-mode", "Способ импорта", destinations, destination.mode, value => { destination.mode = value; changed(false); })));
       if (destination.mode === "sections") {
         block.append(field("Место вставки", select("destination-after", "Место вставки", [
           ["", "В конец чек-листа"], ["start", "В начало чек-листа"],
@@ -146,22 +159,20 @@
                 }), section.headerless ? plain(section.rows[0]?.cells[column.id]).slice(0, 140) || "Пустая ячейка" : ""));
               }
             }
-          }, hasHeaderless));
+          }, { initial: hasHeaderless }));
         }
       }
       block.append(el("p", destination.mode === "replace" ? "import-validation" : "import-help",
         destination.mode === "replace" ? "Разделы и данные текущего чек-листа будут заменены. Перед заменой запросим подтверждение."
           : "Текущие пункты, результаты и реквизиты отчёта сохранятся. Добавление можно отменить одним действием."));
-      panel.append(block);
     }
-    function mappingPanel(panel) {
-      const counts = new Map();
-      for (const section of source.sections) for (const row of section.rows) {
-        const raw = O.sourceStatus(row); counts.set(raw, (counts.get(raw) || 0) + 1);
-      }
-      const unresolved = [...state.mapping.values()].filter(v => !v).length;
-      const box = disclosure("mapping", unresolved ? `Сопоставьте статусы: ${unresolved}` : "Статусы сопоставлены · Изменить", body => {
-        body.append(el("p", "import-help", "Сопоставление применяется ко всем пунктам с таким исходным статусом. Затем можно отобрать нужные статусы ниже."));
+    function mappingPanel(unresolved) {
+      const box = disclosure("mapping", "Сопоставление статусов", body => {
+        const counts = new Map();
+        for (const section of source.sections) for (const row of section.rows) {
+          const raw = O.sourceStatus(row); counts.set(raw, (counts.get(raw) || 0) + 1);
+        }
+        body.append(el("p", "import-help", "Выбранное соответствие применяется ко всем пунктам с таким статусом в источнике."));
         for (const [raw, count] of counts) {
           const suggested = root.QaReportJiraImport.matchStatus(raw).status;
           const choices = [["", suggested ? `Выберите статус · возможно, ${suggested}` : "Выберите статус"], ...O.statuses.map(s => [s, s])];
@@ -169,31 +180,56 @@
             state.mapping.set(raw, value); changed(false);
           })));
         }
-      }, unresolved > 0);
-      if (unresolved) box.classList.add("needs-mapping"); panel.append(box);
+      }, { initial: unresolved > 0, symbol: "settings", value: unresolved ? `Не сопоставлено: ${unresolved}` : "" });
+      if (unresolved) box.classList.add("needs-mapping");
+      return box;
     }
-    function renderRows(panel) {
-      mappingPanel(panel);
-      const tagFilter = root.QaReportTags.createFilter(source, state.tagFilter, value => { opened.add("tag-filter"); state.tagFilter = value; changed(false); }, { display: false, title: "Отбор по меткам" });
-      tagFilter.open = opened.has("tag-filter");
-      tagFilter.addEventListener("toggle", () => { if (tagFilter.open) opened.add("tag-filter"); else opened.delete("tag-filter"); });
-      panel.append(tagFilter);
-      const heading = el("div", "import-inline-heading"); heading.append(el("strong", "", "Статусы в исходном отчёте"), button("Все статусы", "all-statuses", () => { state.statuses = new Set(O.statuses); changed(false); }));
-      if (source.sections.some(section => section.rows.some(row => O.mapped(row, state) === "НЕ ОК"))) {
-        const shortcuts = el("div", "import-filter-shortcuts");
-        shortcuts.append(button("Только НЕ ОК", "only-failed", () => { state.statuses = new Set(["НЕ ОК"]); changed(false); }), heading.lastElementChild);
-        heading.append(shortcuts);
-      }
-      panel.append(heading);
+    function tagPanel() {
+      const id = "tag-filter";
+      const panel = root.QaReportTags.createFilter(source, state.tagFilter, value => {
+        opened.add(id); state.tagFilter = value; changed(false);
+      }, { display: false });
+      panel.dataset.disclosure = id;
+      const count = state.tagFilter.include.length + state.tagFilter.exclude.length;
+      const value = count ? `Выбрано: ${count}` : !state.tagFilter.untagged ? "Только с метками" : "";
+      settingSummary(panel.firstElementChild, id, "Отбор по меткам", "tag", value);
+      panel.open = opened.has(id);
+      panel.addEventListener("toggle", () => {
+        if (!panel.isConnected) return;
+        if (panel.open) opened.add(id); else opened.delete(id);
+      });
+      return panel;
+    }
+    function renderStatuses() {
+      const group = el("fieldset", "share-report-options share-report-statuses import-statuses");
+      const heading = el("legend", "", "Статусы из источника");
+      heading.id = "importStatusHeading"; heading.tabIndex = -1;
+      group.append(heading);
       const counts = new Map();
       for (const section of source.sections) for (const row of section.rows) {
         const status = O.mapped(row, state); if (status) counts.set(status, (counts.get(status) || 0) + 1);
       }
-      const filters = el("div", "import-status-filters");
-      for (const status of O.statuses.filter(s => counts.has(s))) filters.append(check(`${status} · ${counts.get(status)}`, `status-${status}`, state.statuses.has(status), value => {
-        if (value) state.statuses.add(status); else state.statuses.delete(status); changed(false);
-      }, "import-status-chip"));
-      panel.append(filters);
+      const filters = el("div", "publish-status-list");
+      for (const [status, { tone }] of root.QaReportView.statuses) {
+        if (!counts.has(status)) continue;
+        const choice = check(status, `status-${status}`, state.statuses.has(status), value => {
+          if (value) state.statuses.add(status); else state.statuses.delete(status); changed(false);
+        }, "publish-scope-option");
+        choice.firstElementChild.value = status;
+        const dot = el("span", "summary-color"); dot.style.backgroundColor = `var(--qa-${tone})`; dot.setAttribute("aria-hidden", "true");
+        const count = el("span", "import-count", counts.get(status)); count.setAttribute("aria-label", `${counts.get(status)} ${O.itemWord(counts.get(status))}`);
+        choice.insertBefore(dot, choice.lastElementChild); choice.append(count); filters.append(choice);
+      }
+      if (!counts.size) group.append(el("p", "import-help", "Сопоставьте статусы, чтобы выбрать пункты по результату."));
+      else {
+        const actions = el("div", "import-filter-shortcuts");
+        if (counts.has("НЕ ОК")) actions.append(button("Только НЕ ОК", "only-failed", () => { state.statuses = new Set(["НЕ ОК"]); changed(false); }));
+        actions.append(button("Все статусы", "all-statuses", () => { state.statuses = new Set(O.statuses); changed(false); }));
+        group.append(filters, actions);
+      }
+      return group;
+    }
+    function renderRows(panel) {
       const eligible = source.sections.flatMap(s => s.rows).filter(row => O.eligible(row, state));
       const tools = el("div", "import-row-tools");
       tools.append(el("span", "import-help", `По фильтру: ${eligible.length}`));
@@ -222,11 +258,18 @@
               el("small", "import-row-status", O.mapped(row, state) || `${O.sourceStatus(row)} · выберите статус`));
             body.append(label);
           }
-        }, groups++ === 0)); panel.append(card);
+        }, { initial: groups++ === 0 })); panel.append(card);
       }
-      if (!groups) panel.append(el("p", "import-empty", "Нет пунктов с выбранными статусами. Измените фильтр."));
+      if (!groups) panel.append(el("p", "import-empty", "Нет пунктов по выбранным фильтрам."));
     }
     function renderData(panel, result) {
+      panel.append(field("Содержимое", select("content-preset", "Содержимое после импорта", [
+        ["source", "Как в источнике"], ["retest", "Для повторного тестирования"],
+        ...(state.preset === "custom" ? [["custom", "Свои настройки"]] : []),
+      ], state.preset, value => {
+        if (value === "custom") return;
+        O.preset(source, state, value); preserve = root.ChecklistNumbering.hasSourceNumbers(source); changed(false);
+      }), state.preset === "retest" ? "Фактический результат будет очищен, статусы — НЕ ПРОВЕРЕНО." : ""));
       const numbering = check("", "preserve-numbers", preserve, value => { preserve = value; changed(false); }, "local-import-option");
       numbering.id = "importNumberingChoice"; numbering.querySelector("input").id = "importPreserveNumbers";
       numbering.hidden = !root.ChecklistNumbering.hasSourceNumbers(source) || (destination.mode !== "replace" && targetDocument.numberingMode !== "manual");
@@ -272,7 +315,7 @@
             }));
             body.append(block);
           }
-        }, true));
+        }, { initial: true }));
       }
     }
     function scopeField(title, scope, part, index) {
@@ -357,42 +400,26 @@
       }
       const entries = A.entries(summary.result, attachments, policy);
       const downloads = new Set(entries.flatMap(p => p.items.filter(i => i.mode === "download").map(i => i.key))).size;
-      const omitted = entries.reduce((n, p) => n + p.items.filter(i => i.mode === "omit").length, 0);
+      const fileCount = entries.reduce((n, part) => n + part.items.filter(item => item.mode !== "omit").length, 0);
       container.replaceChildren();
-      renderDestination(container, summary.result, plan);
-      container.append(field("Содержимое", select("content-preset", "Содержимое после импорта", [
-        ["source", "Как в источнике"], ["retest", "Для повторного тестирования"],
-        ...(state.preset === "custom" ? [["custom", "Свои настройки"]] : []),
-      ], state.preset, value => {
-        if (value === "custom") return;
-        O.preset(source, state, value); preserve = root.ChecklistNumbering.hasSourceNumbers(source); changed(false);
-      }), state.preset === "retest" ? "Фактический результат будет очищен, статусы — НЕ ПРОВЕРЕНО." : "Выберите пункты ниже. Столбцы и вложения можно настроить отдельно."));
-      const tabs = el("div", "import-config-tabs"); tabs.setAttribute("role", "tablist"); tabs.setAttribute("aria-label", "Параметры импорта");
-      const panels = [];
-      for (const [value, title] of [["rows", "Пункты"], ["data", "Столбцы и данные"], ["files", "Вложения"]]) {
-        const node = button(title, `tab-${value}`, () => { tab = value; render(); }, "import-config-tab");
-        node.id = `importTab-${value}`; node.setAttribute("role", "tab"); node.setAttribute("aria-selected", String(tab === value));
-        node.setAttribute("aria-controls", `importPanel-${value}`); node.tabIndex = tab === value ? 0 : -1;
-        node.addEventListener("keydown", event => {
-          const values = ["rows", "data", "files"], index = values.indexOf(value);
-          if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(event.key)) return;
-          event.preventDefault(); tab = event.key === "Home" ? "rows" : event.key === "End" ? "files" : values[(index + (event.key === "ArrowRight" ? 1 : 2)) % 3];
-          render(); container.querySelector(`[data-focus="tab-${tab}"]`).focus();
-        }); tabs.append(node);
-        const panel = el("div", "import-config-panel"); panel.id = `importPanel-${value}`; panel.setAttribute("role", "tabpanel"); panel.setAttribute("aria-labelledby", node.id); panel.hidden = tab !== value;
-        if (value === "rows") renderRows(panel); else if (value === "data") renderData(panel, summary.result); else renderFiles(panel, entries);
-        panels.push(panel);
-      }
-      container.append(tabs, ...panels);
-      const status = el("div", "import-plan-summary"); status.setAttribute("role", "status");
-      const detail = [destinationText(), ...(plan?.newColumns.length ? [`новых столбцов: ${plan.newColumns.length}`] : []), `Разделов в источнике: ${summary.result.sections.length}`, ...(state.resetStatuses ? ["статусы → НЕ ПРОВЕРЕНО"] : []),
-        ...([...state.columns.values()].includes("clear") ? ["выбранные столбцы будут очищены"] : []),
-        ...(downloads ? [`к скачиванию: ${downloads}`] : []), ...(omitted ? [`вложений исключено: ${omitted}`] : [])];
-      status.append(el("strong", "", `Выбрано ${summary.count} из ${summary.total} пунктов`), el("small", "", detail.join(" · ")));
-      container.append(status);
-      const issue = placementIssue || (summary.unresolved ? "Сопоставьте неизвестные статусы на вкладке «Пункты»." : !summary.count ? "Выберите хотя бы один пункт для импорта." : summary.emptyColumns ? "В каждом выбранном разделе нужен хотя бы один содержательный столбец." : "");
-      if (issue) container.append(el("p", "import-validation", issue));
-      container.append(disclosure("preview", "Предпросмотр результата", body => renderPreview(body, summary.result)));
+      const composition = el("div", "share-report-composition import-composition");
+      composition.append(
+        disclosure("rows", "Выбрать пункты", renderRows, { symbol: "list-filter", value: `${summary.count} из ${summary.total}` }),
+        mappingPanel(summary.unresolved),
+        tagPanel(),
+        disclosure("destination", "Куда импортировать", body => renderDestination(body, summary.result, plan), {
+          initial: hasHeaderless, symbol: "arrow-right", value: destinations.find(([mode]) => mode === destination.mode)?.[1],
+        }),
+        disclosure("data", "Столбцы и данные", body => renderData(body, summary.result), {
+          symbol: "settings", value: state.preset === "retest" ? "Для повторного тестирования" : state.preset === "custom" ? "Свои настройки" : "",
+        }),
+        disclosure("files", "Вложения", body => renderFiles(body, entries), {
+          symbol: "paperclip", value: downloads ? `К скачиванию: ${downloads}` : fileCount ? `Выбрано: ${fileCount}` : "Без вложений",
+        }),
+        disclosure("preview", "Предпросмотр результата", body => renderPreview(body, summary.result), { symbol: "eye" }),
+      );
+      container.append(renderStatuses(), composition);
+      const issue = placementIssue || (summary.unresolved ? "Сопоставьте неизвестные статусы." : !summary.count ? "Выберите хотя бы один пункт для импорта." : summary.emptyColumns ? "В каждом выбранном разделе нужен хотя бы один содержательный столбец." : "");
       setBusy(busy);
       if (active) [...container.querySelectorAll("[data-focus]")].find(node => node.dataset.focus === active)?.focus({ preventScroll: true });
       container.closest(".import-body").scrollTop = scroll;

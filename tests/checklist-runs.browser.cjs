@@ -73,9 +73,9 @@ async function main() {
     window.sourceReport = { id: draft.reportId, url: location.pathname, publicationPrefix: sharedReportPrefix(draft.reportId) };
   });
   const opener = page.locator('#checklistRunsButton');
-  assert.equal(await opener.evaluate(node => Boolean(node.closest('.header-report-actions'))), true);
-  await opener.hover();
-  await page.getByRole('tooltip', { name: 'Создать отдельный прогон для выбранного окружения' }).waitFor();
+  assert.equal(await opener.evaluate(node =>
+    node.closest('#reportContextArea') && node.previousElementSibling.matches('.report-context-environment')), true);
+  await opener.getByText('Новый прогон', { exact: true }).waitFor();
   await opener.click();
   const form = page.locator('#checklistRunForm');
   await form.waitFor();
@@ -93,8 +93,11 @@ async function main() {
   assert.ok(await form.isVisible());
   await page.keyboard.press('Escape');
   await form.waitFor({ state: 'hidden' });
-  assert.ok(await page.locator('.header-report-actions').evaluate(nav =>
-    [...nav.querySelectorAll('button')].every(button => button.getBoundingClientRect().right <= innerWidth)));
+  assert.ok(await opener.evaluate(button => {
+    const rect = button.getBoundingClientRect();
+    return rect.width > 0 && rect.left >= 0 && rect.right <= innerWidth;
+  }));
+  await opener.getByText('Новый прогон', { exact: true }).waitFor();
   assert.equal(await page.evaluate(async () => (await getChecklistRuns(draft.reportId)).length), 0);
   await page.setViewportSize({ width: 1440, height: 1000 });
 

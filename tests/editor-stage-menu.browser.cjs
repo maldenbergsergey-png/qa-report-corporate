@@ -17,8 +17,18 @@ async function main() {
     const destination = origin + "/shared-report/" + publication.id + "#" + publication.replyToken;
     let phase = "retest", author = false, outcome = "";
     const starts = [];
-    await page.route("**/api/shared-reports/" + publication.id + "/author?*", route =>
-      route.fulfill({ json: { ok: true, phase, author, outcome, round: 3 } }));
+    let phaseResponse;
+    const deferPhase = () => {
+      let resolve;
+      phaseResponse = new Promise(done => { resolve = done; });
+      return resolve;
+    };
+    const failFirstLoad = deferPhase();
+    await page.route("**/api/shared-reports/" + publication.id + "/author?*", async route => {
+      const status = await phaseResponse;
+      return route.fulfill({ status, json: status === 200
+        ? { ok: true, phase, author, outcome, round: 3 } : { error: "Временная ошибка" } });
+    });
     await page.route("**/api/shared-reports/" + publication.id + "/start-retest", route => {
       const request = route.request();
       starts.push([request.method(), request.headers()["x-qa-report-round"], request.headers().authorization]);
@@ -41,6 +51,15 @@ async function main() {
       refreshRetestEntries();
     }, publication);
     await installPublication();
+    await summary.getByText("Загрузка…").waitFor();
+    await trigger.waitFor({ state: "hidden" });
+    failFirstLoad(503);
+    await summary.getByText("Не удалось загрузить").waitFor();
+
+    const finishRetry = deferPhase();
+    await page.evaluate(() => refreshRetestEntries());
+    await summary.getByText("Загрузка…").waitFor();
+    finishRetry(200);
     await summary.getByText("На ретесте").waitFor();
     await trigger.waitFor({ state: "hidden" });
     author = true;
@@ -51,7 +70,7 @@ async function main() {
       await page.setViewportSize({ width, height: 900 });
       await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
       await menu.waitFor({ state: "hidden" });
-      await trigger.locator(".chevron-icon").waitFor();
+      await trigger.locator(".ui-icon").waitFor();
       await trigger.press("ArrowDown");
       await item.waitFor();
       assert.equal(await item.evaluate(node => node.textContent.replaceAll("\u00a0", " ")), "Продолжить ретест № 3");
@@ -64,6 +83,22 @@ async function main() {
       await item.press("Escape");
       await menu.waitFor({ state: "hidden" });
       assert.equal(await trigger.evaluate(node => node === document.activeElement), true);
+    }
+
+    for (const theme of ["light", "dark", "graphite"]) {
+      await page.evaluate(value => applyTheme(value), theme);
+      const colors = () => trigger.evaluate(button => [
+        getComputedStyle(button).backgroundColor,
+        getComputedStyle(button.querySelector(".retest-stage")).color,
+      ]);
+      const closed = await colors();
+      await trigger.click();
+      await item.waitFor();
+      assert.deepEqual(await colors(), closed, theme + ": opening does not highlight the stage");
+      assert.equal(await trigger.locator(".ui-icon").evaluate(icon => getComputedStyle(icon).transform), "matrix(-1, 0, 0, -1, 0, 0)");
+      await page.locator("#reportStatusButton").click();
+      await menu.waitFor({ state: "hidden" });
+      await page.getByRole("listbox", { name: "Итог проверки" }).waitFor();
     }
 
     await trigger.click();

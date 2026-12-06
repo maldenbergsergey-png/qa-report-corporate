@@ -2062,9 +2062,6 @@ function renderReportContext() {
   const run = draft.checklistRun;
   const runLabel = run ? `Прогон ${run.number}` : "Новый прогон";
   document.getElementById("checklistRunsLabel").textContent = runLabel;
-  document.getElementById("checklistRunsHint").textContent = run
-    ? "Переключить прогон или начать новый" : "Создать отдельный прогон для выбранного окружения";
-  runButton.setAttribute("aria-label", runLabel);
   runButton.setAttribute("aria-controls", run ? "checklistRunsDialog" : "checklistRunCreateDialog");
   status.textContent = draft.overallStatus || "Выбрать";
   status.title = draft.overallStatus;
@@ -9422,7 +9419,7 @@ function renderEditorRetestStage(label, title = "", actionLabel = "", onAction =
   const trigger = document.getElementById("editorRetestButton");
   const menu = document.getElementById("editorRetestMenu");
   const action = document.getElementById("editorRetestAction");
-  if (!actionLabel && !menu.hidden) closeHeaderDropdowns();
+  if (!actionLabel && !menu.hidden) openContextPanel(null);
   stage.textContent = label;
   stage.title = title;
   stage.parentElement.hidden = Boolean(actionLabel);
@@ -9440,8 +9437,8 @@ function renderRetestEntry(holder, reportId, refresh = false) {
   const bound = holder.dataset.retestPublication;
   if ((publication?.id || "") !== (bound || "")) {
     holder.dataset.retestPublication = publication?.id || "";
-    if (editor) renderEditorRetestStage(publication ? "—" : "Тестирование");
-    else holder.replaceChildren();
+    if (!editor) holder.replaceChildren();
+    else if (!publication) renderEditorRetestStage("Тестирование");
   }
   if (!publication) {
     if (!editor && !holder.firstChild) {
@@ -9455,7 +9452,7 @@ function renderRetestEntry(holder, reportId, refresh = false) {
   const draw = state => {
     if (!holder.isConnected || holder.dataset.retestPublication !== publication.id) return;
     if (!state?.phase) {
-      if (editor) renderEditorRetestStage(state ? "Тестирование" : "—");
+      if (editor) renderEditorRetestStage(state ? "Тестирование" : "Не удалось загрузить");
       else holder.replaceChildren();
       return;
     }
@@ -9505,7 +9502,8 @@ function renderRetestEntry(holder, reportId, refresh = false) {
     cached = { state: cached?.state, pending };
     retestEntries.set(publication.id, cached);
   }
-  if (cached.state !== undefined) draw(cached.state);
+  if (editor && cached.pending && !cached.state) renderEditorRetestStage("Загрузка…");
+  else if (cached.state !== undefined) draw(cached.state);
   cached.pending?.then(state => {
     if (retestEntries.get(publication.id)?.state === state) draw(state);
   });
@@ -10765,7 +10763,6 @@ function closeHeaderDropdowns(exceptMenu = null) {
     [elements.reportMenuButton, elements.reportMenu],
     [elements.copyMenuButton, elements.copyMenu],
     [document.getElementById("publicationMenuButton"), document.getElementById("publicationMenu")],
-    [document.getElementById("editorRetestButton"), document.getElementById("editorRetestMenu")],
   ].forEach(([button, menu]) => {
     if (!button || !menu || menu === exceptMenu) return;
     menu.hidden = true;
@@ -10780,6 +10777,7 @@ function enabledHeaderMenuItems(menu) {
 
 function toggleHeaderDropdown(button, menu) {
   const willOpen = menu.hidden;
+  if (willOpen) openContextPanel(null);
   closeHeaderDropdowns(menu);
   menu.hidden = !willOpen;
   button.setAttribute("aria-expanded", String(willOpen));
@@ -11181,7 +11179,7 @@ async function compareChecklistRunPoint(section, row) {
 
 initChecklistRuns();
 
-const contextPanels = ["taskDetailsPanel", "environmentPanel", "overallStatusPanel"];
+const contextPanels = ["taskDetailsPanel", "editorRetestMenu", "environmentPanel", "overallStatusPanel"];
 function openContextPanel(id) {
   if (id && reportHeaderToggle.getAttribute("aria-expanded") === "false") setReportHeaderCollapsed(false);
   if (id !== "environmentPanel") environmentPicker.close();
@@ -11236,6 +11234,25 @@ reportHeaderToggle.addEventListener("click", event => {
 
 for (const id of contextPanels) {
   const panel = document.getElementById(id), button = document.querySelector(`[aria-controls="${id}"]`);
+  if (id === "editorRetestMenu") {
+    const stage = button.parentElement;
+    const open = () => {
+      closeHeaderDropdowns();
+      openContextPanel(id);
+      panel.firstElementChild.focus({ preventScroll: true });
+    };
+    button.addEventListener("click", () => panel.hidden ? open() : openContextPanel(null));
+    stage.addEventListener("keydown", event => {
+      if (event.key !== "ArrowDown" && event.key !== "ArrowUp") return;
+      event.preventDefault();
+      if (panel.hidden) open();
+      else panel.firstElementChild.focus({ preventScroll: true });
+    });
+    stage.addEventListener("focusout", event => {
+      if (!panel.hidden && event.relatedTarget && !stage.contains(event.relatedTarget)) openContextPanel(null);
+    });
+    continue;
+  }
   button.addEventListener("click", () => {
     const opening = panel.hidden;
     openContextPanel(opening ? id : null);
@@ -11300,7 +11317,7 @@ document.querySelectorAll("#taskDetailsPanel [data-close-context]").forEach(butt
   button.addEventListener("click", closeTaskDetailsPanel);
 });
 document.addEventListener("pointerdown", event => {
-  if (!event.target.closest(".report-context-task, .report-context-environment, .report-context-status")) openContextPanel(null);
+  if (!event.target.closest(".report-context-task, .report-context-stage, .report-context-environment, .report-context-status")) openContextPanel(null);
 });
 document.addEventListener("keydown", event => {
   if (event.key !== "Escape") return;
@@ -12733,9 +12750,6 @@ elements.publishButton.addEventListener("click", runTrackerPublicationAction);
 document.getElementById("publishExportButton").addEventListener("click", runTrackerPublicationAction);
 document.getElementById("publishScopeAction").addEventListener("click", () => publishToJira());
 document.getElementById("publishAgainButton").addEventListener("click", () => publishToJira("new"));
-const editorRetestButton = document.getElementById("editorRetestButton");
-const editorRetestMenu = document.getElementById("editorRetestMenu");
-editorRetestButton.addEventListener("click", () => toggleHeaderDropdown(editorRetestButton, editorRetestMenu));
 const publicationMenuButton = document.getElementById("publicationMenuButton");
 const publicationMenu = document.getElementById("publicationMenu");
 publicationMenuButton.addEventListener("click", event => {

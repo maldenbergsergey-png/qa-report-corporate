@@ -1073,32 +1073,6 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
   box-shadow: 0 10px 24px #0004;
 }
 #report .toolbar-settings:not([open]) .toolbar-settings-panel { display: none; }
-.report-column-controls {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-  margin: 0;
-  padding: 0;
-  border: 0;
-}
-.report-column-controls legend { margin: 0 0 4px; padding: 0 8px; color: var(--muted); font-size: .75rem; }
-#report-history-controls:empty { display: none; }
-.report-display-option {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 32px;
-  padding: 5px 8px;
-  border: 0;
-  border-radius: var(--radius-control);
-  background: transparent;
-  color: var(--text);
-  text-align: start;
-}
-.report-display-option:not(:disabled):hover { background: var(--surface-subtle); }
-.report-display-option[aria-pressed="true"] { background: var(--surface-subtle); font-weight: 650; }
-.report-display-option:disabled { color: var(--muted); }
 #report .toolbar-settings-panel :is(.toolbar-layout, .toolbar-filters) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1168,6 +1142,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 #report .retest-current-column :is(.correction-status, .correction-comment) { background: transparent; }
 #report .retest-current-column .correction-comment.is-editable { height: auto; }
 #report .retest-current-column .answer-comment-input { --answer-comment-min-height: 5rem; }
+#report[data-retest-table] .column-pin:disabled { opacity: .45; }
 #report .retest-current-column .retest-comment { min-height: 8rem; }
 #report .retest-current-column .correction-comment:focus-within { outline: 0; }
 #report .retest-current-column :is(.retest-comment, .answer-comment-input):focus { outline: 2px solid var(--accent); outline-offset: -1px; }

@@ -190,6 +190,7 @@
       toolbarWorkflow.prepend(toolbarHistory);
       toolbarWorkflow.after(toolbarAi, theme);
     }
+    toolbarSettings.hidden = !compact;
     if (!compact) toolbarSettings.open = false;
   }
   compactToolbar.addEventListener("change", layoutToolbar);
@@ -384,7 +385,6 @@
   });
   let reportLayoutKey;
   let sectionLayouts = [];
-  const columnControls = document.getElementById("report-column-controls");
   const pins = createColumnPins(view, syncReportLayout, {
     previousRetest: [".retest-history-column", Retest.historyLabel],
   });
@@ -448,16 +448,16 @@
         const [first, second] = trailing.map(column => cells[column.key]);
         if (first && second && first.nextElementSibling !== second) row.insertBefore(first, second);
       }
-    }
-    for (const column of trailing) {
-      const button = columnControls.querySelector(`[data-pin-column="${column.key}"]`);
-      if (!button) continue;
-      const name = button.textContent.trim();
-      button.disabled = !column.canPin;
-      button.setAttribute("aria-pressed", String(Boolean(column.pinned)));
-      button.title = column.canPin ? `${column.pinned ? "Открепить" : "Закрепить"} столбец «${name}»` :
-        `На этой ширине нет места для закрепления столбца «${name}»`;
-      button.setAttribute("aria-label", button.title);
+      for (const column of trailing) {
+        const button = table.tHead.querySelector(`[data-pin-column="${column.key}"]`);
+        if (!button) continue;
+        const name = column.key === "qa" ? "Статус" : Retest.historyLabel;
+        button.disabled = !column.canPin;
+        button.setAttribute("aria-pressed", String(Boolean(column.pinned)));
+        button.title = column.canPin ? `${column.pinned ? "Открепить" : "Закрепить"} столбец «${name}»` :
+          `На этой ширине нет места для закрепления столбца «${name}»`;
+        button.setAttribute("aria-label", button.title);
+      }
     }
   }
 
@@ -2434,17 +2434,16 @@
     currentCell.append(fields);
   }
 
-  function addTimelineSort(container, showLabel = false) {
-    const control = button(undefined, showLabel ? "report-display-option" : "retest-history-sort");
-    if (!showLabel) control.append(objectIcon("history-chevron"));
+  function addTimelineSort(container) {
+    const control = button(undefined, "retest-history-sort");
+    control.append(objectIcon("history-chevron"));
     function sync() {
       const newest = timelineOrder === "newest";
       const current = newest ? "Сначала новые" : "Сначала старые";
       const next = newest ? "сначала старые" : "сначала новые";
       control.dataset.order = timelineOrder;
-      if (showLabel) control.textContent = current + " записи истории";
       control.title = current + ". Показать " + next;
-      if (!showLabel) control.setAttribute("aria-label", "История проверки. " + control.title);
+      control.setAttribute("aria-label", "История проверки. " + control.title);
     }
     timelineSorts.push(sync);
     sync();
@@ -3050,9 +3049,6 @@
 
   function renderReport(report) {
     configureWorkflow(report);
-    const showHistory = hasWorkflowHistory();
-    columnControls.querySelector('[data-pin-column="previousRetest"]').hidden = !showHistory;
-    if (showHistory) addTimelineSort(document.getElementById("report-history-controls"), true);
     showPublicationChanges(report);
     for (const section of report.sections) for (const row of section.rows) {
       pointBindings.set(answerKey(section.id, row.id), { pointId: row.pointId, pointSnapshotId: row.pointSnapshotId });
@@ -3108,6 +3104,17 @@
         const spacer = element("th", "report-scroll-spacer");
         spacer.setAttribute("aria-hidden", "true");
         head.querySelector(".qa-status").before(spacer);
+      }
+      pins.attach(table);
+      if (workflow) {
+        for (const header of head.cells) {
+          if (header.querySelector(":scope > .report-column-heading")) continue;
+          const heading = element("span", "report-column-heading");
+          heading.append(...header.childNodes);
+          header.append(heading);
+        }
+        const historyHeading = head.querySelector(".retest-history-column .report-column-heading");
+        if (historyHeading) addTimelineSort(historyHeading);
       }
       const frame = table.parentElement;
       frame.id = "report-section-table-" + sectionIndex;

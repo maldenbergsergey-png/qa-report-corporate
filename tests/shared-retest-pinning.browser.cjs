@@ -44,13 +44,16 @@ async function main() {
     const viewport = page.locator(".report-content");
     const table = page.locator(".report-table");
     await table.locator("th.retest-current-column[data-retest-pin-end]").waitFor();
-    const settings = page.locator("#report-toolbar-settings");
-    const pin = name => settings.locator(`button[data-pin-column="${name}"]`);
+    await page.locator("#report-toolbar-settings").waitFor({ state: "hidden" });
+    const pin = name => table.locator(`thead button[data-pin-column="${name}"]`);
     const togglePin = async name => {
-      const trigger = settings.locator(":scope > summary");
-      await trigger.click();
+      if (!await pin(name).evaluate(button => {
+        const rect = button.getBoundingClientRect();
+        return button.contains(document.elementFromPoint(rect.x + rect.width / 2, rect.y + rect.height / 2));
+      })) {
+        await viewport.evaluate(node => { node.scrollLeft = node.scrollWidth; });
+      }
       await pin(name).click();
-      await trigger.click();
     };
     const editor = page.getByRole("textbox", { name: "Комментарий к пункту 1.1", exact: true });
 
@@ -165,12 +168,10 @@ async function main() {
     await table.locator("th.retest-history-column").waitFor();
     const history = table.locator("td.retest-history-column").first();
     assert.match(await history.innerText(), /Ошибка осталась[\s\S]*Исправили форму/);
-    const sort = settings.locator("#report-history-controls button");
-    await settings.locator(":scope > summary").click();
+    const sort = table.locator("th.retest-history-column .retest-history-sort");
     await sort.click();
     assert.match(await history.innerText(), /Исправили форму[\s\S]*Ошибка осталась/);
     await sort.click();
-    await settings.locator(":scope > summary").click();
     assert.equal(await pin("qa").getAttribute("aria-pressed"), "true");
     assert.equal(await pin("previousRetest").getAttribute("aria-pressed"), "true");
     assert.ok((await editor.boundingBox()).height >= 52);

@@ -856,7 +856,7 @@ body.focus-mode-active .floating-help-button {
   display: grid;
   min-width: 0;
   gap: 18px;
-  margin-top: 20px;
+  margin-top: calc(20px - var(--covered-intro-offset, 0px));
 }
 
 .check-section {
@@ -6097,7 +6097,7 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
   pointer-events: none;
 }
-.report-editor-dock.is-stuck.is-covering-intro:has(.intro-quick-panel[hidden])::before {
+.report-editor-dock.is-stuck.is-covering-intro:not(:has(.intro-quick-panel:not([hidden]), ~ .intro-home.is-resize-covered))::before {
   bottom: calc(-1 * (var(--editor-dock-cover-overhang) + var(--intro-scroll-fade-depth)));
   mask-image: linear-gradient(to bottom, #000 calc(100% - var(--intro-scroll-fade-depth)), transparent);
 }
@@ -6124,6 +6124,11 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
 }
 .intro-resize-handle::after { content: ""; display: block; width: 22px; height: 2px; margin: auto; border-radius: 2px; background: var(--muted); }
 .intro-home.is-resize-covered .intro-resize-handle { visibility: hidden; }
+/* Keep the scroll range stable as the table moves into the covered space. */
+.report-card:has(> .intro-home.is-resize-covered > .intro-panel) {
+  --covered-intro-offset: 32px;
+  padding-bottom: var(--covered-intro-offset);
+}
 .intro-resize-handle:hover { background: var(--line-soft); }
 .intro-resize-handle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 @media (max-width: 470px) { #selectionToggle > span { display: inline; } }

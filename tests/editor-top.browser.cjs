@@ -456,6 +456,13 @@ async function main() {
   assert.equal(await introResize.isVisible(), true, 'The inline resize handle stays visible while clear of the dock cover');
   await page.evaluate(() => window.scrollBy(0, 10));
   await introResize.waitFor({ state: 'hidden', timeout: 2000 });
+  assert.equal(await dockCoverMask(), 'none', 'The fading intro cover clears the table once the resize handle is hidden');
+  const coveredGap = await page.evaluate(() => {
+    const tab = document.getElementById('introQuickToggle').getBoundingClientRect();
+    const section = document.querySelector('.section-sticky-block').getBoundingClientRect();
+    return section.top - tab.bottom;
+  });
+  assert.ok(coveredGap >= 4 && coveredGap <= 8, `The table stays close to the tab as soon as the resize handle is covered: ${coveredGap}px`);
   const coveredScroll = await page.evaluate(() => window.scrollY);
   assert.equal(await page.locator('#introQuickToggle').getAttribute('aria-expanded'), 'false');
   await clickIntroToggle();

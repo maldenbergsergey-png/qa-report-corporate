@@ -6123,6 +6123,7 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
   border-radius: 6px; background: var(--surface); cursor: ns-resize; touch-action: none;
 }
 .intro-resize-handle::after { content: ""; display: block; width: 22px; height: 2px; margin: auto; border-radius: 2px; background: var(--muted); }
+.intro-home.is-resize-covered .intro-resize-handle { visibility: hidden; }
 .intro-resize-handle:hover { background: var(--line-soft); }
 .intro-resize-handle:focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 @media (max-width: 470px) { #selectionToggle > span { display: inline; } }

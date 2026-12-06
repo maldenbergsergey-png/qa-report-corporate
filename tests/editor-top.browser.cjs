@@ -424,8 +424,12 @@ async function main() {
   }), true, 'The tab appears when the intro is only partly covered');
   const dockCoverMask = () => page.locator('.report-editor-dock').evaluate(node => getComputedStyle(node, '::before').maskImage);
   assert.match(await dockCoverMask(), /^linear-gradient\(/, 'The inline intro fades at the edge of the blurred cover');
+  const clickIntroToggle = async () => {
+    await page.click('#introQuickToggle');
+    await page.waitForFunction(() => document.getElementById('introQuickPanel').getAnimations().length === 0);
+  };
   const partialScroll = await page.evaluate(() => window.scrollY);
-  await page.click('#introQuickToggle');
+  await clickIntroToggle();
   await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
   assert.equal(await page.locator('#introQuickPanel').isVisible(), true, 'Clicking the tab keeps the partly covered intro open');
   assert.equal(await page.locator('#introQuickToggle').getAttribute('aria-expanded'), 'true');
@@ -440,6 +444,27 @@ async function main() {
   assert.ok(partialOpenGap >= 0 && partialOpenGap <= 24, `The table follows the opened intro with a compact gap: ${partialOpenGap}px`);
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#introHome #introEditor').count(), 1);
+  const introResize = page.locator('#introResize');
+  await page.evaluate(() => {
+    const toolbar = document.querySelector('.editor-toolbar').getBoundingClientRect();
+    const dock = document.querySelector('.report-editor-dock');
+    const coverBottom = toolbar.bottom + parseFloat(getComputedStyle(dock).getPropertyValue('--editor-dock-cover-overhang'));
+    const handle = document.getElementById('introResize').getBoundingClientRect();
+    window.scrollBy(0, handle.top - coverBottom - 5);
+  });
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  assert.equal(await introResize.isVisible(), true, 'The inline resize handle stays visible while clear of the dock cover');
+  await page.evaluate(() => window.scrollBy(0, 10));
+  await introResize.waitFor({ state: 'hidden', timeout: 2000 });
+  const coveredScroll = await page.evaluate(() => window.scrollY);
+  assert.equal(await page.locator('#introQuickToggle').getAttribute('aria-expanded'), 'false');
+  await clickIntroToggle();
+  assert.equal(await introResize.isVisible(), true, 'The resize handle is available when the quick intro is opened');
+  await clickIntroToggle();
+  await introResize.waitFor({ state: 'hidden', timeout: 2000 });
+  assert.equal(await page.evaluate(() => window.scrollY), coveredScroll, 'Closing the intro keeps the checklist in place');
+  await page.evaluate(() => window.scrollBy(0, -10));
+  await introResize.waitFor({ state: 'visible', timeout: 2000 });
   await headerToggle.press('Enter');
   await page.evaluate(() => window.scrollTo(0, document.documentElement.scrollHeight));
   await page.waitForFunction(() => !document.getElementById('introQuickToggle').hidden);
@@ -501,7 +526,7 @@ async function main() {
     const section = document.querySelector('.section-sticky-block.is-stuck').getBoundingClientRect();
     return dock.bottom - parseFloat(glass.bottom) >= section.top;
   }), 'The glass backdrop covers the gap above the table');
-  await page.click('#introQuickToggle');
+  await clickIntroToggle();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'introEditor');
   assert.equal(await page.locator('#introQuickPanel #introEditor').count(), 1);
   assert.equal(await page.locator('#introQuickToggle').getAttribute('aria-expanded'), 'true');
@@ -534,11 +559,11 @@ async function main() {
   assert.equal(await page.locator('#introQuickPanel').isVisible(), true, 'Formatting does not close the intro');
   assert.match(await page.locator('#introEditor').innerHTML(), /<(?:b|strong)>/i);
   if (process.env.QA_REPORT_QUICK_INTRO_SCREENSHOT) await page.screenshot({ path: process.env.QA_REPORT_QUICK_INTRO_SCREENSHOT });
-  await page.click('#introQuickToggle');
+  await clickIntroToggle();
   assert.equal(await page.locator('#introQuickPanel').isHidden(), true);
   assert.equal(await page.locator('#introHome #introEditor').count(), 1);
   assert.equal(await page.locator('#introEditor').innerText(), 'Текст в открытой панели');
-  await page.click('#introQuickToggle');
+  await clickIntroToggle();
   assert.equal(await page.locator('#introEditor').evaluate(node => node.getBoundingClientRect().height), chosenIntroHeight);
   await page.locator('#introResize').focus();
   await page.keyboard.press('ArrowDown');
@@ -548,7 +573,7 @@ async function main() {
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#introQuickPanel').isHidden(), true);
   assert.equal(await page.locator('#introQuickToggle').evaluate(node => node === document.activeElement), true);
-  await page.click('#introQuickToggle');
+  await clickIntroToggle();
   await page.evaluate(() => window.scrollTo(0, 0));
   await page.waitForFunction(() => document.getElementById('introQuickPanel').hidden);
   assert.equal(await page.locator('#reportContextTitle').isHidden(), true);
@@ -567,7 +592,7 @@ async function main() {
   assert.ok(compactTitle.width > 0 && compactTitle.right <= compactTitle.viewport && compactTitle.bottom <= compactTitle.taskTop
     && compactTitle.scrollWidth > compactTitle.clientWidth && compactTitle.overflow === 'ellipsis',
   `The compact title is truncated within its own row on mobile: ${JSON.stringify(compactTitle)}`);
-  await page.click('#introQuickToggle');
+  await clickIntroToggle();
   assert.equal(await page.locator('#introQuickPanel').evaluate(node => {
     const r = node.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight;
   }), true, 'The quick intro fits a mobile viewport');
@@ -599,7 +624,7 @@ async function main() {
   await page.locator('#introQuickToggle').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#introResize').isVisible(), false);
   assert.equal(await page.locator('#introHome').isHidden(), true);
-  await page.click('#introQuickToggle');
+  await clickIntroToggle();
   assert.equal(await page.evaluate(() => document.activeElement.id), 'introEditor');
   assert.equal(await page.locator('#introQuickToggle').getAttribute('aria-expanded'), 'true');
   assert.equal(await page.locator('#introQuickPanel #introEditor').innerText(), 'Текст в открытой панели');
@@ -612,7 +637,7 @@ async function main() {
   assert.equal(await page.locator('#introQuickPanel').isHidden(), true);
   assert.equal(await page.locator('#introQuickToggle').evaluate(node => node === document.activeElement), true);
   assert.equal(await page.locator('.app-shell').evaluate(node => node.classList.contains('focus-mode')), true);
-  await page.click('#introQuickToggle');
+  await clickIntroToggle();
   await page.click('#focusModeButton');
   await page.locator('#introHome #introEditor').waitFor({ state: 'visible' });
   assert.equal(await page.locator('#introEditor').innerText(), 'Текст из режима фокуса');

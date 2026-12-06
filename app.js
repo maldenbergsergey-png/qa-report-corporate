@@ -11366,6 +11366,7 @@ const introHome = document.getElementById("introHome");
 const introPanel = document.getElementById("introPanel");
 const introQuickPanel = document.getElementById("introQuickPanel");
 const introQuickToggle = document.getElementById("introQuickToggle");
+const introResize = document.getElementById("introResize");
 const INTRO_HEIGHT_KEY = "qa-report-intro-height";
 const introDockStyle = getComputedStyle(editorDock);
 const introCoverOverhang = parseFloat(introDockStyle.getPropertyValue("--editor-dock-cover-overhang"));
@@ -11373,12 +11374,17 @@ const introScrollFadeDepth = parseFloat(introDockStyle.getPropertyValue("--intro
 
 function closeIntroQuickPanel(restoreFocus = false) {
   if (introQuickPanel.hidden) return;
+  const scrollTop = window.scrollY;
   introHome.append(introPanel);
   introQuickPanel.hidden = true;
   introQuickToggle.setAttribute("aria-expanded", "false");
   introQuickToggle.setAttribute("aria-label", "Открыть вводный текст");
   introQuickToggle.title = "Открыть вводный текст";
-  if (restoreFocus && !introQuickToggle.hidden) introQuickToggle.focus({ preventScroll: true });
+  if (restoreFocus) {
+    if (!introQuickToggle.hidden) introQuickToggle.focus({ preventScroll: true });
+    // Moving the panel back changes the document height above the checklist.
+    window.scrollTo({ top: scrollTop, behavior: "instant" });
+  }
   scheduleStickySectionUpdate();
 }
 
@@ -11386,13 +11392,16 @@ function updateIntroQuickVisibility() {
   const inFocusMode = document.querySelector(".app-shell").classList.contains("focus-mode");
   const toolbarBottom = document.querySelector(".editor-toolbar").getBoundingClientRect().bottom;
   editorDock.style.setProperty("--intro-quick-available", `${Math.max(120, innerHeight - toolbarBottom - 100)}px`);
-  // Opening the panel also shifts the inline position down by the panel's height and margin.
-  const coverBottom = introQuickPanel.hidden ? toolbarBottom : introQuickPanel.getBoundingClientRect().bottom;
+  // The dock includes the open panel's layout height throughout the opening animation.
+  const coverBottom = introQuickPanel.hidden ? toolbarBottom : editorDock.getBoundingClientRect().bottom;
   const inlineIntro = introHome.getBoundingClientRect();
   const covered = inlineIntro.width > 0 && inlineIntro.top < coverBottom;
   const dockCoverBottom = toolbarBottom + introCoverOverhang;
-  editorDock.classList.toggle("is-covering-intro", introQuickPanel.hidden && inlineIntro.height > 0 &&
+  const hasInlineIntro = introQuickPanel.hidden && inlineIntro.height > 0;
+  editorDock.classList.toggle("is-covering-intro", hasInlineIntro &&
     inlineIntro.top < dockCoverBottom + introScrollFadeDepth && inlineIntro.bottom > dockCoverBottom);
+  introHome.classList.toggle("is-resize-covered", hasInlineIntro &&
+    introResize.getBoundingClientRect().top <= dockCoverBottom);
   const showToggle = inFocusMode || covered;
   if (!showToggle) closeIntroQuickPanel();
   introQuickToggle.hidden = !showToggle;
@@ -11420,7 +11429,6 @@ document.querySelector(".editor-toolbar").addEventListener("keydown", (event) =>
 });
 new ResizeObserver(scheduleStickySectionUpdate).observe(introPanel);
 
-const introResize = document.getElementById("introResize");
 try {
   const savedHeight = Number(localStorage.getItem(INTRO_HEIGHT_KEY));
   if (savedHeight >= 80 && savedHeight <= 1600) elements.introEditor.style.height = `${savedHeight}px`;

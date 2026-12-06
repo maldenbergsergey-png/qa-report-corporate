@@ -486,7 +486,6 @@
     if (view.hasAttribute("data-retest-table")) {
       layoutRetestTables(viewportWidth);
       const scrollLeft = Math.max(0, contentViewport.scrollLeft);
-      view.style.setProperty("--report-scroll-left", `${scrollLeft}px`);
       for (const section of sections) {
         const state = window.QaReportSharedTableLayout.scrollState(section.retestLayout, scrollLeft);
         section.element.style.setProperty("--table-shift", `${state.offset}px`);
@@ -3233,6 +3232,12 @@
         if (historyHeading) addTimelineSort(historyHeading);
       }
       const frame = table.parentElement;
+      if (workflow) {
+        const shadows = element("div", "retest-scroll-shadows");
+        shadows.setAttribute("aria-hidden", "true");
+        shadows.append(element("span", "retest-scroll-shadow-start"), element("span", "retest-scroll-shadow-end"));
+        frame.append(shadows);
+      }
       frame.id = "report-section-table-" + sectionIndex;
       const heading = node.querySelector("h2");
       const caption = element("span", "", title);

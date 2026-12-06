@@ -1200,25 +1200,30 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
   --retest-scroll-shadow-width: 8px;
 }
 :root:is([data-theme="dark"], [data-theme="graphite"]) #report[data-retest-table] { --retest-scroll-shadow: #0007; }
-#report[data-retest-table] .report-section[data-retest-overlap-left] .table-frame::after,
-#report[data-retest-table] .report-section[data-retest-overlap-right] .table-frame::before {
-  content: "";
+.retest-scroll-shadows {
   position: absolute;
   z-index: 4;
-  inset-block: 0;
-  width: var(--retest-scroll-shadow-width);
-  box-shadow: none;
-  opacity: 1;
+  inset: 0;
+  display: flex;
+  justify-content: space-between;
   pointer-events: none;
 }
-#report[data-retest-table] .report-section[data-retest-overlap-left] .table-frame::after {
+.retest-scroll-shadows > span {
+  position: sticky;
+  flex: 0 0 var(--retest-scroll-shadow-width);
+  opacity: 0;
+}
+.retest-scroll-shadow-start {
+  inset-inline-start: 0;
   background: linear-gradient(to right, var(--retest-scroll-shadow), transparent);
 }
-#report[data-retest-table] .report-section[data-retest-overlap-right] .table-frame::before {
-  inset-inline-start: calc(var(--report-scroll-left) + var(--report-viewport-width) - var(--retest-pinned-width));
-  transform: translateX(-100%);
+[data-pin-point="true"] .retest-scroll-shadow-start { inset-inline-start: var(--point-index-width); }
+.retest-scroll-shadow-end {
+  inset-inline-end: var(--retest-pinned-width);
   background: linear-gradient(to left, var(--retest-scroll-shadow), transparent);
 }
+.report-section[data-retest-overlap-left] .retest-scroll-shadow-start,
+.report-section[data-retest-overlap-right] .retest-scroll-shadow-end { opacity: 1; }
 #report[data-retest-table] .report-table :is(td, th) {
   position: relative;
   inset-inline: auto;

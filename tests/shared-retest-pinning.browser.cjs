@@ -62,35 +62,34 @@ async function main() {
         element.scrollLeft = (element.scrollWidth - element.clientWidth) * position;
         await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
         const bounds = node => {
-          const { left, right, width } = node.getBoundingClientRect();
-          return { left, right, width };
+          const { left, right, top, bottom, width } = node.getBoundingClientRect();
+          return { left, right, top, bottom, width };
         };
         const header = element.querySelector("thead tr");
         const row = element.querySelector("tbody tr");
         const range = node => [...node.children].filter(cell => cell.hasAttribute("data-retest-pin-end")).map(bounds);
         const frame = element.querySelector(".table-frame");
-        const shadow = pseudo => {
-          const style = getComputedStyle(frame, pseudo);
+        const shadow = side => {
+          const node = frame.querySelector(".retest-scroll-shadow-" + side);
+          const style = getComputedStyle(node);
           return {
+            ...bounds(node),
             visible: style.backgroundImage.startsWith("linear-gradient(") && style.opacity === "1",
-            offset: parseFloat(style.left),
-            width: parseFloat(style.width),
-            top: style.top,
-            bottom: style.bottom,
             gradient: style.backgroundImage,
           };
         };
         return {
           max: element.scrollWidth - element.clientWidth,
           scroll: element.scrollLeft,
+          leftEdge: element.getBoundingClientRect().left + element.clientLeft,
           edge: element.getBoundingClientRect().left + element.clientLeft + element.clientWidth,
           firstData: bounds(header.cells[1]),
           header: range(header),
           row: range(row),
           firstPinned: [...header.cells].findIndex(cell => cell.hasAttribute("data-retest-pin-end")),
-          leftShadow: shadow("::after"),
-          rightShadow: shadow("::before"),
-          frameLeft: bounds(frame).left,
+          leftShadow: shadow("start"),
+          rightShadow: shadow("end"),
+          frame: bounds(frame),
           pinnedPointWidth: header.cells[0].hasAttribute("data-retest-pin-start") ? bounds(header.cells[0]).width : 0,
           history: header.querySelector(".retest-history-column")
             ? bounds(header.querySelector(".retest-history-column")) : null,
@@ -102,11 +101,11 @@ async function main() {
     function checkShadows(result) {
       assert.equal(result.rightShadow.visible, result.firstPinned !== -1 && result.max - result.scroll > 1.5);
       assert.equal(result.leftShadow.visible, result.scroll > 1.5);
-      if (result.leftShadow.visible) near(result.leftShadow.offset, result.scroll + result.pinnedPointWidth);
-      if (result.rightShadow.visible) near(result.frameLeft + result.rightShadow.offset, result.header[0].left);
+      if (result.leftShadow.visible) near(result.leftShadow.left, result.leftEdge + result.pinnedPointWidth);
+      if (result.rightShadow.visible) near(result.rightShadow.right, result.header[0].left);
       for (const shadow of [result.leftShadow, result.rightShadow].filter(shadow => shadow.visible)) {
-        assert.equal(shadow.top, "0px");
-        assert.equal(shadow.bottom, "0px");
+        near(shadow.top, result.frame.top);
+        near(shadow.bottom, result.frame.bottom);
         assert.equal(shadow.width, 8);
       }
       if (result.leftShadow.visible && result.rightShadow.visible) {
@@ -168,11 +167,9 @@ async function main() {
     await chooseAnswerView(page, "side");
     assert.equal(await page.locator("#answer-panel-timeline").isVisible(), false);
     assert.equal(await editor.isVisible(), true);
-    const sideHeight = await editorHeight();
-    await resize.press("ArrowDown");
-    near(await editorHeight(), sideHeight + 16);
+    assert.equal(await resize.isVisible(), false);
     await chooseAnswerView(page, "table");
-    near(await editorHeight(), sideHeight + 16);
+    near(await editorHeight(), initialHeight + 56);
     await resize.press("Home");
     near(await editorHeight(), initialHeight);
     assert.equal((await f.read()).data.report.answers.length, 0, "Resizing does not save an answer");
@@ -227,6 +224,21 @@ async function main() {
 
     await togglePin("point");
     await checkPinned(3);
+
+    await geometry(0.45);
+    // Sample before any scroll handler can run, while changing direction.
+    const shadowOffsets = await viewport.evaluate(element => {
+      const point = element.querySelector("thead [data-retest-pin-start]");
+      const firstPinned = element.querySelector("thead [data-retest-pin-end]");
+      const start = element.querySelector(".retest-scroll-shadow-start");
+      const end = element.querySelector(".retest-scroll-shadow-end");
+      return [0.7, 0.15, 0.8].map(position => {
+        element.scrollLeft = (element.scrollWidth - element.clientWidth) * position;
+        return [start.getBoundingClientRect().left - point.getBoundingClientRect().right,
+          end.getBoundingClientRect().right - firstPinned.getBoundingClientRect().left];
+      });
+    });
+    for (const offsets of shadowOffsets) offsets.forEach(offset => near(offset, 0));
     await togglePin("point");
 
     await page.setViewportSize({ width: 2400, height: 900 });

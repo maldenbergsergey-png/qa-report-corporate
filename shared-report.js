@@ -2252,14 +2252,16 @@
     location.assign(workflow.editorPath + "?retest=" + reportId);
   }
 
-  function confirmStage(title, text, action) {
+  function confirmStage(title, text, action, cancelText = action ? "Отмена" : "Закрыть") {
     const dialog = document.getElementById("workflow-dialog");
     dialog.querySelector("h2").textContent = title;
     dialog.querySelector("p").textContent = text;
     const accept = dialog.querySelector("[value=accept]");
     accept.hidden = !action;
     accept.textContent = action || "";
-    dialog.querySelector("[value=cancel]").textContent = action ? "Отмена" : "Закрыть";
+    const cancel = dialog.querySelector("[value=cancel]");
+    cancel.textContent = cancelText;
+    cancel.className = action ? "button button-ghost" : "button button-primary";
     dialog.returnValue = "";
     dialog.showModal();
     return new Promise(resolve => dialog.addEventListener("close", () => resolve(dialog.returnValue === "accept"), { once: true }));
@@ -2394,8 +2396,8 @@
         await request("/" + action, { method: "POST", accountToken: await getSessionToken(), body: {
           edition: report.edition?.version,
           ...(outcome && { outcome, revision: [...retests.values()].reduce((sum, item) => sum + item.revision, 0) }) } });
-        if (action === "finish-retest" && workflow.editorPath && await confirmStage("Обновить основной чек-лист?",
-          "В редакторе можно посмотреть изменения и подтвердить перенос.", "Открыть чек-лист")) openOriginal();
+        if (action === "finish-retest" && workflow.editorPath && await confirmStage("Ретест завершён",
+          "В редакторе можно перенести результаты в основной чек-лист.", "Открыть чек-лист", "Позже")) openOriginal();
         else location.reload();
       } catch (error) {
         workflowAction.disabled = false;

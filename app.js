@@ -2278,15 +2278,19 @@ function renderSelectionDestinations() {
 }
 
 // Record a bulk operation as its own undo step, including when text was just edited.
-function commitSelectionMutation(mutate, movedPoints) {
+function commitSelectionMutation(mutate, movedPoints, { publishedChangeConfirmed = false } = {}) {
   clearTimeout(historyTimer);
   const before = serializeDraft();
   mutate();
-  const confirmation = guardPublishedEdit(draft, null, movedPoints);
+  const confirmation = !publishedChangeConfirmed && guardPublishedEdit(draft, null, movedPoints);
   if (confirmation) return confirmation;
   if (historyCurrent !== before) undoStack.push(historyCurrent);
   renderSections();
   renderSummary();
+  // A confirmed retest transfer advances the baseline for subsequent manual edits.
+  if (publishedChangeConfirmed && publishedEditGuard?.before && publishedEditGuard.reportId === draft.reportId) {
+    publishedEditGuard.before = publishedEditSnapshot();
+  }
   saveLocalMutationNow();
   clearTimeout(historyTimer);
   undoStack.push(before);
@@ -9647,22 +9651,24 @@ async function importCompletedRetest() {
       showToast((preview.applied ? "Результаты уже внесены." : "Нет пунктов для переноса.") + skipped);
       return;
     }
-    const affected = [...new Set(preview.changes.map(change => change.section.title))];
-    const id = draft.reportId, revision = draft.revision;
-    if (!await askConfirmation(`Обновить пункты (${preview.changes.length}) в разделах: ${affected.slice(0, 5).join(", ")}? Статусы обновятся по результатам проверки. Ответы и результаты сохранятся в столбце «История проверки».${skipped}`,
-      { title: "Перенести результаты ретеста?", confirmText: "Обновить чек-лист" })) return;
+    const statusCount = preview.changes.filter(({ row, result }) => result && result.status !== row.status).length;
+    const history = "Результаты и ответы сохранятся в «Истории проверки».";
+    const message = statusCount ? `Пунктов с новым статусом: ${statusCount}. ${history}` : history;
+    const confirmText = statusCount ? "Обновить статусы" : "Сохранить историю";
+    const id = draft.reportId, revision = draft.revision, before = serializeDraft();
+    if (!await askConfirmation(message + skipped, { title: "Результаты ретеста", confirmText, focusTitle: true })) return;
     await checkStoredDraftFreshness();
-    if (!sourceMatches() || draft.reportId !== id || draft.revision !== revision) throw new Error("Чек-лист изменился. Откройте перенос ещё раз из отчёта по ссылке.");
-    flushDraftFromDom();
+    if (!sourceMatches() || draft.reportId !== id || draft.revision !== revision || serializeDraft() !== before) {
+      throw new Error("Чек-лист изменился. Откройте перенос ещё раз из отчёта по ссылке.");
+    }
     const current = plan();
-    if (current.changes.length !== preview.changes.length) throw new Error("Состав пунктов изменился. Повторите перенос из отчёта.");
     const affectedSections = new Set(current.changes.map(change => change.section.id));
     const merged = await commitSelectionMutation(() => {
       window.QaReportRetest.applyMerge(current, report, textToEditorHtml, sharedPublicationDate);
       const revealsFilteredRows = current.changes.every(({ section, row }) => !checklistRows(section).includes(row));
       if (revealsFilteredRows) reportStatusFilter = null;
       current.changes.forEach(({ section }) => { section.collapsed = false; });
-    });
+    }, undefined, { publishedChangeConfirmed: true });
     if (!merged) return;
     revealRetestHistory(affectedSections);
     await draftWriteQueue;

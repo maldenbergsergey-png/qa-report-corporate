@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="/checklist-tags.css?v=20&amp;view=shared" />
     <link rel="stylesheet" href="/report-view.css?v=21&amp;view=shared" />
     <link rel="stylesheet" href="/status-palette.css?v=2&amp;view=shared" />
-    <link rel="stylesheet" href="/shared-report.css?v=70&amp;view=shared" />
+    <link rel="stylesheet" href="/shared-report.css?v=71&amp;view=shared" />
     <link rel="stylesheet" href="/dialog-controls.css?v=2&amp;view=shared" />
     <link rel="stylesheet" href="/mcp-settings.css?v=7&amp;view=shared" />
     <link rel="stylesheet" href="/ui-radius.css?v=1&amp;view=shared" />
@@ -30,7 +30,7 @@
     <script src="/shared-mcp-setup.js?v=9&amp;view=shared" defer></script>
     <script src="/retest.js?v=8&amp;view=shared" defer></script>
     <script src="/ui-select.js?v=4&amp;view=shared" defer></script>
-    <script src="/shared-report.js?v=81&amp;view=shared" defer></script>
+    <script src="/shared-report.js?v=82&amp;view=shared" defer></script>
   </head>
   <body class="qa-ui">
     <main>
@@ -255,8 +255,13 @@
       </form>
     </dialog>
     <dialog id="workflow-dialog" aria-labelledby="workflow-dialog-title" aria-describedby="workflow-dialog-message">
-      <form method="dialog"><h2 id="workflow-dialog-title"></h2><p id="workflow-dialog-message"></p>
-        <button value="cancel" autofocus>Отмена</button> <button value="accept" class="decision-primary"></button>
+      <form method="dialog">
+        <header class="modal-header"><h2 id="workflow-dialog-title"></h2></header>
+        <p id="workflow-dialog-message"></p>
+        <footer class="modal-footer">
+          <button class="button button-ghost" value="cancel" autofocus>Отмена</button>
+          <button class="button button-primary" value="accept"></button>
+        </footer>
       </form>
     </dialog>
     <svg xmlns="http://www.w3.org/2000/svg" class="shared-icon-sprite" aria-hidden="true">

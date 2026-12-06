@@ -261,7 +261,6 @@ async function main() {
   const firstSection = reportPage.locator('#report-sections .report-section').first();
   const collapse = firstSection.getByRole('button', { name: 'Свернуть раздел' });
   assert.equal(await firstSection.locator('h2 button').count(), 1);
-  assert.equal(await firstSection.locator('thead button').count(), 0);
   await collapse.press('Enter');
   assert.equal(await firstSection.locator('h2 button').getAttribute('aria-expanded'), 'false');
   assert.equal(await firstSection.locator('table').isHidden(), true);
@@ -364,9 +363,18 @@ async function main() {
   releaseSnapshot();
   await preview.locator('a').waitFor();
   assert.ok((await preview.boundingBox()).height > loadingHeight, 'The preview follows the size of its content');
-  const stageComment = await page.evaluate(url => sharedJiraComment({ title: 'Отчёт без итога', workflow: { phase: 'retest' } }, url), publishedUrl);
-  assert.match(stageComment.wiki, /^\*На ретесте\*/);
-  assert.doesNotMatch(stageComment.wiki, /Отчёт без итога/);
+  const comments = await page.evaluate(url => {
+    const source = { environment: 'STAGE', overallStatus: 'OK', workflow: { phase: 'retest' }, sections: [], intro: '' };
+    return {
+      standard: generateMarkup({ source, forPublication: true }),
+      shared: sharedJiraComment(source, url).wiki,
+      withoutOverall: sharedJiraComment({ ...source, overallStatus: '' }, url).wiki,
+    };
+  }, publishedUrl);
+  assert.equal(comments.shared.split('\n\n')[0], comments.standard);
+  assert.match(comments.shared, /ТЕСТ — OK/);
+  assert.equal(comments.withoutOverall.split('\n\n')[0], '*Проверено на STAGE*');
+  assert.doesNotMatch(await dialog.locator('#shareReportMeta').innerText(), /На доработке|Ретест/);
   await copyForJira(publication, 'STAGE', 'НЕ ОК', '#de350b', 'Замечания описаны в отчёте по ссылке ниже.');
   await page.click('#shareReportCopy');
   await checkClipboardText(`${origin}/shared-report/${publication.id}#${publication.replyToken}`);

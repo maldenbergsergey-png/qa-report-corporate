@@ -5742,9 +5742,7 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
 #shareReportModal.is-published .modal-header { align-items: flex-start; position: relative; z-index: 1; }
 #shareReportModal.is-published .share-report-body { align-content: start; }
 .share-report-result-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 4px 10px; min-height: 22px; margin-top: 4px; }
-.share-report-date, .share-report-phase { font-size: 12px; }
-.share-report-date { color: var(--muted); white-space: nowrap; }
-.share-report-phase { border-radius: 999px; padding: 2px 8px; color: var(--purple); background: color-mix(in srgb, var(--purple) 15%, var(--surface)); font-weight: 600; }
+.share-report-date { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .share-report-author { overflow-wrap: anywhere; }
 #shareReportMore { list-style: none; cursor: pointer; }
 #shareReportMore::-webkit-details-marker { display: none; }

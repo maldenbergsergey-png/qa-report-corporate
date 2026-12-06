@@ -4320,6 +4320,16 @@ function sectionsForPublication(sectionIds = null, sourceDraft = draft, statuses
   })).filter((section) => section.rows.length > 0);
 }
 
+function jiraReportHeading({ environment, overallStatus }) {
+  const heading = [];
+  if (environment) heading.push({ text: `Проверено на ${environment}` });
+  if (overallStatus) {
+    const color = STATUS_META[overallStatus]?.jiraColor || STATUS_META["НЕ ПРОВЕРЕНО"].jiraColor;
+    heading.push({ text: `ТЕСТ — ${overallStatus}`, color });
+  }
+  return heading;
+}
+
 function generateMarkup(options = {}) {
   const { sectionIds = null, statuses = null, forPublication = false } = options;
   const publicationText = value => forPublication
@@ -4329,12 +4339,10 @@ function generateMarkup(options = {}) {
   if (!options.source) collectDocumentFields();
   const rowNumbers = ChecklistNumbering.rowNumbers(source);
   const blocks = [];
-  const heading = [];
-  if (source.environment) heading.push(`*Проверено на ${escapeWikiNotEquals(publicationText(source.environment))}*`);
-  if (source.overallStatus) {
-    const overallColor = STATUS_META[source.overallStatus]?.jiraColor || STATUS_META["НЕ ПРОВЕРЕНО"].jiraColor;
-    heading.push(`{color:${overallColor}}*ТЕСТ — ${source.overallStatus}*{color}`);
-  }
+  const heading = jiraReportHeading(source).map(({ text, color }) => {
+    const bold = `*${escapeWikiNotEquals(publicationText(text))}*`;
+    return color ? `{color:${color}}${bold}{color}` : bold;
+  });
   if (heading.length) blocks.push(heading.join("\n"));
   const intro = htmlToWiki(source.intro, options);
   if (intro) blocks.push(intro);
@@ -4374,10 +4382,8 @@ function generateVisualPreview(sourceDraft = draft, compareDraft = null, options
   const oppositeDraft = compareDraft ? normalizeDraft(compareDraft) : null;
   const oppositeSections = byId(oppositeDraft?.sections || []);
   const wrapper = document.createElement("div");
-  const overallColor = STATUS_META[previewDraft.overallStatus]?.jiraColor || STATUS_META["НЕ ПРОВЕРЕНО"].jiraColor;
-  const heading = [];
-  if (previewDraft.environment) heading.push(`<strong>Проверено на ${escapeHtml(previewDraft.environment)}</strong>`);
-  if (previewDraft.overallStatus) heading.push(`<strong style="color:${overallColor}">ТЕСТ — ${escapeHtml(previewDraft.overallStatus)}</strong>`);
+  const heading = jiraReportHeading(previewDraft).map(({ text, color }) =>
+    `<strong${color ? ` style="color:${color}"` : ""}>${escapeHtml(text)}</strong>`);
   wrapper.innerHTML = `<h1>Отчёт о тестировании</h1>${heading.length ? `<p>${heading.join("<br>")}</p>` : ""}`;
   if (htmlToText(previewDraft.intro) || /<img|<pre/i.test(previewDraft.intro)) {
     const intro = document.createElement("div");
@@ -9016,7 +9022,7 @@ const shareReport = Object.fromEntries([
   "Modal", "Title", "Hint", "State", "Spinner", "Status", "Stage", "Detail", "Error", "Options", "Images", "Files", "Statuses",
   "TagSettings", "TagSummary", "AttachmentSettings", "AttachmentSummary",
   "Exclusions", "ExclusionSummary", "ExclusionBadge", "ExclusionReset",
-  "Meta", "Phase", "Manage", "More", "Management", "Preview", "RetryPreview",
+  "Meta", "Manage", "More", "Management", "Preview", "RetryPreview",
   "Links", "Latest", "CreatedAt", "UpdatedAt", "Author", "TargetAuthor", "Access", "Update", "Revoke", "Attempts", "AttemptList", "Open", "Copy", "CopyJira", "ChooseLink", "LinkSelect",
   "Close", "Minimize", "Dock", "DockStatus", "DockSpinner", "DockProgress", "Restore",
   "Footer", "Background", "CancelUpdate", "ReplacePending", "Publish", "PublishLabel", "AvailabilityStatus", "SignOut",
@@ -9726,17 +9732,12 @@ function renderSharedAuthor(context, publication) {
   show(accounts.get(id));
 }
 
-function sharedJiraComment({ environment, overallStatus, workflow }, url) {
-  const heading = [];
-  if (environment) heading.push(`<strong>Проверено на ${escapeHtml(environment)}</strong>`);
-  if (overallStatus) {
-    const color = STATUS_META[overallStatus]?.jiraColor || STATUS_META["НЕ ПРОВЕРЕНО"].jiraColor;
-    heading.push(`<span style="color:${color}"><strong>ТЕСТ — ${escapeHtml(overallStatus)}</strong></span>`);
-  } else {
-    const stage = workflow?.outcome === "qualified" ? "Принято с замечаниями" : retestStageLabels[workflow?.phase];
-    if (stage) heading.push(`<strong>${escapeHtml(stage)}</strong>`);
-  }
-  const detail = overallStatus === "НЕ ОК" ? "Замечания описаны в отчёте по ссылке ниже."
+function sharedJiraComment(report, url) {
+  const heading = jiraReportHeading(report).map(({ text, color }) => {
+    const bold = `<strong>${escapeHtml(text)}</strong>`;
+    return color ? `<span style="color:${color}">${bold}</span>` : bold;
+  });
+  const detail = report.overallStatus === "НЕ ОК" ? "Замечания описаны в отчёте по ссылке ниже."
     : "Подробности проверки — в отчёте по ссылке ниже.";
   const body = `${detail}<br><a href="${escapeHtml(url)}">Открыть отчёт</a>`;
   const html = `<p>${heading.length ? `${heading.join("<br>")}<br><br>` : ""}${body}</p>`;
@@ -9805,9 +9806,6 @@ function renderSharedLinks() {
   }
   renderSharedAuthor(context, latest);
   shareReport.Access.hidden = !latest?.attachmentsPending;
-  const phase = context.publicationPhases.get(latest?.id);
-  shareReport.Phase.textContent = phase === "finished" ? "Ретест завершён" : retestStageLabels[phase] || "";
-  shareReport.Phase.hidden = !shareReport.Phase.textContent;
   if (latest) shareReport.Open.href = sharedReportUrl(latest.id, latest.replyToken);
   else shareReport.Open.removeAttribute("href");
   shareReport.AttemptList.replaceChildren();

@@ -57,7 +57,7 @@ test('blocked checks, including empty cells, publish and export with their own s
     htmlToText: text => text, htmlToWiki: text => text, jiraCell: text => text, htmlToSpreadsheetText: text => text,
     htmlToAdfBlocks: text => [{ type: 'paragraph', content: [{ type: 'text', text }] }],
   });
-  const functions = ['escapeWikiNotEquals', 'sectionsForPublication', 'generateMarkup', 'hasRowContent', 'xlsxEscape', 'columnName', 'escapeHtml',
+  const functions = ['escapeWikiNotEquals', 'sectionsForPublication', 'jiraReportHeading', 'generateMarkup', 'hasRowContent', 'xlsxEscape', 'columnName', 'escapeHtml',
     'createSharedStringStore', 'xlsxCell', 'xlsxRow', 'estimateXlsxRowHeight', 'getXlsxStatusStyle',
     'buildXlsxWorksheet', 'xlsxStylesXml'];
   if (/^function generateAdfDocument\(/m.test(source)) functions.push('generateAdfDocument', 'adfText', 'adfParagraph');

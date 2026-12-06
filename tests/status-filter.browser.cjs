@@ -74,8 +74,10 @@ async function main() {
     }), 'The task form and buttons fit inside the viewport');
     await panel.screenshot({ path: path.join(temp, `task-${width}.png`) });
     await issue.fill('');
-    await panel.getByRole('button', { name: 'Готово' }).click();
+    const closeName = width === 1440 ? 'Готово' : 'Закрыть форму задачи';
+    await panel.getByRole('button', { name: closeName }).click();
     assert.equal(await panel.isHidden(), true);
+    assert.equal(await page.locator('#reportContextEdit').evaluate(button => button === document.activeElement), true);
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
   await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin });
@@ -162,9 +164,17 @@ async function main() {
   assert.equal(await badge.isHidden(), true);
   await page.check('#selectionAll');
   assert.equal(await page.locator('#selectionCount').textContent(), 'Выбрано: 3');
-  // Cancel and Escape do not apply staged options.
+  // Both close actions discard staged options and return focus to the trigger.
   await page.click('#selectionFilterButton');
-  await page.check('#selectionFilterOptions input[value="OK"]');
+  const pendingStatus = page.locator('#selectionFilterOptions input[value="OK"]');
+  await pendingStatus.check();
+  await page.getByRole('button', { name: 'Закрыть фильтр статусов' }).click();
+  assert.equal(await page.locator('#selectionFilterMenu').isHidden(), true);
+  assert.equal(await page.locator('#selectionFilterButton').evaluate(button => button === document.activeElement), true);
+  assert.equal((await rows()).length, 3);
+  await page.click('#selectionFilterButton');
+  assert.equal(await pendingStatus.isChecked(), false);
+  await pendingStatus.check();
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#selectionFilterButton').evaluate(n => n === document.activeElement), true);
   assert.equal((await rows()).length, 3);
@@ -341,6 +351,11 @@ async function main() {
     await page.click('#selectionFilterButton');
     const accent = { light: 'rgb(12, 102, 228)', dark: 'rgb(87, 157, 255)', graphite: 'rgb(79, 140, 255)' }[theme];
     assert.equal(await page.locator('#selectionFilterApply').evaluate(button => getComputedStyle(button).backgroundColor), accent);
+    await page.mouse.move(0, 0);
+    assert.deepEqual(await page.locator('#selectionFilterButton').evaluate(button => {
+      const style = getComputedStyle(button);
+      return [style.borderColor, style.backgroundColor];
+    }), [accent, { light: 'rgb(255, 255, 255)', dark: 'rgb(29, 38, 53)', graphite: 'rgb(31, 35, 41)' }[theme]]);
     assert.equal(await page.locator('#selectionFilterCount').textContent(), '2 из 7');
     await page.waitForFunction(() => {
       const r = document.getElementById('selectionFilterMenu').getBoundingClientRect();

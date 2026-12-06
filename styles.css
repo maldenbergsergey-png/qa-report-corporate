@@ -4357,7 +4357,7 @@ body.resizing-code * {
 .selection-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
 .selection-summary { display: flex; align-items: center; gap: 8px; min-height: 34px; }
 .selection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
-.selection-toolbar button, .report-status-filter-bar .selection-menu button:not(.button), .report-status-filter-trigger {
+.selection-toolbar button, .report-status-filter-bar .selection-menu button:not(:is(.button, .icon-button)), .report-status-filter-trigger {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -4372,7 +4372,7 @@ body.resizing-code * {
   font-size: 13px;
   cursor: pointer;
 }
-.selection-toolbar button:hover:not(:disabled), .report-status-filter-bar .selection-menu button:not(.button):hover:not(:disabled), .report-status-filter-trigger:hover { background: color-mix(in srgb, var(--surface) 88%, var(--selection-accent)); }
+.selection-toolbar button:hover:not(:disabled), .report-status-filter-bar .selection-menu button:not(:is(.button, .icon-button)):hover:not(:disabled), .report-status-filter-trigger:hover { background: color-mix(in srgb, var(--surface) 88%, var(--selection-accent)); }
 .selection-toolbar button:disabled { opacity: .45; cursor: default; }
 .selection-toolbar button:focus-visible, .selection-toolbar input:focus-visible,
 .selection-checkbox:focus-visible { outline: 2px solid var(--primary); outline-offset: 3px; }
@@ -6093,6 +6093,21 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
   border-radius: var(--radius-surface);
   z-index: 42;
 }
+.checklist-popover-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.checklist-popover-header .icon-button {
+  width: 32px;
+  height: 32px;
+  flex: none;
+  border-radius: var(--radius-control);
+  color: var(--muted);
+}
+.checklist-popover-header .icon-button:hover { color: var(--ink); background: var(--line-soft); }
+.checklist-popover-header .icon-button .ui-icon { width: 16px; height: 16px; }
 #selectionFilterTitle { font-size: 16px; }
 .selection-filter-overview {
   display: flex;
@@ -6388,6 +6403,8 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
 .context-popover { position: absolute; z-index: 95; top: calc(100% + 6px); right: 0; width: min(300px, calc(100vw - 32px)); padding: 16px; border: 1px solid var(--line); border-radius: var(--radius-surface); color: var(--ink); background: var(--surface); box-shadow: var(--shadow); }
 .task-details-panel { right: auto; left: 0; width: min(480px, calc(100vw - 32px)); }
 .context-popover h2 { margin: 0 0 14px; font-size: 16px; }
+.task-details-panel .checklist-popover-header { margin-bottom: 8px; }
+.task-details-panel .checklist-popover-header h2 { margin: 0; }
 .context-popover .field { width: 100%; max-width: none; margin: 0; }
 .context-popover .field > label, .context-popover .field > span { display: block; margin-bottom: 6px; font-size: 12px; font-weight: 600; }
 .context-popover .field-error { margin: 5px 0 0; color: var(--red); font-size: 12px; }
@@ -6418,10 +6435,10 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
 .report-filter-clear:disabled { display: none; }
 .report-filter-controls .report-status-filter-trigger, .report-filter-controls .qa-tags-toolbar > button { border-color: var(--line); }
 #selectionFilterButton.filter-active {
-  color: var(--button-secondary-text);
-  background: var(--button-secondary-bg);
+  border-color: var(--button-primary-bg);
+  background: var(--surface);
 }
-#selectionFilterButton.filter-active:hover { background: var(--button-secondary-hover-bg); }
+#selectionFilterButton.filter-active:hover { background: var(--line-soft); }
 #selectionToggle { order: 1; }
 .selection-toolbar { flex: 0 1 auto; align-items: center; min-height: 36px; padding: 3px 7px; border-color: var(--line); background: var(--surface); gap: 8px; }
 .selection-summary { flex-direction: row-reverse; gap: 8px; }

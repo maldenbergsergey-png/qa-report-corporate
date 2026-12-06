@@ -648,7 +648,7 @@ let selectionDraftId = null;
 let selectionTransferAction = "copy";
 const selectionUi = Object.fromEntries([
   "Toggle", "Toolbar", "All", "Count", "StatusButton", "StatusBadge", "StatusMenu", "StatusOptions", "StatusCount", "StatusApply",
-  "FilterButton", "FilterMenu", "FilterOptions", "FilterAll", "FilterCount", "FilterApply", "FilterReset",
+  "FilterButton", "FilterMenu", "FilterOptions", "FilterAll", "FilterCount", "FilterApply", "FilterReset", "FilterClose",
   "MoveButton", "MoveMenu", "TransferHint", "Search", "Destinations", "NewSection", "CreateForm", "CreateSubmit", "NewTitle", "CopyButton", "Delete", "Exit",
 ].map((name) => [name, document.getElementById(`selection${name}`)]));
 const editorDock = document.querySelector(".report-editor-dock");
@@ -10384,7 +10384,13 @@ overallStatusOptions.addEventListener("keydown", event => {
   options.forEach((option, index) => { option.tabIndex = index === next ? 0 : -1; });
   options[next].focus();
 });
-document.querySelector("[data-close-context]").addEventListener("click", () => { openContextPanel(null); document.getElementById("reportContextEdit").focus(); });
+function closeTaskDetailsPanel() {
+  openContextPanel(null);
+  document.getElementById("reportContextEdit").focus({ preventScroll: true });
+}
+document.querySelectorAll("#taskDetailsPanel [data-close-context]").forEach(button => {
+  button.addEventListener("click", closeTaskDetailsPanel);
+});
 document.addEventListener("pointerdown", event => {
   if (!event.target.closest(".report-context-task, .report-context-environment, .report-context-status")) openContextPanel(null);
 });
@@ -10544,6 +10550,11 @@ function updateSelectionStatusCount() {
 }
 updateSelectionStatusCount();
 selectionUi.FilterButton.addEventListener("click", () => openSelectionMenu("Filter"));
+function closeReportStatusFilter() {
+  closeSelectionMenus();
+  selectionUi.FilterButton.focus({ preventScroll: true });
+}
+selectionUi.FilterClose.addEventListener("click", closeReportStatusFilter);
 selectionUi.FilterOptions.addEventListener("change", updateReportStatusFilterOptions);
 selectionUi.FilterAll.addEventListener("change", () => {
   selectionUi.FilterOptions.querySelectorAll("input").forEach(input => { input.checked = selectionUi.FilterAll.checked; });
@@ -10618,7 +10629,8 @@ document.getElementById("reportStatusFilterBar").addEventListener("keydown", (ev
   const tagPanel = document.getElementById("tagFilterPanel").firstElementChild;
   if (tagPanel?.open) { event.stopPropagation(); tagPanel.open = false; return; }
   if (!selectionUi.FilterMenu.hidden) {
-    event.stopPropagation(); closeSelectionMenus(); selectionUi.FilterButton.focus();
+    event.stopPropagation();
+    closeReportStatusFilter();
   }
 });
 selectionUi.Toolbar.addEventListener("keydown", (event) => {

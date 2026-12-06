@@ -96,12 +96,18 @@ async function main() {
   assert.equal((await record('sort-0')).updatedAt, '2026-10-07T10:00:00.000Z');
   assert.equal(await page.locator('.history-item').first().locator('time').first().getAttribute('datetime'), '2026-09-01T10:00:00.000Z');
   assert.equal(await page.locator('.history-item').first().locator('time').nth(1).getAttribute('datetime'), '2026-10-07T10:00:00.000Z');
-  await page.selectOption('#historySort', 'created');
+  const sort = page.locator('#historySortButton');
+  await sort.focus();
+  await page.keyboard.press('ArrowDown');
+  await page.keyboard.press('End');
+  await page.keyboard.press('Enter');
+  assert.equal(await sort.innerText(), 'По созданию');
+  assert.equal(await sort.evaluate(node => document.activeElement === node), true);
   await page.waitForFunction(() => document.querySelector('.history-item h3')?.textContent === 'SHOP-2');
   assert.deepEqual(await order(), ['SHOP-2', 'APP-3', 'SHOP-1']);
   await page.click('#historySelectionToggle');
   await page.locator('[data-history-select="sort-0"]').check();
-  await page.selectOption('#historySort', 'updated');
+  await chooseFilter('historySort', 'updated');
   await page.waitForFunction(() => document.querySelector('.history-item h3')?.textContent === 'SHOP-1');
   assert.equal(await page.locator('[data-history-select="sort-0"]').isChecked(), true);
   await chooseFilter('historyProjectFilter', 'SHOP');
@@ -173,6 +179,26 @@ async function main() {
     await page.click('#historySelectionToggle');
     await page.setViewportSize({ width: 1600, height: 1000 });
   }
+  await page.setViewportSize({ width: 320, height: 480 });
+  assert.equal(await controlsFit(), true);
+  for (const id of ['historyProjectFilter', 'historySort', 'historyParentFilter', 'historyReleaseFilter']) {
+    assert.equal(await page.locator(`#${id}`).isHidden(), true);
+    const trigger = page.locator(`#${id}Button`);
+    assert.equal(await trigger.locator('.ui-select-label').evaluate(label => label.scrollWidth <= label.clientWidth), true, id);
+    await trigger.click();
+    const panel = page.locator('.history-filter-popover:popover-open');
+    assert.equal(await panel.evaluate(panel => {
+      const bounds = panel.getBoundingClientRect();
+      const dialog = document.querySelector('.history-modal').getBoundingClientRect();
+      return bounds.top >= dialog.top && bounds.bottom <= dialog.bottom && bounds.left >= dialog.left
+        && bounds.right <= dialog.right && panel.scrollWidth <= panel.clientWidth;
+    }), true, id);
+    if (id === 'historySort') await screenshot('graphite-mobile-sort');
+    await page.keyboard.press('Escape');
+  }
+  await page.locator('.history-item').last().getByRole('button', { name: /^Другие действия/ }).click();
+  assert.equal(await page.getByRole('menuitem', { name: 'Удалить из браузера' }).isVisible(), true);
+  await page.keyboard.press('Escape');
   await close();
   // Reloading browser history keeps creation, edit and note dates intact.
   // Personal cloud transport and conflicts are covered by personal-cloud.browser.cjs.

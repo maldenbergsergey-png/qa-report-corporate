@@ -105,8 +105,8 @@ async function main() {
   const oldDocument = await page.evaluate(async () => JSON.stringify((await getReportRecord('fixture-1')).document));
   await openHistory();
   assert.equal(await page.locator('.history-item').count(), 5);
-  assert.equal(await page.locator('#historyProjectFilter').evaluate(node => getComputedStyle(node).appearance), 'none');
-  assert.equal(await page.locator('#historyProjectFilter').evaluate(node => getComputedStyle(node).backgroundPositionX), 'calc(100% - 12px)');
+  assert.equal(await page.locator('#historyProjectFilter').isHidden(), true);
+  assert.equal(await page.locator('#historyProjectFilterButton .ui-select-chevron use').getAttribute('href'), '#icon-chevron-down');
   assert.deepEqual(await page.locator('#historyProjectFilter option').evaluateAll(options => options.map(option => option.value)), ['', 'APP', 'CLOUD', 'SHOP', 'none']);
   assert.equal(await page.locator('.history-project-label').filter({ hasText: /^SHOP$/ }).count(), 2);
   await chooseFilter('historyProjectFilter', 'SHOP');
@@ -206,7 +206,7 @@ async function main() {
   await chooseFilter('historyProjectFilter', '');
   await page.evaluate(async () => {
     const report = await getReportRecord('fixture-1');
-    report.document.taskInfo = { issueUrl: report.document.issueUrl, summary: 'Оплата с длинным названием задачи',
+    report.document.taskInfo = { issueUrl: report.document.issueUrl, summary: 'Оплата заказа с длинным названием задачи, которое должно целиком поместиться в карточке на узком экране',
       parent: { issueUrl: 'https://tasks.example.test/browse/SHOP-100', summary: 'Оформление заказа' } };
     const appReport = await getReportRecord('fixture-2');
     appReport.document.issueUrl = 'https://tasks.example.test/browse/APP-3';
@@ -229,8 +229,10 @@ async function main() {
   await page.waitForFunction(() => document.querySelectorAll('.history-item').length === 5);
   assert.equal(await page.inputValue('#historyParentFilter'), '');
   assert.equal(await page.locator('#historyResetFilters').isDisabled(), true);
-  for (const width of [390, 1600]) {
+  for (const width of [320, 390, 1600]) {
     await page.setViewportSize({ width, height: 1000 });
+    const title = page.locator('.history-task-title').filter({ hasText: /^Оплата заказа/ });
+    assert.equal(await title.evaluate(node => node.scrollWidth <= node.clientWidth && getComputedStyle(node).whiteSpace === 'normal'), true);
     await page.click('#historyParentFilterButton');
     assert.equal(await page.locator('.history-filter-popover:popover-open').evaluate(panel => {
       const rect = panel.getBoundingClientRect();
@@ -276,7 +278,7 @@ async function main() {
   await chooseFilter('historyReleaseFilter', 'release:2.1');
   await chooseFilter('historyParentFilter', 'https://tasks.example.test/browse/SHOP-100');
   await page.fill('#historySearch', 'оплата');
-  await page.selectOption('#historySort', 'created');
+  await chooseFilter('historySort', 'created');
   await page.click('#historyResetFilters');
   await page.waitForFunction(() => document.querySelectorAll('.history-item').length === 5);
   assert.equal(await page.inputValue('#historyProjectFilter'), '');
@@ -286,7 +288,7 @@ async function main() {
   assert.equal(await page.locator('#historyProjectFilterButton').evaluate(node => node === document.activeElement), true);
   assert.equal(await page.inputValue('#historyReleaseFilter'), '');
   assert.equal(await releaseTrigger.innerText(), 'Все релизы');
-  await page.selectOption('#historySort', 'updated');
+  await chooseFilter('historySort', 'updated');
   await page.click('#historyParentFilterButton');
   await page.keyboard.press('Escape');
   assert.equal(await page.locator('#historyModal').isVisible(), true);

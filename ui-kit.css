@@ -140,8 +140,7 @@
 
 .qa-ui :is(.field, .task-context-dialog) :is(
   input:not([type="checkbox"], [type="radio"], [type="color"], [type="file"]), select, textarea),
-.qa-ui :is(#report-filter-source, #selectionSearch, .settings-curl-input, #searchHistory,
-  .history-related-filter, .history-filter-content > input) {
+.qa-ui :is(#report-filter-source, #selectionSearch, .settings-curl-input) {
   min-width: 0;
   max-width: 100%;
   border-color: var(--ui-outline);
@@ -156,7 +155,7 @@
 
 .qa-ui :is(.field, .task-context-dialog) :is(input, select, textarea):not(
   [type="checkbox"], [type="radio"], [type="color"], [type="file"]):focus,
-.qa-ui :is(#report-filter-source, #selectionSearch, .settings-curl-input, #searchHistory):focus {
+.qa-ui :is(#report-filter-source, #selectionSearch, .settings-curl-input):focus {
   outline: 2px solid var(--ui-focus);
   outline-offset: -2px;
   box-shadow: none;
@@ -185,7 +184,7 @@
 
 .qa-ui :is(.field, .task-context-dialog, .toolbar-select) select:not(
   [multiple], [size]:not([size="1"]), .status-select),
-.qa-ui :is(#report-filter-source, .history-related-filter) {
+.qa-ui #report-filter-source {
   appearance: none;
   padding-inline-end: 34px;
   background-image: var(--ui-chevron);
@@ -598,10 +597,6 @@
 }
 .qa-ui .editor-cell:focus-within { box-shadow: inset 0 0 0 2px var(--ui-focus); }
 .qa-ui .status-select:focus { box-shadow: 0 0 0 2px var(--ui-focus); }
-.qa-ui .history-filter-option:focus-visible {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: -2px;
-}
 
 .qa-ui .toast {
   border: 1px solid var(--line);

@@ -142,7 +142,7 @@
       else hasParentlessReports = true;
     }
     const selected = parentFilter.value;
-    const options = [new Option("Все родительские задачи", "")];
+    const options = [new Option("Любой родитель", "")];
     if (hasParentlessReports) options.push(new Option("Без родительской задачи", "none"));
     for (const parent of [...parents.values()].sort((a, b) => Context.label(a).localeCompare(Context.label(b)))) {
       const label = Context.label(parent);
@@ -181,7 +181,7 @@
   }
   function decorateHistory(heading, report) {
     const info = Context.forReport(report); if (!info) return;
-    if (info.summary) { const title = node("span", info.summary, "history-task-title"); title.title = info.summary; heading.querySelector("h3").after(title); }
+    if (info.summary) { const title = node("span", info.summary, "history-task-title"); title.title = info.summary; heading.append(title); }
     if (info.parent) {
       const parent = link(info.parent); parent.className = "task-parent-label history-task-parent"; parent.textContent = `${info.parent.typeName || "Родитель"} · ${info.parent.key}`; parent.title = Context.label(info.parent); heading.after(parent);
     }
@@ -260,7 +260,7 @@
     if (!missing.length) section.append(node("p", tasks.length ? "Для всех загруженных задач есть локальные чек-листы."
       : release ? "В релизе нет доступных задач." : "В выбранном проекте нет доступных дочерних задач."));
     for (const task of missing) {
-      const row = node("div", "", "history-task-missing"), create = node("button", "Создать чек-лист");
+      const row = node("div", "", "history-task-missing"), create = node("button", "Создать чек-лист", "button");
       create.type = "button";
       create.disabled = creating.has(task.issueUrl);
       create.addEventListener("click", async () => {

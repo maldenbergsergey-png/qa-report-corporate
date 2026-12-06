@@ -61,22 +61,11 @@ summary.task-parent-label { display: list-item; cursor: pointer; list-style-posi
 .task-context-dialog label { display: grid; gap: 6px; margin-top: 12px; font-size: 13px; }
 .task-context-dialog input, .task-context-dialog select { min-width: 0; width: 100%; padding: 9px; border: 1px solid var(--line); border-radius: 5px; color: var(--ink); background: var(--canvas); }
 .task-context-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 22px; }
-.task-context-actions button, .history-task-missing button { padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: var(--surface); }
-.history-task-title { min-width: 0; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 14px; font-weight: 600; }
-.history-item-heading h3 { flex-shrink: 0; }
-.history-task-parent { justify-self: start; margin: 4px 0 2px; }
-.history-task-inventory { border-top: 1px solid var(--line); padding-top: 14px; margin-top: 16px; }
-.history-task-inventory h3 { margin: 0 0 10px; font-size: 13px; color: var(--muted); }
-.history-task-inventory p { font-size: 13px; color: var(--muted); }
-.history-task-missing { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 0; }
-.history-task-missing a { color: var(--ink); min-width: 0; overflow-wrap: anywhere; }
-.history-task-missing button { flex-shrink: 0; font-size: 12px; }
+.task-context-actions button { padding: 7px 10px; border: 1px solid var(--line); border-radius: 6px; color: var(--ink); background: var(--surface); }
 @media (max-width: 650px) {
   .issue-field { position: relative; }
   .task-context-details { position: static; }
   .task-context-panel { left: 0; right: auto; top: 100%; width: min(340px, calc(100vw - 64px)); }
-  .history-task-title { flex-basis: 100%; order: 2; }
-  .history-task-missing { align-items: flex-start; flex-direction: column; }
 }
 
 .history-load-tasks[hidden], .task-context-metadata[hidden], .task-context-feedback[hidden] { display: none !important; }
@@ -86,11 +75,4 @@ summary.task-parent-label { display: list-item; cursor: pointer; list-style-posi
 .task-context-title { flex: 1 1 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
 .task-context-details { min-width: 0; flex: 0 0 auto; }
 .task-context-title + .task-context-details { max-width: 55%; }
-.task-context-details > summary, .task-context-panel a, .history-task-parent { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.history-item-heading:has(.history-task-title) { flex-wrap: nowrap; }
-.history-task-title { flex: 1 1 0; }
-.history-task-missing a { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
-@media (max-width: 650px) {
-  .history-item-heading:has(.history-task-title) { flex-wrap: wrap; }
-  .history-task-title { flex: 1 0 100%; }
-}
+.task-context-details > summary, .task-context-panel a { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

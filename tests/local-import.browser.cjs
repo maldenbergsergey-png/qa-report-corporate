@@ -86,10 +86,19 @@ async function main() {
       return buttons.every(button => button.getBoundingClientRect().top - hint.bottom >= 14);
     }), true, 'AI actions stay separated from their explanation');
   }
+  const indicatorMatches = (index, token) => page.locator(`[data-history-ai="receiver-${index}"] .history-ai-indicator`).evaluate((node, token) => {
+    const style = getComputedStyle(node);
+    const reference = document.createElement('span');
+    reference.style.color = style.getPropertyValue(token).trim();
+    node.parentElement.append(reference);
+    const matches = style.backgroundColor === getComputedStyle(reference).color;
+    reference.remove();
+    return matches;
+  }, token);
   const connections = () => page.evaluate(() => JSON.parse(sessionStorage.getItem('qa-report-local-import-session-v1')));
   for (let index = 0; index < 3; index++) {
     await open(index);
-    assert.equal(await page.locator(`[data-history-ai="receiver-${index}"] .history-ai-indicator`).evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(152, 163, 191)');
+    assert.equal(await indicatorMatches(index, '--muted'), true);
     if (screenshots && index === 0) {
       fs.mkdirSync(screenshots, { recursive: true });
       await page.locator('.history-ai-popover:popover-open').screenshot({ path: path.join(screenshots, 'history-ai-off.png') });
@@ -149,7 +158,7 @@ async function main() {
   assert.equal(await page.locator('[data-history-ai][data-state="on"]').count(), 3);
   assert.equal(await page.locator('[data-history-ai="receiver-0"]').textContent(), 'AI');
   assert.equal(await page.locator('[data-history-ai="receiver-0"]').getAttribute('aria-description'), 'Приём включён');
-  assert.equal(await page.locator('[data-history-ai="receiver-0"] .history-ai-indicator').evaluate(node => getComputedStyle(node).backgroundColor), 'rgb(21, 184, 137)');
+  assert.equal(await indicatorMatches(0, '--qa-positive'), true);
   const targetCard = page.locator('.history-item').filter({ has: page.locator('[data-history-ai="receiver-0"]') });
   await targetCard.locator('.history-note-edit').click();
   await targetCard.locator('.history-comment-field').fill('Receive retest results');

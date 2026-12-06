@@ -120,7 +120,7 @@ async function main() {
       await page.waitForFunction(() => document.querySelectorAll('.history-item').length < 50);
       await page.fill('#historySearch', '');
       await page.waitForFunction(count => document.querySelectorAll('.history-item').length === count, count);
-      await page.selectOption('#historySort', iteration % 2 ? 'updated' : 'created');
+      await choose('historySort', iteration % 2 ? 'updated' : 'created');
       await page.click('#historySelectionExit');
       await page.waitForFunction(() => !document.querySelector('[data-history-select]'));
       assert.equal(await page.locator('#historyModal').isVisible(), true);

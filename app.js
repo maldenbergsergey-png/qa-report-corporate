@@ -6032,11 +6032,25 @@ function historyDate(value, label) {
     ? `<time datetime="${date.toISOString()}" title="${escapeHtml(date.toLocaleString("ru-RU"))}">${escapeHtml(date.toLocaleString("ru-RU", { day: "2-digit", month: "2-digit", year: "2-digit", hour: "2-digit", minute: "2-digit" }))}</time>` : '<span>—</span>'}</span>`;
 }
 
-function positionHistoryPopover(menu, trigger) {
-  const anchor = trigger.getBoundingClientRect(), bounds = menu.getBoundingClientRect();
-  menu.__anchorTop = anchor.top;
-  menu.style.left = `${Math.max(8, Math.min(innerWidth - bounds.width - 8, anchor.right - bounds.width))}px`;
-  menu.style.top = `${anchor.bottom + bounds.height + 6 <= innerHeight - 8 ? anchor.bottom + 6 : Math.max(8, anchor.top - bounds.height - 6)}px`;
+function positionHistoryPopover(panel, trigger) {
+  const anchor = trigger.getBoundingClientRect();
+  const dialog = elements.historyModal.querySelector(".history-modal").getBoundingClientRect();
+  const gutter = 8;
+  const gap = 6;
+  const topLimit = Math.max(gutter, dialog.top + gutter);
+  const bottomLimit = Math.min(innerHeight, dialog.bottom) - gutter;
+  const leftLimit = Math.max(gutter, dialog.left + gutter);
+  const rightLimit = Math.min(innerWidth, dialog.right) - gutter;
+  const below = Math.max(0, bottomLimit - anchor.bottom - gap);
+  const above = Math.max(0, anchor.top - gap - topLimit);
+  panel.style.maxWidth = `${rightLimit - leftLimit}px`;
+  panel.style.maxHeight = `${bottomLimit - topLimit}px`;
+  const openBelow = panel.offsetHeight <= below || below >= above;
+  panel.style.maxHeight = `${openBelow ? below : above}px`;
+  const left = panel.matches(".history-filter-popover") ? anchor.left : anchor.right - panel.offsetWidth;
+  panel.style.left = `${Math.max(leftLimit, Math.min(rightLimit - panel.offsetWidth, left))}px`;
+  panel.style.top = `${openBelow ? anchor.bottom + gap : anchor.top - gap - panel.offsetHeight}px`;
+  panel.__anchorTop = anchor.top;
 }
 
 function createHistoryPopover(trigger, content, hover = false) {
@@ -6063,7 +6077,10 @@ function createHistoryPopover(trigger, content, hover = false) {
   const close = () => { timer = setTimeout(() => {
     if (document.activeElement !== trigger && panel.matches(":popover-open")) panel.hidePopover();
   }, 160); };
-  trigger.addEventListener("click", open);
+  trigger.addEventListener("click", () => {
+    if (!hover && panel.matches(":popover-open")) closeHistoryActionMenus({ restoreFocus: true });
+    else open();
+  });
   if (hover) {
     trigger.addEventListener("pointerenter", () => { if (matchMedia("(hover: hover)").matches) open(); });
     trigger.addEventListener("pointerleave", close);
@@ -6261,7 +6278,7 @@ async function renderHistoryList({ showLoading = false, saveSnapshot = false, re
   const availableIds = new Set(reports.map(report => report.id));
   for (const id of selectedHistoryReportIds) if (!availableIds.has(id)) selectedHistoryReportIds.delete(id);
   historyFilteredReports = filtered;
-  elements.historyUsage.textContent = `${historyHasFilters() ? `Показано: ${filtered.length} из ${reports.length}` : `Всего: ${reports.length}`} · В этом браузере`;
+  elements.historyUsage.textContent = historyHasFilters() ? `Показано: ${filtered.length} из ${reports.length}` : `Всего: ${reports.length}`;
   elements.historyList.innerHTML = "";
   updateHistorySelectionUi();
   if (!filtered.length) {
@@ -6277,7 +6294,10 @@ async function renderHistoryList({ showLoading = false, saveSnapshot = false, re
   filtered.forEach((report) => {
     const item = document.createElement("article");
     item.className = "history-item";
-    item.classList.toggle("current", report.id === draft.reportId);
+    if (report.id === draft.reportId) {
+      item.classList.add("current");
+      item.setAttribute("aria-current", "true");
+    }
     item.addEventListener("click", event => {
       if (!historySelectionMode || historyDeleting || event.target.closest("input, textarea, button, a, .history-note")) return;
       item.querySelector("[data-history-select]")?.click();
@@ -6292,7 +6312,7 @@ async function renderHistoryList({ showLoading = false, saveSnapshot = false, re
     info.innerHTML = `<div class="history-item-heading"><h3>${escapeHtml(issueLabel)}</h3><span class="history-project-label"${projectStyle} title="${escapeHtml(projectKey || "Без проекта")}">${escapeHtml(projectName)}</span></div><div class="history-item-meta"><div class="history-record-identity"><code>${escapeHtml(publicId)}</code><span class="history-storage"><svg class="ui-icon" role="img" aria-label="В этом браузере"><title>Сохранён в этом браузере</title><use href="#icon-monitor"></use></svg></span></div><span class="history-dates">${historyDatesMarkup(report)}</span></div>`;
     window.QaReportTaskUI.decorateHistory(info.querySelector(".history-item-heading"), report);
     const cloudButton = createSmallButton("", () => historyReportAction(report, () => personalCloud.open()), false, "cloud-upload");
-    cloudButton.className = "history-cloud-button";
+    cloudButton.className = "icon-button history-cloud-button";
     cloudButton.dataset.historyCloud = report.id;
     cloudButton.__report = report;
     info.querySelector(".history-storage").append(cloudButton);
@@ -6324,7 +6344,7 @@ async function renderHistoryList({ showLoading = false, saveSnapshot = false, re
       commentField.focus();
       commentField.setSelectionRange(commentField.value.length, commentField.value.length);
     }, false, "pencil");
-    editNote.className = "history-note-edit";
+    editNote.className = "button button-ghost history-note-edit";
     editNote.title = "Изменить заметку";
     commentField.addEventListener("input", () => {
       editNote.querySelector("span").textContent = commentField.value || "Добавить заметку";
@@ -6361,7 +6381,9 @@ async function renderHistoryList({ showLoading = false, saveSnapshot = false, re
       } catch (error) { showToast(`Не удалось открыть отчёт: ${error.message}`, 9000); }
       finally { openButton.disabled = false; }
     }, false, "eye");
+    openButton.classList.add("history-open-button");
     const aiButton = createSmallButton("AI", () => {}, false, "robot");
+    aiButton.classList.remove("button-ghost");
     aiButton.setAttribute("data-history-ai", report.id);
     aiButton.setAttribute("aria-label", `Приём результатов от ИИ для ${issueLabel}, ${publicId}`);
     aiButton.setAttribute("aria-haspopup", "dialog");
@@ -6452,7 +6474,7 @@ function closeHistoryActionMenus({ restoreFocus = false } = {}) {
 function createHistoryMoreMenu(report, controls) {
   const group = document.createElement("div"); group.className = "history-more";
   const trigger = document.createElement("button");
-  trigger.type = "button"; trigger.className = "history-more-button";
+  trigger.type = "button"; trigger.className = "button history-more-button";
   trigger.title = "Другие действия";
   trigger.setAttribute("aria-label", `Другие действия с отчётом ${reportIssueLabel(report)}`);
   trigger.setAttribute("aria-haspopup", "menu"); trigger.setAttribute("aria-expanded", "false");
@@ -11994,11 +12016,12 @@ elements.undoButton.addEventListener("click", undo);
 elements.redoButton.addEventListener("click", redo);
 elements.historyButton.addEventListener("click", openHistory);
 elements.closeHistoryButton.addEventListener("click", closeHistory);
-elements.historyList.addEventListener("scroll", () => {
+elements.historyModal.addEventListener("scroll", event => {
+  if (event.target !== elements.historyList && !event.target.matches(".history-body")) return;
   const menu = document.querySelector(".history-action-menu:popover-open, .history-details-popover:popover-open");
   // A queued scroll event can arrive just after a visible trigger opens its menu.
   if (menu && Math.abs(menu.__trigger.getBoundingClientRect().top - menu.__anchorTop) >= 1) closeHistoryActionMenus();
-});
+}, true);
 window.addEventListener("resize", () => closeHistoryActionMenus());
 document.addEventListener("pointerdown", event => {
   for (const panel of document.querySelectorAll(".history-details-popover:popover-open")) {

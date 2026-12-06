@@ -6,28 +6,47 @@
     if (className) el.className = className;
     return el;
   };
+  function icon(name, className = "") {
+    const template = document.createElement("template");
+    template.innerHTML = `<svg class="ui-icon ${className}" aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
+    return template.content.firstElementChild;
+  }
+
   function filter(select) {
-    const trigger = node("button", "", `${select.className} history-filter-trigger`);
+    const name = select.getAttribute("aria-label");
+    const sorting = select.dataset.historyFilter === "sort";
+    const trigger = node("button", "", `${select.className} ui-select-trigger history-filter-trigger`);
     trigger.type = "button";
     trigger.id = `${select.id}Button`;
     trigger.setAttribute("aria-haspopup", "dialog");
-    trigger.setAttribute("aria-label", select.getAttribute("aria-label"));
+    trigger.setAttribute("aria-label", name);
+    const label = node("span", "", "ui-select-label");
+    trigger.append(label, icon("chevron-down", "ui-select-chevron"));
     select.hidden = true;
     select.after(trigger);
+
     const content = node("div", "", "history-filter-content");
-    const heading = node("strong", select.getAttribute("aria-label"));
-    const search = node("input");
-    search.type = "search"; search.placeholder = "Найти…";
-    search.setAttribute("aria-label", `Поиск: ${select.getAttribute("aria-label").toLowerCase()}`);
+    const search = sorting ? null : node("input");
+    if (search) {
+      search.type = "search";
+      search.placeholder = "Найти…";
+      search.setAttribute("aria-label", `Поиск: ${name.toLowerCase()}`);
+      const searchField = node("label", "", "field");
+      searchField.append(search);
+      content.append(searchField);
+      search.addEventListener("input", renderOptions);
+    }
     const options = node("div", "", "history-filter-options");
     options.setAttribute("role", "group");
-    options.setAttribute("aria-label", "Варианты фильтра");
-    content.append(heading, search, options);
+    options.setAttribute("aria-label", name);
+    content.append(options);
     const panel = createHistoryPopover(trigger, content);
     panel.classList.add("history-filter-popover");
+    if (sorting) panel.classList.add("history-sort-popover");
     trigger.after(panel);
+
     function renderOptions() {
-      const query = search.value.trim().toLocaleLowerCase();
+      const query = search?.value.trim().toLocaleLowerCase();
       options.replaceChildren();
       for (const option of select.options) {
         if (query && !`${option.textContent} ${option.value}`.toLocaleLowerCase().includes(query)) continue;
@@ -37,30 +56,43 @@
         button.setAttribute("aria-pressed", String(option.selected));
         const text = node("span", option.textContent);
         text.title = option.title || option.textContent;
-        button.append(text, node("span", option.selected ? "✓" : "", "history-filter-check"));
+        button.append(text, icon("check"));
         button.addEventListener("click", () => {
           if (select.disabled) return;
           select.value = option.value;
-          sync();
           closeHistoryActionMenus({ restoreFocus: true });
           select.dispatchEvent(new Event("change", { bubbles: true }));
         });
         options.append(button);
       }
       if (!options.children.length) options.append(node("p", "Ничего не найдено", "history-filter-empty"));
+      if (panel.matches(":popover-open")) positionHistoryPopover(panel, trigger);
     }
+
     function sync() {
-      const label = select.selectedOptions[0]?.textContent || select.options[0]?.textContent || "";
-      trigger.textContent = label;
-      trigger.title = label;
+      const value = select.selectedOptions[0]?.textContent || select.options[0]?.textContent || "";
+      label.textContent = value;
+      trigger.title = value;
       trigger.disabled = select.disabled;
-      trigger.setAttribute("aria-label", `${select.getAttribute("aria-label")}: ${label}`);
-      trigger.dataset.filtered = String(Boolean(select.value));
+      trigger.setAttribute("aria-label", `${name}: ${value}`);
+      trigger.dataset.filtered = String(!sorting && Boolean(select.value));
       if (panel.matches(":popover-open")) renderOptions();
     }
-    trigger.addEventListener("click", () => { search.value = ""; renderOptions(); search.focus(); });
+
+    trigger.addEventListener("click", () => {
+      if (!panel.matches(":popover-open")) return;
+      if (search) search.value = "";
+      renderOptions();
+      (search || (options.querySelector('[aria-pressed="true"]') || options.querySelector('button')))?.focus({ preventScroll: true });
+    });
+    trigger.addEventListener("keydown", event => {
+      if (!["ArrowDown", "ArrowUp"].includes(event.key)) return;
+      event.preventDefault();
+      if (!panel.matches(":popover-open")) trigger.click();
+      options.querySelector(event.key === "ArrowDown" ? "button:first-child" : "button:last-child")?.focus();
+    });
     select.addEventListener("change", sync);
-    document.getElementById("historyResetFilters").addEventListener("click", sync);
+    if (!sorting) document.getElementById("historyResetFilters").addEventListener("click", sync);
     new MutationObserver(sync).observe(select, { childList: true, subtree: true, attributes: true });
     panel.addEventListener("keydown", event => {
       if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key) || event.target === search && !event.key.startsWith("Arrow")) return;
@@ -73,7 +105,6 @@
         : (index + (event.key === "ArrowDown" ? 1 : -1) + items.length) % items.length;
       items[next].focus();
     });
-    search.addEventListener("input", renderOptions);
     sync();
   }
   function ai(report, trigger) {
@@ -84,7 +115,8 @@
     const content = node("div", "", "history-ai-content");
     const heading = node("div", "", "history-ai-heading");
     heading.append(node("strong", "Приём от ИИ"));
-    const close = node("button", "×", "icon-button");
+    const close = node("button", "", "icon-button");
+    close.append(icon("x"));
     close.type = "button"; close.setAttribute("aria-label", "Закрыть приём результатов");
     close.addEventListener("click", () => closeHistoryActionMenus({ restoreFocus: true }));
     heading.append(close);
@@ -143,6 +175,7 @@
     copy.addEventListener("click", () => run(() => window.QaLocalImport.copy(report.id)));
     stop.addEventListener("click", () => run(() => window.QaLocalImport.stop(report.id)));
     trigger.addEventListener("click", () => {
+      if (!panel.matches(":popover-open")) return;
       panel.__update();
       window.QaLocalImport.syncSessions().then(() => panel.__update());
     });

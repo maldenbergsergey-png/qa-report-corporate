@@ -31,7 +31,7 @@ for (const file of ["app.js", "server.js"]) {
 
 function element() {
   return {
-    children: [], value: "", textContent: "", dataset: {}, classList: { toggle() {}, contains() { return false; } },
+    children: [], value: "", textContent: "", dataset: {}, classList: { add() {}, remove() {}, toggle() {}, contains() { return false; } },
     set innerHTML(value) { this.html = value; this.children = []; },
     get innerHTML() { return this.html || ""; },
     append(...items) { this.children.push(...items); },

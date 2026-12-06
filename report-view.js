@@ -509,30 +509,107 @@
     let lastOverviewScroll = 0;
     let collapseOverviewAfter = 0;
     let manuallyCollapsedOverview = false;
+    let overviewMotion;
+    const reducedMotion = root.matchMedia?.("(prefers-reduced-motion: reduce)");
 
     function deferOverviewCollapse() {
       collapseOverviewAfter = Math.max(scrollport.scrollTop, overview.offsetHeight + 16) + 48;
     }
 
-    function setOverviewExpanded(expanded, preservePosition = true) {
-      if (!hasOverview) return;
-      const before = scrollport.getBoundingClientRect().top;
-      const scrollTop = scrollport.scrollTop;
+    function updateOverviewDisclosure(expanded) {
       if (!expanded && overview.contains(document.activeElement)) toggle.focus({ preventScroll: true });
-      overview.hidden = !expanded;
       toggle.setAttribute("aria-expanded", String(expanded));
       toggle.title = expanded ? "Свернуть сведения об отчёте" : "Показать сведения об отчёте";
+    }
+
+    function stopOverviewMotion() {
+      if (!overviewMotion) return;
+      cancelAnimationFrame(overviewMotion.frame);
+      overviewMotion.animation.cancel();
+      overviewMotion = undefined;
+      overview.inert = false;
+    }
+
+    function setOverviewExpanded(expanded, preservePosition = true) {
+      if (!hasOverview) return;
+      const checklist = scrollport.firstElementChild || scrollport;
+      const before = checklist.getBoundingClientRect().top;
+      updateOverviewDisclosure(expanded);
+      overview.hidden = !expanded;
+      stopOverviewMotion();
       if (preservePosition) {
-        // Compensate for the changed viewport so the current checklist point stays in place.
-        scrollport.scrollTop = scrollTop + scrollport.getBoundingClientRect().top - before;
+        // Include the space behind the toolbar that appears when the overview is hidden.
+        scrollport.scrollTop += checklist.getBoundingClientRect().top - before;
       }
       lastOverviewScroll = scrollport.scrollTop;
       if (expanded) deferOverviewCollapse();
       onLayout();
     }
 
+    function animateOverview(expanded) {
+      if (reducedMotion?.matches || !overview.animate) {
+        setOverviewExpanded(expanded, !expanded);
+        return;
+      }
+
+      updateOverviewDisclosure(expanded);
+      overview.inert = !expanded;
+      if (overviewMotion) {
+        overviewMotion.expanded = expanded;
+        overviewMotion.animation.reverse();
+        if (expanded) deferOverviewCollapse();
+        return;
+      }
+
+      if (expanded) {
+        overview.hidden = false;
+        deferOverviewCollapse();
+      }
+      // Move the table's top edge with the panel while keeping its content at its natural size.
+      const gap = parseFloat(getComputedStyle(overview.parentElement).rowGap) || 0;
+      const open = { marginBlockEnd: "0px", opacity: 1 };
+      const closed = { marginBlockEnd: `${-overview.offsetHeight - gap}px`, opacity: 0 };
+      const animation = overview.animate(expanded ? [closed, open] : [open, closed], {
+        duration: 230, easing: "cubic-bezier(0.4, 0, 0.2, 1)", fill: "both",
+      });
+      const motion = { expanded, animation, frame: undefined };
+      overviewMotion = motion;
+      let previousTop = scrollport.getBoundingClientRect().top;
+      let previousScroll = scrollport.scrollTop;
+      let scrollRemainder = 0;
+
+      function anchorChecklist() {
+        const top = scrollport.getBoundingClientRect().top;
+        if (!motion.expanded) {
+          const maximum = scrollport.scrollHeight - scrollport.clientHeight;
+          const current = scrollport.scrollTop;
+          // The growing viewport can already have moved the scroll position at the bottom.
+          const beforeResize = current >= maximum ? Math.max(current, previousScroll) : current;
+          const target = Math.max(0, Math.min(maximum, beforeResize + top - previousTop + scrollRemainder));
+          scrollport.scrollTop = target;
+          lastOverviewScroll = scrollport.scrollTop;
+          // Carry subpixel movement forward on browsers that round scrollTop.
+          scrollRemainder = target - lastOverviewScroll;
+        }
+        previousScroll = scrollport.scrollTop;
+        previousTop = top;
+      }
+
+      function animateFrame() {
+        anchorChecklist();
+        motion.frame = requestAnimationFrame(animateFrame);
+      }
+
+      motion.frame = requestAnimationFrame(animateFrame);
+      animation.onfinish = () => {
+        if (overviewMotion !== motion) return;
+        anchorChecklist();
+        setOverviewExpanded(motion.expanded, !motion.expanded);
+      };
+    }
+
     toggle.addEventListener("click", () => {
-      const expanded = overview.hidden;
+      const expanded = overviewMotion ? !overviewMotion.expanded : overview.hidden;
       manuallyCollapsedOverview = !expanded;
       if (!expanded && pinned) setOverviewPinned(false);
       setOverviewExpanded(expanded);
@@ -554,13 +631,13 @@
     scrollport.addEventListener("scroll", () => {
       const top = scrollport.scrollTop;
       if (!hasOverview || pinned) { lastOverviewScroll = top; return; }
-      if (overview.hidden) {
+      if (overviewMotion ? !overviewMotion.expanded : overview.hidden) {
         if (top > lastOverviewScroll + 1) manuallyCollapsedOverview = false;
-        if (!manuallyCollapsedOverview && top <= 1 && lastOverviewScroll > top) setOverviewExpanded(true);
+        if (!manuallyCollapsedOverview && top <= 1 && lastOverviewScroll > top) animateOverview(true);
       } else if (top > lastOverviewScroll && top > collapseOverviewAfter &&
         !(view.classList.contains("keyboard-navigation") && overview.contains(document.activeElement))) {
         // Only collapse after enough travel to preserve the point's on-screen position.
-        setOverviewExpanded(false);
+        animateOverview(false);
       }
       lastOverviewScroll = scrollport.scrollTop;
     }, { passive: true });
@@ -572,6 +649,7 @@
     sizeObserver.observe(overview);
     return {
       reset(available) {
+        stopOverviewMotion();
         hasOverview = available;
         manuallyCollapsedOverview = false;
         lastOverviewScroll = scrollport.scrollTop;

@@ -177,6 +177,70 @@ async function verifyFilter(page, { filterId, countId, headingId, expectedTotal 
   await expectCount(1);
 }
 
+async function verifyOverviewMotion(page, selector) {
+  await page.emulateMedia({ reducedMotion: 'no-preference' });
+  const tallRows = await page.addStyleTag({ content: `${selector} .report-table tbody td { height: 160px; }` });
+  const view = page.locator(selector);
+  const result = await view.evaluate(async root => {
+    const overview = root.querySelector('.report-overview');
+    const toggle = root.querySelector('.overview-toggle');
+    const checklist = root.querySelector('.report-content');
+    const firstSection = checklist.firstElementChild;
+    const nextFrame = () => new Promise(resolve => requestAnimationFrame(resolve));
+    const panelOpacity = () => Number(getComputedStyle(overview).opacity);
+    const read = () => ({ frame: checklist.getBoundingClientRect().top, section: firstSection.getBoundingClientRect().top,
+      opacity: panelOpacity(), scroll: checklist.scrollTop });
+
+    root.querySelector('.preview-filter-reset, #report-filter-reset').click();
+    if (overview.hidden) toggle.click();
+    checklist.focus({ preventScroll: true });
+    checklist.scrollTop = 0;
+    await nextFrame();
+    await nextFrame();
+
+    checklist.scrollTop = checklist.scrollHeight;
+    const expanded = read();
+    const closing = [];
+    for (let i = 0; i < 60 && !overview.hidden; i++) {
+      await nextFrame();
+      closing.push(read());
+    }
+    const closed = read();
+    const collapsed = overview.hidden;
+
+    checklist.scrollTop = 0;
+    const opening = [];
+    for (let i = 0; i < 60; i++) {
+      await nextFrame();
+      if (overview.hidden) continue;
+      opening.push(read());
+      if (!overview.getAnimations().length) break;
+    }
+    return { expanded, closing, closed, collapsed, opening, reopened: !overview.hidden && !overview.inert,
+      disclosed: toggle.getAttribute('aria-expanded') };
+  });
+  const { expanded, closing, closed, opening } = result;
+  const intermediate = frames => frames.some(frame => frame.opacity > 0 && frame.opacity < 1 &&
+    frame.frame < expanded.frame && frame.frame > closed.frame);
+  assert.equal(result.collapsed, true, `The panel finishes collapsing after scrolling to ${expanded.scroll}px`);
+  assert.ok(intermediate(closing), 'The panel fades and the table moves through intermediate positions while collapsing');
+  const drift = Math.max(...closing.map(frame => Math.abs(frame.section - expanded.section)));
+  assert.ok(drift < 3, `The checklist stays anchored even at the bottom (shift: ${drift}px)`);
+  assert.ok(intermediate(opening), 'The panel and table transition while returning to the top');
+  assert.equal(result.reopened, true);
+  assert.equal(result.disclosed, 'true');
+  assert.equal(opening.at(-1).scroll, 0);
+
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await view.locator('.report-content').evaluate(async checklist => {
+    checklist.scrollTop = checklist.scrollHeight;
+    await new Promise(resolve => requestAnimationFrame(resolve));
+  });
+  assert.equal(await view.locator('.report-overview').evaluate(overview => overview.hidden && !overview.getAnimations().length), true);
+  await page.emulateMedia({ reducedMotion: null });
+  await tallRows.evaluate(node => node.remove());
+}
+
 async function main() {
   const browser = await chromium.launch({ headless: process.env.QA_REPORT_HEADED !== '1',
     channel: process.env.QA_REPORT_BROWSER || undefined, args: ['--force-renderer-accessibility'] });
@@ -207,6 +271,7 @@ async function main() {
     await page.setViewportSize({ width: 1460, height: 900 });
     await page.waitForFunction(() => document.querySelector('#previewModal .preview-toolbar-settings').hidden);
     await verifyFilter(page, { filterId: '#previewFilter', countId: '#previewModal .counts', headingId: '#previewTitle' });
+    await verifyOverviewMotion(page, '#previewModal');
     await page.goto(`${origin}/shared-report/${reportId}#${'A'.repeat(43)}`);
     await page.locator('#report').waitFor({ state: 'visible' });
     const sharedSelectors = { filterId: '#report-filter', countId: '#report-count', headingId: '#report-title' };
@@ -226,7 +291,8 @@ async function main() {
       fs.mkdirSync(process.env.QA_REPORT_SCREENSHOTS, { recursive: true });
       await page.screenshot({ path: path.join(process.env.QA_REPORT_SCREENSHOTS, 'report-filter.png') });
     }
-    console.log('Report toolbar passed: status filter, sorting, mobile and keyboard');
+    await verifyOverviewMotion(page, '#report');
+    console.log('Report toolbar passed: status filter, sorting, mobile, keyboard and overview motion');
   } finally { await browser.close(); }
 }
 main().catch(error => { console.error(error); process.exitCode = 1; });

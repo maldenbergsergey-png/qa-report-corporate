@@ -35,9 +35,9 @@ function publicationChanges(before, after) {
   const fieldValue = (report, field) => field === "intro" ? content(report.intro) :
     field === "defaultStatuses" ? [...(report.defaultStatuses || [])].sort() : report[field] || "";
   const changes = [];
-  const add = (place, detail) => changes.push([place, detail]);
+  const add = (place, detail, kind = "changed") => changes.push([place, detail, kind]);
   for (const [field, label] of Object.entries({ title: "Название", issueUrl: "Задача", environment: "Окружение",
-    overallStatus: "Итог проверки", taskInfo: "Сведения о задаче", defaultStatuses: "Фильтр статусов", intro: "Описание отчёта" })) {
+    overallStatus: "Итог проверки", taskInfo: "Сведения о задаче", defaultStatuses: "Статусы при открытии отчёта", intro: "Описание отчёта" })) {
     if (!same(fieldValue(before, field), fieldValue(after, field))) {
       const value = field === "intro" ? after.intro?.text : field === "defaultStatuses" ? (after.defaultStatuses?.join(", ") || "Все статусы") :
         field === "taskInfo" ? after.taskInfo?.summary : after[field];
@@ -46,24 +46,49 @@ function publicationChanges(before, after) {
   }
   const oldSections = index(before.sections), newSections = index(after.sections);
   const commonOrder = (items, other) => items.filter(item => other.has(item.id)).map(item => item.id);
-  if (!same(commonOrder(before.sections, newSections), commonOrder(after.sections, oldSections))) add("Отчёт", "Изменён порядок разделов");
+  if (!same(commonOrder(before.sections, newSections), commonOrder(after.sections, oldSections))) {
+    add("Отчёт", "Новый порядок разделов — " + after.sections.map((section, i) => section.title || "Раздел " + (i + 1)).join(", "));
+  }
   for (const [i, section] of after.sections.entries()) {
     const old = oldSections.get(section.id);
     const title = section.title || "Раздел " + (i + 1);
-    if (!old) add(title, "Добавлен раздел");
+    if (!old) add(title, "Добавлен раздел", "added");
     else if (old.title !== section.title) add(title, "Изменено название раздела");
-    if (old && !same(old.columns, section.columns)) add(title, "Изменены столбцы: " + section.columns.map(col => col.label).join(", "));
+    if (old && !same(old.columns, section.columns)) {
+      const previous = index(old.columns), current = index(section.columns);
+      for (const [position, column] of section.columns.entries()) {
+        const oldColumn = previous.get(column.id);
+        const location = `Столбец ${position + 1} «${column.label}»`;
+        if (!oldColumn) add(title, location, "added");
+        else if (oldColumn.label !== column.label) add(title, `Новое название столбца ${position + 1} — ${column.label}`);
+      }
+      for (const [position, column] of old.columns.entries()) {
+        if (!current.has(column.id)) add(title, `Убран столбец с позиции ${position + 1}`, "removed");
+      }
+      if (!same(commonOrder(old.columns, current), commonOrder(section.columns, previous))) {
+        add(title, "Новый порядок столбцов — " + section.columns.map(col => col.label).join(", "));
+      }
+    }
     const oldRows = index(old?.rows || []), newRows = index(section.rows);
-    if (old && !same(commonOrder(old.rows, newRows), commonOrder(section.rows, oldRows))) add(title, "Изменён порядок пунктов");
+    if (old && !same(commonOrder(old.rows, newRows), commonOrder(section.rows, oldRows))) {
+      const previousOrder = commonOrder(old.rows, newRows);
+      let commonPosition = 0;
+      for (const [position, row] of section.rows.entries()) {
+        if (!oldRows.has(row.id)) continue;
+        if (previousOrder[commonPosition++] !== row.id) {
+          add(title, `Пункт ${row.number || position + 1} перемещён на позицию ${position + 1}`);
+        }
+      }
+    }
     for (const [j, row] of section.rows.entries()) {
       const prev = oldRows.get(row.id);
       const place = title + " · Пункт " + (row.number || (i + 1) + "." + (j + 1));
       if (!prev) {
-        const name = excerpt(row.cells?.[section.columns[0]?.id]?.text);
-        add(place, name ? "Добавлен пункт — " + name : "Добавлен пункт");
+        const firstText = section.columns.map(column => row.cells?.[column.id]?.text).find(value => value?.trim());
+        add(place, firstText ? excerpt(firstText) : "Новый пункт · " + row.status, "added");
         continue;
       }
-      if (prev.number !== row.number) add(place, "Изменён номер пункта");
+      if (prev.number !== row.number) add(place, "Новый номер — " + (row.number || (i + 1) + "." + (j + 1)));
       if (prev.status !== row.status) add(place, "Статус — " + row.status);
       const bugs = row.bugs || [];
       if (!same(prev.bugs || [], bugs)) add(place, bugs.length ? "Связанные дефекты — " + bugs.map(bug => bug.key || bug.issueUrl).join(", ") : "Убраны связанные дефекты");
@@ -71,19 +96,23 @@ function publicationChanges(before, after) {
         const cell = content(row.cells?.[column.id]), previous = content(prev.cells?.[column.id]);
         if (same(previous, cell)) continue;
         const label = column.label || "Ячейка";
-        if (previous.text !== cell.text) {
+        const textChanged = previous.text !== cell.text;
+        const filesChanged = !same(previous.attachments, cell.attachments);
+        if (textChanged) {
           const value = excerpt(cell.text, previous.text);
-          add(place, label + (value ? " — " + value : " — текст удалён"));
-        } else if (!same(previous.attachments, cell.attachments)) add(place, label + " — изменены вложения");
-        else add(place, label + " — изменилось оформление или содержимое");
+          if (value) add(place, (previous.text ? "Изменено" : "Заполнено") + ` поле «${label}» — ${value}`);
+          else add(place, `Удалён текст из поля «${label}»`, "removed");
+        }
+        if (filesChanged) add(place, label + " — изменены вложения");
+        if (!textChanged && !filesChanged) add(place, label + " — изменилось оформление или содержимое");
       }
     }
     for (const [j, row] of (old?.rows || []).entries()) {
-      if (!newRows.has(row.id)) add(title, "Убран пункт " + (row.number || String(j + 1)));
+      if (!newRows.has(row.id)) add(title, "Убран пункт " + (row.number || String(j + 1)), "removed");
     }
   }
   for (const [i, section] of before.sections.entries()) {
-    if (!newSections.has(section.id)) add("Отчёт", "Убран раздел " + (i + 1) + " · пунктов: " + section.rows.length);
+    if (!newSections.has(section.id)) add("Отчёт", "Убран раздел " + (i + 1) + " · пунктов: " + section.rows.length, "removed");
   }
   return changes;
 }
@@ -192,7 +221,7 @@ function create(db) {
     const items = publicationChanges(parse(previous.snapshot_json), parse(current.snapshot_json));
     const files = raw => parse(raw).map(({ id, name, type, size, sha256 }) => [id, name, type, size, sha256])
       .sort(([a], [b]) => a.localeCompare(b));
-    if (JSON.stringify(files(current.manifest_json)) !== JSON.stringify(files(previous.manifest_json))) items.push(["Отчёт", "Изменились вложения"]);
+    if (JSON.stringify(files(current.manifest_json)) !== JSON.stringify(files(previous.manifest_json))) items.push(["Отчёт", "Изменились вложения", "changed"]);
     return items.length ? { version, at: current.recorded_at, items } : { version };
   }
 

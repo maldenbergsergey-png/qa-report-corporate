@@ -100,17 +100,27 @@ async function checkReader(page) {
     await page.goto(f.origin + "/shared-report/" + pub.id + "#" + pub.readToken);
     await page.waitForSelector("tbody tr");
     assert.ok(await page.locator("#publication-update").isHidden());
+    const toolbar = page.locator("#report > .toolbar");
+    const headerHeight = (await toolbar.boundingBox()).height;
     const changed = snapshot("Обновлённая проверка");
+    changed.sections[0].columns.push({ id: "extra", label: "Новый столбец" });
     assert.equal((await create(changed, update)).status, 200);
     // The viewer missed an intermediate version.
     changed.sections[0].rows.push({ id: "added", number: "1.3", status: "OK", cells: { check: { text: "Добавленная проверка" } } });
     assert.equal((await create(changed, update)).status, 200);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    const notice = page.locator("#publication-update");
+    await notice.waitFor();
+    assert.equal((await toolbar.boundingBox()).height, headerHeight);
+    assert.ok((await notice.boundingBox()).y >= (await toolbar.boundingBox()).y + headerHeight);
     await page.click("#publication-changes-open");
     const dialog = page.locator("#publication-changes");
     await page.setViewportSize({ width: 390, height: 844 });
     assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth));
+    assert.deepEqual(await dialog.locator("h3").allTextContents(), ["Добавлено", "Изменено", "Удалено"]);
+    assert.ok(await dialog.getByText("Столбец 2 «Новый столбец»").isVisible());
     const detail = await dialog.innerText();
+    await dialog.screenshot({ path: require("node:path").join(require("node:os").tmpdir(), "qa-reader-checklist-changes.png") });
     for (const text of ["Чек-лист обновлён", "1.1", "Обновлённая проверка", "Убран пункт 1.2", "Добавленная проверка"]) assert.ok(detail.includes(text), text);
     for (const text of ["Старый текст", "Удалённое содержимое"]) assert.ok(!detail.includes(text));
     const next = (await changes("base=" + base)).data.edition;
@@ -120,6 +130,16 @@ async function checkReader(page) {
     await page.click("#publication-changes-open");
     assert.ok(await page.locator("#publication-refresh").isHidden());
     await dialog.getByRole("button", { name: "Закрыть" }).click();
+    assert.ok(await notice.isVisible());
+    await notice.screenshot({ path: require("node:path").join(require("node:os").tmpdir(), "qa-reader-update-notice.png") });
+    await page.click("#publication-update-dismiss");
+    await page.reload();
+    await page.locator("#report").waitFor();
+    assert.ok(await notice.isHidden());
+    changed.environment = "Android 15";
+    assert.equal((await create(changed, update)).status, 200);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await notice.waitFor();
     // An update affecting only a source fingerprint creates no visible diff.
     changed.sections[0].rows[0].sourceHash = "1:a:b:1";
     assert.equal((await create(changed, update)).status, 200);

@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="/checklist-tags.css?v=20&amp;view=shared" />
     <link rel="stylesheet" href="/report-view.css?v=20&amp;view=shared" />
     <link rel="stylesheet" href="/status-palette.css?v=2&amp;view=shared" />
-    <link rel="stylesheet" href="/shared-report.css?v=55&amp;view=shared" />
+    <link rel="stylesheet" href="/shared-report.css?v=56&amp;view=shared" />
     <link rel="stylesheet" href="/dialog-controls.css?v=2&amp;view=shared" />
     <link rel="stylesheet" href="/mcp-settings.css?v=6&amp;view=shared" />
     <link rel="stylesheet" href="/ui-radius.css?v=1&amp;view=shared" />
@@ -30,7 +30,7 @@
     <script src="/shared-mcp-setup.js?v=8&amp;view=shared" defer></script>
     <script src="/retest.js?v=6&amp;view=shared" defer></script>
     <script src="/ui-select.js?v=3&amp;view=shared" defer></script>
-    <script src="/shared-report.js?v=66&amp;view=shared" defer></script>
+    <script src="/shared-report.js?v=67&amp;view=shared" defer></script>
   </head>
   <body class="qa-ui">
     <main>
@@ -86,13 +86,14 @@
                       </summary>
                       <div class="toolbar-popover report-filter-panel">
                         <div id="retest-filter-controls" hidden>
-                          <select id="report-filter-source" aria-label="Отбирать пункты по">
-                            <option value="original">Исходный статус</option>
-                            <option value="retest">Результат ретеста</option>
-                          </select>
-                          <label><input type="checkbox" id="hide-retest-ok"> Скрыть OK ретеста</label>
+                          <div class="settings-tabs" id="report-filter-source" role="group" aria-label="По какому статусу отбирать пункты">
+                            <button class="settings-tab" type="button" value="original" aria-pressed="true">Статус в чек-листе</button>
+                            <button class="settings-tab" type="button" value="retest" aria-pressed="false">Результат ретеста</button>
+                          </div>
+                          <label><input type="checkbox" id="hide-retest-ok"><span>Скрывать пункты с OK на ретесте</span></label>
+                          <p id="retest-filter-feedback" aria-live="polite" hidden></p>
                         </div>
-                        <button type="button" id="report-filter-reset">Все пункты</button>
+                        <button type="button" id="report-filter-reset">Сбросить фильтр</button>
                         <fieldset id="report-filter-options" aria-label="Статусы проверки"></fieldset>
                       </div>
                     </details>
@@ -155,12 +156,15 @@
               </div>
             </div>
           </div>
-          <div id="publication-update" hidden>
+          <div id="reply-comment-toolbar" class="reply-comment-toolbar" role="toolbar" aria-label="Форматирование комментария" hidden></div>
+        </header>
+        <aside id="publication-update" aria-label="Обновление чек-листа" hidden>
+          <div>
             <span id="publication-update-date" aria-live="polite"></span>
             <button type="button" id="publication-changes-open" aria-haspopup="dialog">Посмотреть изменения</button>
           </div>
-          <div id="reply-comment-toolbar" class="reply-comment-toolbar" role="toolbar" aria-label="Форматирование комментария" hidden></div>
-        </header>
+          <button type="button" class="icon-button" id="publication-update-dismiss" aria-label="Скрыть уведомление" title="Скрыть уведомление"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18"/></svg></button>
+        </aside>
         <div class="shared-workspace">
           <div class="report-document">
             <section class="report-overview" id="report-overview" aria-label="Сведения об отчёте" hidden>
@@ -209,9 +213,12 @@
       </div>
     </main>
     <dialog id="publication-changes" aria-labelledby="publication-changes-title">
-      <header class="point-snapshot-header"><h2 id="publication-changes-title">Изменения чек-листа</h2></header>
-      <div class="point-snapshot-body" tabindex="0"><p id="publication-changes-date"></p><dl></dl></div>
-      <form method="dialog" class="point-snapshot-footer"><button type="button" id="publication-refresh" hidden>Открыть обновлённый отчёт</button><button autofocus>Закрыть</button></form>
+      <header class="modal-header">
+        <div><h2 id="publication-changes-title">Изменения чек-листа</h2><p id="publication-changes-date"></p></div>
+        <form method="dialog"><button class="icon-button" aria-label="Закрыть" autofocus><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="m6 6 12 12m0-12L6 18"/></svg></button></form>
+      </header>
+      <div class="publication-changes-body" tabindex="0" role="region" aria-label="Список изменений"></div>
+      <footer class="modal-footer" hidden><button class="button button-primary" type="button" id="publication-refresh" hidden>Открыть обновлённый отчёт</button></footer>
     </dialog>
     <dialog id="point-snapshot-dialog" aria-labelledby="point-snapshot-title">
       <header class="point-snapshot-header"><h2 id="point-snapshot-title">Снимок пункта</h2></header>

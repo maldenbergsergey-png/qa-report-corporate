@@ -63,7 +63,9 @@
   const selectedResults = new Set();
   const filterSource = document.getElementById("report-filter-source");
   const hidePassed = document.getElementById("hide-retest-ok");
-  const filteringResults = () => filterSource.value === "retest";
+  const resultSourceButton = filterSource.querySelector('[value="retest"]');
+  let statusSource = "original";
+  const filteringResults = () => statusSource === "retest";
   const activeStatuses = () => filteringResults() ? selectedResults : selectedStatuses;
   let availableStatuses;
   const counts = document.getElementById("report-count");
@@ -2539,6 +2541,7 @@
     const priority = row => filteringResults() ? statusMeta(resultStatus(row)).rank
       : answers.get(row.key)?.status === "needs_clarification" ? 0 : row.rank;
     let visible = 0;
+    let hiddenPassed = 0;
     let total = 0;
     for (const section of sections) {
       const rows = order.value === "priority"
@@ -2551,7 +2554,10 @@
         const status = filteringResults() ? result : row.status;
         // A save can finish while the tester is still typing in this point.
         const editingComment = document.activeElement?.matches(".retest-comment") && selectedAnswerKey === row.key;
-        const matches = editingComment || ((!selected.size || selected.has(status)) && !(hidePassed.checked && result === "OK"));
+        const inSelection = !selected.size || selected.has(status);
+        const passed = hidePassed.checked && result === "OK";
+        const matches = editingComment || (inSelection && !passed);
+        if (inSelection && passed && !editingComment) hiddenPassed++;
         row.element.hidden = !matches;
         if (section.points.children[index] !== row.element) section.points.insertBefore(row.element, section.points.children[index] || null);
         if (matches) sectionVisible++;
@@ -2561,7 +2567,10 @@
     }
     counts.textContent = `${visible} из ${total}`;
     counts.setAttribute("aria-label", `Показано ${visible} из ${total}`);
-    filterValue.textContent = statusFilterLabel(availableStatuses, selected.size ? selected : null) + (hidePassed.checked ? " · без OK" : "");
+    const feedback = document.getElementById("retest-filter-feedback");
+    feedback.hidden = !hidePassed.checked;
+    feedback.textContent = hidePassed.checked ? `Скрыто по ретесту: ${hiddenPassed}. Показано ${visible} из ${total}.` : "";
+    filterValue.textContent = statusFilterLabel(availableStatuses, selected.size ? selected : null) + (hidePassed.checked ? " · без OK ретеста" : "");
     filterValue.title = [...selected].join(", ");
     filterReset.disabled = !selected.size && !hidePassed.checked;
     for (const input of filterOptions.querySelectorAll("input")) input.checked = selected.has(input.value);
@@ -2580,7 +2589,7 @@
   function rememberReportView() {
     try {
       sessionStorage.setItem(viewStorageKey(), JSON.stringify({ statuses: [...selectedStatuses], order: order.value, answerView,
-        resultRound: resultRound(), source: filterSource.value, results: [...selectedResults], hidePassed: hidePassed.checked }));
+        resultRound: resultRound(), source: statusSource, results: [...selectedResults], hidePassed: hidePassed.checked }));
     } catch {}
   }
 
@@ -2591,7 +2600,7 @@
         order.setValue(saved.order);
         if (["side", "table"].includes(saved.answerView)) answerView = saved.answerView;
         if (resultRound() && saved.resultRound === resultRound()) {
-          filterSource.value = saved.source === "retest" ? "retest" : "original";
+          statusSource = saved.source === "retest" ? "retest" : "original";
           for (const status of saved.results || []) if (Retest.outcomes.includes(status)) selectedResults.add(status);
           hidePassed.checked = saved.hidePassed === true;
         }
@@ -2631,19 +2640,20 @@
     filter.querySelector("summary").focus();
   });
 
-  filterSource.addEventListener("change", () => {
+  filterSource.addEventListener("click", event => {
+    const button = event.target.closest("button");
+    if (!button || statusSource === button.value) return;
+    statusSource = button.value;
     configureStatusFilter();
     applyStatusFilter();
   });
-  hidePassed.addEventListener("change", () => {
-    if (hidePassed.checked) selectedResults.delete("OK");
-    applyStatusFilter();
-  });
+  hidePassed.addEventListener("change", applyStatusFilter);
 
   function configureStatusFilter() {
     const byResult = filteringResults();
     const selected = activeStatuses();
-    const label = filterSource.selectedOptions[0].textContent;
+    for (const button of filterSource.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.value === statusSource));
+    const label = byResult ? resultSourceButton.textContent : "Статус в чек-листе";
     document.getElementById("report-filter-label").textContent = label;
     filterOptions.setAttribute("aria-label", label);
     filter.querySelector(".toolbar-caption").textContent = byResult ? "Ретест:" : "Статусы:";
@@ -2666,7 +2676,6 @@
       input.addEventListener("change", () => {
         if (input.checked) selected.add(status);
         else selected.delete(status);
-        if (byResult && status === "OK" && input.checked) hidePassed.checked = false;
         applyStatusFilter();
       });
       label.append(input, element("span", "", status), element("span", "report-filter-count", String(statusCounts.get(status) || 0)));
@@ -2677,27 +2686,52 @@
 
   function showPublicationChanges(report) {
     if (!report.edition) return;
-    let edition = report.edition, checking = false;
+    let edition = report.edition, knownVersion = edition.version, checking = false;
+    const dismissalKey = "qa-report:shared-update-dismissed:" + reportId;
+    let dismissed;
+    try { dismissed = localStorage.getItem(dismissalKey); } catch {}
     const banner = document.getElementById("publication-update");
     const dialog = document.getElementById("publication-changes");
     const refresh = document.getElementById("publication-refresh");
     const update = () => {
-      banner.hidden = !edition.items?.length;
+      banner.hidden = !edition.items?.length || dismissed === edition.version;
       if (banner.hidden) { if (dialog.open) dialog.close(); return; }
       const text = "Чек-лист обновлён " + formatDate(edition.at);
       document.getElementById("publication-update-date").textContent = text;
       document.getElementById("publication-changes-date").textContent = text;
-      refresh.hidden = edition.version === report.edition.version || workflow?.archived;
+      refresh.hidden = edition.version === report.edition.version || Boolean(workflow?.archived);
+      refresh.parentElement.hidden = refresh.hidden;
     };
     const renderChanges = () => {
-      const list = document.createDocumentFragment();
-      let last;
-      for (const [place, detail] of edition.items || []) {
-        if (last !== place) list.append(element("dt", "", place));
-        last = place;
-        list.append(element("dd", "", detail));
+      const body = dialog.querySelector(".publication-changes-body");
+      body.replaceChildren();
+      const groups = new Map();
+      for (const [place, detail, kind = "legacy"] of edition.items || []) {
+        if (!groups.has(kind)) groups.set(kind, new Map());
+        const places = groups.get(kind);
+        if (!places.has(place)) places.set(place, []);
+        places.get(place).push(detail);
       }
-      dialog.querySelector("dl").replaceChildren(list);
+      for (const [kind, title] of Object.entries({ added: "Добавлено", changed: "Изменено", removed: "Удалено", legacy: "Изменения" })) {
+        const places = groups.get(kind);
+        if (!places) continue;
+        const group = element("section", "publication-change-group");
+        group.dataset.kind = kind;
+        group.append(element("h3", "", title));
+        const list = element("dl");
+        for (const [place, details] of places) {
+          list.append(element("dt", "", place));
+          for (const detail of details) list.append(element("dd", "", detail));
+        }
+        group.append(list);
+        body.append(group);
+      }
+    };
+    document.getElementById("publication-update-dismiss").onclick = () => {
+      dismissed = edition.version;
+      try { localStorage.setItem(dismissalKey, dismissed); } catch {}
+      update();
+      document.querySelector(".toolbar .report-home")?.focus();
     };
     document.getElementById("publication-changes-open").onclick = () => { renderChanges(); dialog.showModal(); };
     refresh.onclick = () => {
@@ -2713,8 +2747,10 @@
       if (document.hidden || checking) return;
       checking = true;
       try {
-        const next = (await (await request("/changes?" + new URLSearchParams({ known: edition.version, base: report.edition.version }))).json()).edition;
-        if (next && next.version !== edition.version) {
+        const next = (await (await request("/changes?" + new URLSearchParams({ known: knownVersion, base: report.edition.version }))).json()).edition;
+        if (next && next.version !== knownVersion) {
+          knownVersion = next.version;
+          if (!next.items?.length) return;
           edition = next;
           update();
           if (dialog.open) renderChanges();
@@ -2814,7 +2850,7 @@
       sections.push({ element: node, points, rows, table, columnCount: labels.length, columnSizing });
     }
     document.getElementById("retest-filter-controls").hidden = !resultRound();
-    if (workflow?.phase === "corrections" && resultRound()) filterSource.options[1].textContent = "Результат прошлого ретеста";
+    if (workflow?.phase === "corrections" && resultRound()) resultSourceButton.textContent = "Ретест " + resultRound();
     const defaults = workflow?.handoff?.corrections ? [] : report.defaultStatuses || [];
     for (const status of loadReportView(defaults)) selectedStatuses.add(statusKey(status));
     const focusPoint = new URL(location.href).searchParams.get("focusPoint");

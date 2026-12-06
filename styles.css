@@ -658,27 +658,10 @@ body.focus-mode-active .floating-help-button {
   outline-offset: 2px;
 }
 
-.toolbar-format-select {
-  position: relative;
-}
-
-.toolbar-format-select .toolbar-chevron {
-  position: absolute;
-  inset-inline-end: 10px;
-  top: 50%;
-  width: 14px;
-  height: 14px;
-  color: var(--ink);
-  transform: translateY(-50%);
-  pointer-events: none;
-}
-
 .editor-toolbar select {
   display: block;
   min-width: 172px;
-  padding: 0 30px 0 10px;
-  appearance: none;
-  -webkit-appearance: none;
+  padding: 0 10px;
   background-color: transparent;
   background-clip: padding-box;
   cursor: pointer;
@@ -1470,38 +1453,16 @@ body.focus-mode-active .floating-help-button {
   box-shadow: inset 0 0 0 2px var(--primary);
 }
 
+.status-select-control { display: block; margin: 10px 7px; }
+
 .status-select {
-  width: calc(100% - 14px);
+  width: 100%;
   min-height: 34px;
-  margin: 10px 7px;
-  padding: 0 24px 0 9px;
+  padding: 0 10px;
   border: 0;
-  border-radius: 5px;
-  outline: 0;
   font-size: 11px;
   font-weight: 800;
 }
-
-.status-select:focus {
-  box-shadow: 0 0 0 2px rgba(12, 102, 228, 0.24);
-}
-
-.status-select-control { position: relative; display: block; margin: 10px 7px; }
-.status-select-control .status-select {
-  display: block; width: 100%; margin: 0; padding: 0 36px 0 10px;
-  appearance: none; -webkit-appearance: none; text-overflow: ellipsis;
-}
-.status-select-chevron {
-  position: absolute; top: 50%; right: 10px; width: 16px; height: 16px;
-  transform: translateY(-50%); color: var(--qa-muted); pointer-events: none;
-}
-.status-select.status-ok + .status-select-chevron { color: var(--qa-positive); }
-.status-select.status-fail + .status-select-chevron { color: var(--qa-negative); }
-.status-select.status-almost + .status-select-chevron { color: var(--qa-informative); }
-.status-select.status-unchecked + .status-select-chevron { color: var(--qa-unchecked); }
-.status-select.status-blocked + .status-select-chevron { color: var(--qa-muted); }
-.status-select.status-partial + .status-select-chevron { color: var(--qa-warning); }
-.status-select.status-clarification + .status-select-chevron { color: var(--qa-clarification); }
 
 .status-ok {
   color: #216e4e;
@@ -3808,7 +3769,7 @@ body.resizing-code * {
 :root[data-theme="dark"] .header-dropdown-trigger:hover,
 :root[data-theme="dark"] .header-dropdown.open .header-dropdown-trigger,
 :root[data-theme="dark"] .header-dropdown-item:hover,
-:root[data-theme="dark"] .editor-toolbar button:hover,
+:root[data-theme="dark"] .editor-toolbar button:not(.ui-select-trigger):hover,
 :root[data-theme="dark"] .editor-toolbar select:hover,
 :root[data-theme="dark"] .row-menu-button:hover,
 :root[data-theme="dark"] .floating-context-menu button:hover {
@@ -3820,14 +3781,14 @@ body.resizing-code * {
 :root[data-theme="graphite"] .header-dropdown-trigger:hover,
 :root[data-theme="graphite"] .header-dropdown.open .header-dropdown-trigger,
 :root[data-theme="graphite"] .header-dropdown-item:hover,
-:root[data-theme="graphite"] .editor-toolbar button:hover,
+:root[data-theme="graphite"] .editor-toolbar button:not(.ui-select-trigger):hover,
 :root[data-theme="graphite"] .editor-toolbar select:hover,
 :root[data-theme="graphite"] .row-menu-button:hover,
 :root[data-theme="graphite"] .floating-context-menu button:hover {
   background: #2b3037;
 }
 
-:root[data-theme="dark"] .editor-toolbar button:hover {
+:root[data-theme="dark"] .editor-toolbar button:not(.ui-select-trigger):hover {
   background-color: #2d3b50 !important;
 }
 
@@ -3848,7 +3809,7 @@ body.resizing-code * {
   background: #222e3f;
 }
 
-:root[data-theme="graphite"] .editor-toolbar button:hover {
+:root[data-theme="graphite"] .editor-toolbar button:not(.ui-select-trigger):hover {
   background-color: #2b3037 !important;
 }
 

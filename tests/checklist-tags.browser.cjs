@@ -34,7 +34,7 @@ async function main() {
   assert.ok(await page.evaluate(() => {
     const tag = document.getElementById('tagFilterButton').getBoundingClientRect();
     const selection = document.getElementById('selectionToggle').getBoundingClientRect();
-    const format = document.getElementById('blockFormat').getBoundingClientRect();
+    const format = document.querySelector('.toolbar-format-trigger').getBoundingClientRect();
     const mic = document.getElementById('dictationButton').getBoundingClientRect();
     const filters = document.getElementById('reportStatusFilterBar');
     return tag.width >= 86 && filters.contains(document.getElementById('tagFilterButton'))

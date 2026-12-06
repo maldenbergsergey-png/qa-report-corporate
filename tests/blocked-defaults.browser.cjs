@@ -61,14 +61,20 @@ async function main() {
   await page.click('[data-settings-section="appearance"]');
   await page.click('.theme-menu-item[data-theme="light"]');
   await page.click('#closeJiraSettingsButton');
+  assert.deepEqual(await page.locator('.row-number-text').allTextContents(), ['1.1', '1.2']);
+  await page.click('#clearButton');
+  await page.waitForFunction(() => draft.numberingMode === 'section');
   assert.deepEqual(await page.locator('.row-number-text').allTextContents(), ['1.', '2.']);
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
   await page.locator('.cell-editor[data-column-id="check"]').nth(0).fill('Создание заказа');
   await page.locator('.cell-editor[data-column-id="check"]').nth(1).fill('Оплата заказа');
   await page.locator('.cell-editor[data-column-id="comment"]').nth(1).fill('Проверка ждёт исправления создания заказа');
-  await page.locator('.status-select').nth(0).selectOption('НЕ ОК');
-  await page.locator('.status-select').nth(1).selectOption('ЗАБЛОКИРОВАНО');
-  await page.selectOption('#overallStatus', 'ЗАБЛОКИРОВАНО');
+  await page.locator('.status-select-trigger').nth(0).click();
+  await page.locator('#reportSelectList').getByRole('option', { name: 'НЕ ОК', exact: true }).click();
+  await page.locator('.status-select-trigger').nth(1).click();
+  await page.locator('#reportSelectList').getByRole('option', { name: 'ЗАБЛОКИРОВАНО', exact: true }).click();
+  await page.click('#reportStatusButton');
+  await page.locator('#overallStatusOptions').getByRole('option', { name: 'ЗАБЛОКИРОВАНО', exact: true }).click();
   assert.equal(await page.locator('#summaryTotal').textContent(), '2');
   assert.equal(await page.locator('.summary-row').filter({ hasText: 'ЗАБЛОКИРОВАНО' }).locator('.summary-count').textContent(), '1');
   const exports = await page.evaluate(async () => {
@@ -87,7 +93,7 @@ async function main() {
   assert.match(exports.visual, /ЗАБЛОКИРОВАНО/);
   assert.match(exports.xlsx, /ЗАБЛОКИРОВАНО/);
   await page.reload();
-  await page.waitForSelector('.status-select.status-blocked');
+  await page.waitForSelector('.status-select-trigger.status-blocked');
   assert.equal(await page.inputValue('#overallStatus'), 'ЗАБЛОКИРОВАНО');
   assert.equal(await page.evaluate(() => document.documentElement.dataset.theme), 'light');
   assert.deepEqual(await page.locator('.row-number-text').allTextContents(), ['1.', '2.']);
@@ -102,11 +108,11 @@ async function main() {
   for (const theme of ['light', 'dark', 'graphite']) {
     await page.evaluate(theme => applyTheme(theme), theme);
     await page.waitForFunction(expected => {
-      const row = getComputedStyle(document.querySelector('.status-select.status-blocked'));
+      const row = getComputedStyle(document.querySelector('.status-select-trigger.status-blocked'));
       const overall = getComputedStyle(document.getElementById('overallStatus'));
       return overall.color === expected && overall.backgroundColor === row.backgroundColor;
     }, theme === 'light' ? 'rgb(80, 95, 121)' : 'rgb(193, 203, 217)');
-    const colors = await page.locator('.status-select.status-blocked').evaluate(select => {
+    const colors = await page.locator('.status-select-trigger.status-blocked').evaluate(select => {
       const row = getComputedStyle(select), overall = getComputedStyle(document.getElementById('overallStatus'));
       return { row: row.color, overall: overall.color, background: row.backgroundColor, overallBackground: overall.backgroundColor };
     });

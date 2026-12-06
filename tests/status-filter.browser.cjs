@@ -319,7 +319,8 @@ async function main() {
   // Finish the pending typing step before testing a separate status undo.
   await page.waitForFunction(() => historyCurrent === serializeDraft());
   // Changing a visible status removes just that row; undo returns it.
-  await page.locator('[data-row-id="row-1"] .status-select').selectOption('OK');
+  await page.locator('[data-row-id="row-1"] .status-select-trigger').click();
+  await page.locator('#reportSelectList').getByRole('option', { name: 'OK', exact: true }).click();
   assert.deepEqual(await rows(), ['row-4', 'second-fail']);
   await page.click('#undoButton');
   assert.deepEqual(await rows(), ['row-1', 'row-4', 'second-fail']);

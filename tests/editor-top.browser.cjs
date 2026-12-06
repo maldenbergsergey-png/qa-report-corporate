@@ -175,17 +175,17 @@ async function main() {
   for (const theme of ['light', 'dark', 'graphite']) {
     await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
     for (const status of ['OK', 'НЕ ОК', 'ПОЧТИ ОК', 'НЕ ПРОВЕРЕНО', 'ЗАБЛОКИРОВАНО', 'ЧАСТИЧНО ПРОВЕРЕНО', 'ТРЕБУЕТ УТОЧНЕНИЯ']) {
-      await page.locator('.status-select').first().selectOption(status);
+      await page.locator('.status-select-trigger').first().click();
+      await page.locator('#reportSelectList').getByRole('option', { name: status, exact: true }).click();
       const geometry = await page.locator('.status-select-control').first().evaluate(node => {
-        const select = node.querySelector('select'), arrow = node.querySelector('.status-select-chevron');
+        const select = node.querySelector('.status-select-trigger'), arrow = node.querySelector('.ui-select-chevron');
         const s = select.getBoundingClientRect(), a = arrow.getBoundingClientRect();
         return { inset: s.right - a.right, middle: Math.abs((s.top + s.bottom - a.top - a.bottom) / 2),
-          padding: parseFloat(getComputedStyle(select).paddingRight), appearance: getComputedStyle(select).appearance,
+          gap: a.left - select.querySelector('.ui-select-label').getBoundingClientRect().right,
           selectColor: getComputedStyle(select).color, arrowColor: getComputedStyle(arrow).color, title: select.title };
       });
       assert.equal(geometry.inset, 10, `${theme}: arrow keeps an inset`);
-      assert.ok(geometry.middle < 0.5 && geometry.padding >= 32, `${theme}: arrow is centered and has text clearance`);
-      assert.equal(geometry.appearance, 'none');
+      assert.ok(geometry.middle < 0.5 && geometry.gap >= 8, `${theme}: arrow is centered and has text clearance`);
       assert.equal(geometry.arrowColor, geometry.selectColor);
       assert.equal(geometry.title, status);
       const colors = await page.evaluate(status => {
@@ -209,7 +209,8 @@ async function main() {
       assert.equal(selectedColor, colors.option, `${theme}: ${status} selected value matches menu`);
     }
   }
-  await page.locator('.status-select').first().selectOption('НЕ ПРОВЕРЕНО');
+  await page.locator('.status-select-trigger').first().click();
+  await page.locator('#reportSelectList').getByRole('option', { name: 'НЕ ПРОВЕРЕНО', exact: true }).click();
 
   // Publication validation must expose and focus a previously closed control.
   await headerToggle.press('Enter');
@@ -656,8 +657,8 @@ async function main() {
   await mobileStatus.click();
   assert.equal(await page.locator('#reportContextStatus').textContent(), 'ЧАСТИЧНО ПРОВЕРЕНО');
   assert.equal(await page.locator('.status-select-control').first().evaluate(node => {
-    const control = node.querySelector('select').getBoundingClientRect();
-    const arrow = node.querySelector('.status-select-chevron').getBoundingClientRect();
+    const control = node.querySelector('.status-select-trigger').getBoundingClientRect();
+    const arrow = node.querySelector('.ui-select-chevron').getBoundingClientRect();
     return Math.abs(control.right - arrow.right - 10) < .5 && Math.abs((control.top + control.bottom - arrow.top - arrow.bottom) / 2) < .5;
   }), true, 'Status arrow stays inset and centered on mobile');
   assert.deepEqual(errors, []);

@@ -605,6 +605,13 @@ let toastTimer;
 let activeEditor = elements.introEditor;
 let savedEditorRange = null;
 let floatingMenu = null;
+let openReportSelect = null;
+const reportSelectList = document.createElement("div");
+reportSelectList.id = "reportSelectList";
+reportSelectList.className = "ui-select-list";
+reportSelectList.setAttribute("role", "listbox");
+reportSelectList.hidden = true;
+document.body.append(reportSelectList);
 let objectStorageConfigured = false;
 let reportClientId = loadReportClientId();
 const settingsWorkspaceKey = loadReportWorkspaceKey();
@@ -2497,6 +2504,7 @@ function restoreChecklistViewport(viewport) {
 }
 
 function renderSections() {
+  if (openReportSelect && elements.sections.contains(openReportSelect.trigger)) closeReportSelect();
   const preserveViewport = selectionDraftId === draft.draftId;
   const viewport = preserveViewport ? captureChecklistViewport() : null;
   const revision = ++renderSectionsRevision;
@@ -2728,20 +2736,24 @@ function getSectionTableWidth(section) {
   return Math.max(56, ChecklistNumbering.columnWidth(draft)) + 164 + 40 + (selectionMode ? 44 : 0) + section.columns.filter(column => column.type !== "tags" || window.QaReportTags.editorScope.showTags).reduce((sum, item) => sum + (Number(item.width) || 240), 0);
 }
 
-function positionEditorPopover(trigger, panel, { alignEnd = false, sheet = false } = {}) {
+function positionEditorPopover(trigger, panel, { alignEnd = false, sheet = false, fitBeside = false } = {}) {
   const margin = 16;
   const gap = 8;
   const viewportWidth = document.documentElement.clientWidth;
   const viewportHeight = document.documentElement.clientHeight;
   const anchor = trigger.getBoundingClientRect();
   const viewportTop = sheet ? margin : editorTopbar.getBoundingClientRect().bottom + margin;
-  panel.style.maxHeight = `${Math.max(0, Math.min(520, viewportHeight - viewportTop - margin))}px`;
-  const { width, height } = panel.getBoundingClientRect();
+  const maxHeight = Math.max(0, Math.min(520, viewportHeight - viewportTop - margin));
   const below = anchor.bottom + gap;
+  const spaceBelow = viewportHeight - margin - below;
+  const spaceAbove = anchor.top - gap - viewportTop;
+  const placeAbove = fitBeside && Math.min(panel.scrollHeight + 2, maxHeight) > spaceBelow && spaceAbove > spaceBelow;
+  panel.style.maxHeight = `${fitBeside ? Math.max(0, Math.min(maxHeight, placeAbove ? spaceAbove : spaceBelow)) : maxHeight}px`;
+  const { width, height } = panel.getBoundingClientRect();
   const above = anchor.top - height - gap;
   // Prefer the space below the trigger, then above, then fit over the document.
   const top = sheet ? viewportHeight - height - margin
-    : below + height > viewportHeight - margin && above >= viewportTop ? above : below;
+    : placeAbove || (below + height > viewportHeight - margin && above >= viewportTop) ? above : below;
   const left = sheet ? (viewportWidth - width) / 2 : alignEnd ? anchor.right - width : anchor.left;
   panel.style.left = `${Math.max(margin, Math.min(left, viewportWidth - width - margin))}px`;
   panel.style.top = `${Math.max(viewportTop, Math.min(top, viewportHeight - height - margin))}px`;
@@ -2794,6 +2806,7 @@ function updateStickyOffsets() {
 function updateStickySection() {
   stickyUpdateFrame = 0;
   updateStickyOffsets();
+  layoutReportSelect();
 }
 
 function scheduleStickySectionUpdate() {
@@ -3203,15 +3216,20 @@ function createRowElement(section, row, number) {
   const statusSelect = createStatusSelect(row.status);
   const statusControl = document.createElement("span");
   statusControl.className = "status-select-control";
-  const statusChevron = createUiIcon("chevron-down");
-  statusChevron.classList.add("status-select-chevron");
-  statusControl.append(statusSelect, statusChevron);
+  statusControl.append(statusSelect);
+  const statusTrigger = enhanceReportSelect(statusSelect);
   statusSelect.addEventListener("change", () => {
     row.status = statusSelect.value;
     statusSelect.title = row.status;
     setStatusClass(statusSelect, row.status);
     if (section.statusSort || reportStatusFilter !== null) {
-      flushDraftFromDom(); renderSections(); renderSummary(); saveLocalMutationNow(); return;
+      const restoreFocus = document.activeElement === statusTrigger;
+      flushDraftFromDom(); renderSections(); renderSummary(); saveLocalMutationNow();
+      if (restoreFocus) {
+        const next = elements.sections.querySelector(`tr[data-row-id="${CSS.escape(row.id)}"] .status-select-trigger`);
+        (next || selectionUi.FilterButton).focus({ preventScroll: true });
+      }
+      return;
     }
     // The captured row may predate autosave. scheduleSave synchronizes the current draft.
     scheduleSave();
@@ -3308,6 +3326,7 @@ function updateCellFromEditor(sectionId, rowId, columnId, editor) {
 function createStatusSelect(value) {
   const select = document.createElement("select");
   select.className = "status-select";
+  select.setAttribute("aria-label", "Статус проверки");
   Object.keys(STATUS_META).forEach((status) => {
     const option = document.createElement("option");
     option.value = status;
@@ -3683,6 +3702,176 @@ function createUiIcon(name) {
   svg.append(use);
   return svg;
 }
+
+function syncReportSelect(trigger, select) {
+  const label = select.selectedOptions[0]?.label || "";
+  trigger.firstElementChild.textContent = label;
+  trigger.title = select.title;
+  trigger.disabled = select.disabled;
+  if (select.matches(".status-select")) {
+    trigger.title = label;
+    setStatusClass(trigger, select.value);
+  }
+}
+
+function enhanceReportSelect(select) {
+  const status = select.matches(".status-select");
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = `ui-select-trigger ${status ? "status-select-trigger" : "toolbar-format-trigger"}`;
+  trigger.setAttribute("role", "combobox");
+  trigger.setAttribute("aria-controls", reportSelectList.id);
+  trigger.setAttribute("aria-expanded", "false");
+  trigger.setAttribute("aria-label", select.getAttribute("aria-label"));
+  const label = document.createElement("span");
+  label.className = "ui-select-label";
+  const arrow = createUiIcon("chevron-down");
+  arrow.classList.add("ui-select-chevron");
+  trigger.append(label, arrow);
+  syncReportSelect(trigger, select);
+  trigger.addEventListener("click", () => {
+    if (openReportSelect?.trigger === trigger) closeReportSelect();
+    else showReportSelect(trigger, select, status);
+  });
+  trigger.addEventListener("keydown", event => handleReportSelectKey(event, trigger, select, status));
+  select.addEventListener("change", () => syncReportSelect(trigger, select));
+  select.after(trigger);
+  select.hidden = true;
+  return trigger;
+}
+
+function showReportSelect(trigger, select, status) {
+  closeReportSelect();
+  if (!elements.linkPopover.hidden) closeLinkPopover();
+  closeFloatingMenu();
+  const options = [...select.options].filter(option => !option.disabled && !option.hidden);
+  if (!options.length) return;
+  reportSelectList.setAttribute("aria-label", trigger.getAttribute("aria-label"));
+  reportSelectList.removeAttribute("data-keyboard");
+  const items = options.map((option, index) => {
+    const item = document.createElement("div");
+    item.id = `${reportSelectList.id}-${index}`;
+    item.className = "ui-select-option";
+    item.setAttribute("role", "option");
+    item.setAttribute("aria-selected", String(option.selected));
+    if (status) {
+      const dot = document.createElement("span");
+      dot.className = "overall-status-dot";
+      dot.style.backgroundColor = STATUS_META[option.value].color;
+      item.append(dot);
+    }
+    const label = document.createElement("span");
+    label.className = "overall-status-label";
+    label.textContent = option.label;
+    item.append(label, createUiIcon("check"));
+    item.addEventListener("click", () => commitReportSelect(index));
+    return item;
+  });
+  reportSelectList.replaceChildren(...items);
+  openReportSelect = { trigger, select, options, items, index: -1, search: "", lastKey: 0 };
+  trigger.focus({ preventScroll: true });
+  trigger.setAttribute("aria-expanded", "true");
+  reportSelectList.style.width = `${Math.max(status ? 240 : 172, trigger.offsetWidth)}px`;
+  reportSelectList.hidden = false;
+  positionEditorPopover(trigger, reportSelectList, { fitBeside: true });
+  reportSelectList.scrollTop = 0;
+  highlightReportSelect(Math.max(0, options.findIndex(option => option.selected)));
+}
+
+function layoutReportSelect() {
+  if (!openReportSelect) return;
+  const { trigger } = openReportSelect;
+  const bounds = trigger.getBoundingClientRect();
+  const table = trigger.closest(".table-scroll")?.getBoundingClientRect();
+  if (!bounds.width || bounds.bottom <= editorTopbar.getBoundingClientRect().bottom || bounds.top >= window.innerHeight ||
+      (table && (bounds.right <= table.left || bounds.left >= table.right))) {
+    closeReportSelect();
+    return;
+  }
+  positionEditorPopover(trigger, reportSelectList, { fitBeside: true });
+}
+
+function highlightReportSelect(index) {
+  const { trigger, items } = openReportSelect;
+  items[openReportSelect.index]?.removeAttribute("data-active");
+  const item = items[index];
+  openReportSelect.index = index;
+  item.setAttribute("data-active", "");
+  trigger.setAttribute("aria-activedescendant", item.id);
+  const top = item.offsetTop;
+  const bottom = top + item.offsetHeight;
+  if (top < reportSelectList.scrollTop) reportSelectList.scrollTop = top;
+  else if (bottom > reportSelectList.scrollTop + reportSelectList.clientHeight) {
+    reportSelectList.scrollTop = bottom - reportSelectList.clientHeight;
+  }
+}
+
+function closeReportSelect() {
+  if (!openReportSelect) return;
+  openReportSelect.trigger.setAttribute("aria-expanded", "false");
+  openReportSelect.trigger.removeAttribute("aria-activedescendant");
+  reportSelectList.hidden = true;
+  reportSelectList.replaceChildren();
+  openReportSelect = null;
+}
+
+function commitReportSelect(index) {
+  const { select, options } = openReportSelect;
+  closeReportSelect();
+  const { value } = options[index];
+  if (value === select.value) return;
+  select.value = value;
+  select.dispatchEvent(new Event("input", { bubbles: true }));
+  select.dispatchEvent(new Event("change", { bubbles: true }));
+}
+
+function handleReportSelectKey(event, trigger, select, status) {
+  if (event.isComposing || event.metaKey || event.ctrlKey || event.altKey) return;
+  const { key } = event;
+  const expanded = openReportSelect?.trigger === trigger;
+  if (key === "Tab") {
+    if (expanded) closeReportSelect();
+    return;
+  }
+  if (key === "Escape" && !expanded) return;
+  const typing = key.length === 1 && key !== " ";
+  if (!typing && !["ArrowDown", "ArrowUp", "Home", "End", "Enter", " ", "Escape"].includes(key)) return;
+  event.preventDefault();
+  event.stopPropagation();
+  if (key === "Escape") { closeReportSelect(); return; }
+  if (!expanded) showReportSelect(trigger, select, status);
+  if (!openReportSelect) return;
+  reportSelectList.setAttribute("data-keyboard", "");
+  const { index, options } = openReportSelect;
+  if (key === "Enter" || key === " ") {
+    if (expanded) commitReportSelect(index);
+  } else if (key === "Home" || key === "End") {
+    highlightReportSelect(key === "Home" ? 0 : options.length - 1);
+  } else if (expanded && (key === "ArrowDown" || key === "ArrowUp")) {
+    highlightReportSelect(Math.max(0, Math.min(options.length - 1, index + (key === "ArrowDown" ? 1 : -1))));
+  } else if (typing) {
+    const letter = key.toLocaleLowerCase();
+    const now = performance.now();
+    const previous = now - openReportSelect.lastKey < 700 ? openReportSelect.search : "";
+    const search = previous === letter ? letter : previous + letter;
+    openReportSelect.search = search;
+    openReportSelect.lastKey = now;
+    const start = search.length === 1 ? index + 1 : index;
+    const match = options.map((_, offset) => (start + offset) % options.length)
+      .find(i => options[i].label.toLocaleLowerCase().startsWith(search));
+    if (match !== undefined) highlightReportSelect(match);
+  }
+}
+
+reportSelectList.addEventListener("mousedown", event => {
+  if (event.target.closest('[role="option"]')) event.preventDefault();
+});
+document.addEventListener("pointerdown", event => {
+  if (openReportSelect && !openReportSelect.trigger.contains(event.target) && !reportSelectList.contains(event.target)) closeReportSelect();
+});
+document.addEventListener("focusin", event => {
+  if (openReportSelect && event.target !== openReportSelect.trigger) closeReportSelect();
+});
 
 function closeFloatingMenu() {
   floatingMenu?.numberingTrigger?.setAttribute("aria-expanded", "false");
@@ -10925,9 +11114,21 @@ document.querySelectorAll("[data-command]").forEach((button) => {
     activeEditor.focus();
   });
 });
+const blockFormatTrigger = enhanceReportSelect(elements.blockFormat);
+blockFormatTrigger.addEventListener("pointerdown", () => {
+  const selection = window.getSelection();
+  if (selection?.rangeCount && activeEditor.contains(selection.anchorNode)) savedEditorRange = selection.getRangeAt(0).cloneRange();
+});
 elements.blockFormat.addEventListener("change", () => {
+  if (!activeEditor?.isConnected) return;
+  const range = savedEditorRange?.cloneRange();
+  activeEditor.focus({ preventScroll: true });
+  if (range && activeEditor.contains(range.commonAncestorContainer)) {
+    const selection = window.getSelection();
+    selection.removeAllRanges();
+    selection.addRange(range);
+  }
   document.execCommand("formatBlock", false, elements.blockFormat.value);
-  activeEditor.focus();
 });
 elements.linkButton.addEventListener("pointerdown", () => {
   const selection = window.getSelection();
@@ -11296,6 +11497,13 @@ document.addEventListener("selectionchange", () => {
   const selection = window.getSelection();
   if (!selection?.rangeCount || !activeEditor?.contains(selection.anchorNode)) return;
   savedEditorRange = selection.getRangeAt(0).cloneRange();
+  const anchor = selection.anchorNode.nodeType === Node.ELEMENT_NODE ? selection.anchorNode : selection.anchorNode.parentElement;
+  const heading = anchor.closest("h2, h3");
+  const format = heading && activeEditor.contains(heading) ? heading.localName : "p";
+  if (elements.blockFormat.value !== format) {
+    elements.blockFormat.value = format;
+    syncReportSelect(blockFormatTrigger, elements.blockFormat);
+  }
 });
 document.addEventListener("pointerdown", (event) => {
   const edgeObject = event.target.closest(".cell-image, .cell-code-block");
@@ -12002,6 +12210,7 @@ document.addEventListener("visibilitychange", () => {
 });
 window.addEventListener("scroll", (event) => {
   // Scrolling an options list does not move its anchor or change the sticky stack.
+  if (event.target === reportSelectList) return;
   if (event.target === selectionUi.Destinations || event.target === selectionUi.StatusOptions || event.target === selectionUi.FilterOptions) return;
   closeFloatingMenu();
   if (!elements.linkPopover.hidden && !elements.linkPopover.contains(event.target)) positionLinkPopover();

@@ -449,7 +449,7 @@
 /* The editor preview follows the compact shared-report header. */
 .report-preview {
   --preview-panel-gap: 12px;
-  --preview-exit-bottom: max(24px, env(safe-area-inset-bottom));
+  --preview-exit-bottom: max(36px, env(safe-area-inset-bottom));
   --report-toolbar-inset: 16px;
   --report-header-overlap: var(--preview-toolbar-overlap, 0px);
 }

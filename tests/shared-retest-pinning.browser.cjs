@@ -182,9 +182,12 @@ async function main() {
     const history = table.locator("td.retest-history-column").first();
     assert.match(await history.innerText(), /Ошибка осталась[\s\S]*Исправили форму/);
     const sort = table.locator("th.retest-history-column .retest-history-sort");
+    const sortOptions = page.locator("#retest-sort-options");
     await sort.click();
+    await sortOptions.getByRole("option", { name: "Новые снизу" }).click();
     assert.match(await history.innerText(), /Исправили форму[\s\S]*Ошибка осталась/);
     await sort.click();
+    await sortOptions.getByRole("option", { name: "Новые сверху" }).click();
     assert.equal(await pin("qa").getAttribute("aria-pressed"), "true");
     assert.equal(await pin("previousRetest").getAttribute("aria-pressed"), "true");
     assert.ok((await editor.boundingBox()).height >= 52);

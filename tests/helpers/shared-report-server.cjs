@@ -36,7 +36,7 @@ async function fixture(t, { legacy = false, intercept, publisherIdentity } = {})
       if (req.method === "GET" && (file === "shared-report.html" || assets.has(file))) {
         const type = { ".html": "text/html", ".js": "text/javascript", ".css": "text/css", ".svg": "image/svg+xml", ".png": "image/png" }[path.extname(file)];
         const policy = file === "shared-report.html" ? {
-          "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+          "Content-Security-Policy": "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' blob:; connect-src 'self'; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
         } : {};
         res.writeHead(200, { "Content-Type": type, ...policy }); res.end(await fs.readFile(path.join(root, file))); return;
       }

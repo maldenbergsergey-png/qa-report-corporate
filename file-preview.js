@@ -42,6 +42,14 @@
   function decode(file, encoding = "auto") {
     if (!isText(file.name, file.type)) throw new Error("Просмотр этого формата пока недоступен. Скачайте файл, чтобы открыть его на устройстве.");
     const { bytes, header } = readBytes(file.dataUrl);
+    return decodeTextBytes(bytes, header, encoding);
+  }
+  function decodeBytes(file, bytes, encoding = "auto") {
+    if (!isText(file.name, file.type)) throw new Error("Просмотр этого формата пока недоступен. Скачайте файл, чтобы открыть его на устройстве.");
+    if (bytes.byteLength > MAX_BYTES) throw new Error("Для просмотра доступны файлы до 2 МБ. Скачайте файл, чтобы открыть его целиком.");
+    return decodeTextBytes(bytes, file.type || "", encoding);
+  }
+  function decodeTextBytes(bytes, header, encoding) {
     let decoder, text;
     try {
       decoder = new TextDecoder(encoding === "auto" ? detectEncoding(bytes, header) : encoding, { fatal: true });
@@ -177,7 +185,7 @@
       },
     };
   }
-  const api = { decode, readableText, readableCode, textViews, formatJson, isText, MAX_BYTES };
+  const api = { decode, decodeBytes, readableText, readableCode, textViews, formatJson, isText, MAX_BYTES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.QaReportFilePreview = api;
 })(typeof window === "undefined" ? globalThis : window);

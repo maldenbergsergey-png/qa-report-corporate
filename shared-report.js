@@ -138,6 +138,9 @@
   const pendingAttachmentCards = new Map();
   const sections = [];
   const rasterTypes = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+  const videoTypes = new Set(["video/mp4", "video/webm", "video/quicktime"]);
+  const attachmentRemovers = new WeakMap();
+  const timelineVideoPosters = new Map();
   const imagePreviews = new Map();
   const imagePreviewUrls = new Set();
   const thumbnailQueue = [];
@@ -265,14 +268,12 @@
   overlayObserver.observe(document.getElementById("report-overview"));
   const contentViewport = document.querySelector(".report-content");
   const answerStatusControl = "select:not([hidden]), .field-select-trigger";
-  const answerStatusSelect = window.QaReportSelect.create({
-    id: "answer-status-options",
-    isVisible(trigger, bounds) {
-      const clip = (answerPanel.contains(trigger) ? answerPanel : contentViewport).getBoundingClientRect();
-      return bounds.bottom > clip.top && bounds.top < clip.bottom &&
-        bounds.right > clip.left && bounds.left < clip.right;
-    },
-  });
+  function isPointSelectVisible(trigger, bounds) {
+    const clip = (answerPanel.contains(trigger) ? answerPanel : contentViewport).getBoundingClientRect();
+    return bounds.bottom > clip.top && bounds.top < clip.bottom && bounds.right > clip.left && bounds.left < clip.right;
+  }
+  const answerStatusSelect = window.QaReportSelect.create({ id: "answer-status-options", isVisible: isPointSelectVisible });
+  const timelineOrderSelect = window.QaReportSelect.create({ id: "retest-sort-options", isVisible: isPointSelectVisible });
   let selectedAnswerKey;
   let hostedAnswer;
   let modeFocus;
@@ -350,6 +351,7 @@
 
   function setAnswerView(next, focus) {
     answerStatusSelect.close();
+    timelineOrderSelect.close();
     const scroll = { top: contentViewport.scrollTop, left: contentViewport.scrollLeft };
     const selectedRow = answerRows.get(selectedAnswerKey)?.row;
     const rowOffset = selectedRow?.getBoundingClientRect().top - contentViewport.getBoundingClientRect().top;
@@ -563,17 +565,21 @@
   }
   const layoutObserver = new ResizeObserver(syncReportLayout);
   const sectionHeadingObserver = createSectionHeadingObserver();
+  function layoutPointSelects() {
+    answerStatusSelect.layout();
+    timelineOrderSelect.layout();
+  }
   let layoutFrame;
   contentViewport.addEventListener("scroll", () => {
     if (layoutFrame) return;
     layoutFrame = requestAnimationFrame(() => {
       layoutFrame = undefined;
       syncReportLayout();
-      answerStatusSelect.layout();
+      layoutPointSelects();
     });
   }, { passive: true });
-  answerPanel.addEventListener("scroll", answerStatusSelect.layout, { passive: true });
-  window.addEventListener("resize", answerStatusSelect.layout);
+  answerPanel.addEventListener("scroll", layoutPointSelects, { passive: true });
+  window.addEventListener("resize", layoutPointSelects);
   layoutObserver.observe(contentViewport);
   layoutObserver.observe(introContent);
   layoutObserver.observe(overview);
@@ -638,6 +644,7 @@
   const viewerText = viewerPart("text");
   const viewerLines = viewerPart("lines");
   const viewerImage = viewerPart("image");
+  const viewerVideo = viewerPart("video");
   const viewerMedia = viewerPart("media");
   const viewerCopy = viewerPart("copy");
   const viewerWrap = viewerPart("wrap");
@@ -645,6 +652,9 @@
   const viewerEncoding = viewerPart("encoding");
   const viewerFooter = viewerPart("footer");
   const viewerActionState = viewerPart("action-state");
+  const viewerFileNotice = viewerPart("file-notice");
+  const viewerDownload = viewerPart("download");
+  const viewerRemove = viewerPart("remove");
   let viewerState;
 
   function setViewerMessage(text = "") {
@@ -688,9 +698,18 @@
     viewerText.scrollTo(0, 0);
   }
 
-  function openSharedViewer({ title, kind, detail = "", trigger, content }) {
-    viewerState = { detail, trigger, kind, decode: content.decode };
-    viewerKind.textContent = { image: "Вложение", code: "Фрагмент кода", file: "Просмотр файла" }[kind];
+  function clearViewerVideo() {
+    if (viewerState?.kind !== "video") return;
+    viewerVideo.pause();
+    viewerVideo.removeAttribute("src");
+    viewerVideo.load();
+    URL.revokeObjectURL(viewerState.videoUrl);
+  }
+
+  function openSharedViewer({ title, kind, detail = "", trigger, content = {}, fileActions }) {
+    clearViewerVideo();
+    viewerState = { detail, trigger, kind, decode: content.decode, videoUrl: kind === "video" ? content.url : undefined, fileActions };
+    viewerKind.textContent = { code: "Фрагмент кода", file: "Просмотр файла" }[kind] || "Вложение";
     viewerTitle.textContent = title;
     viewerTitle.title = title;
     viewerDetail.textContent = detail;
@@ -698,6 +717,12 @@
     viewerText.textContent = "";
     viewerLines.textContent = "";
     viewerSource.hidden = viewerMedia.hidden = viewerOptions.hidden = viewerFooter.hidden = true;
+    viewerDownload.hidden = !fileActions;
+    viewerRemove.hidden = !fileActions?.remove;
+    viewerDownload.disabled = viewerRemove.disabled = false;
+    viewerFileNotice.textContent = "";
+    viewerImage.hidden = kind !== "image";
+    viewerVideo.hidden = kind !== "video";
     viewerImage.removeAttribute("src");
     viewerWrap.checked = viewerReadable.checked = true;
     viewerEncoding.value = "auto";
@@ -706,16 +731,45 @@
       viewerImage.alt = content.alt;
       viewerImage.src = content.url;
       viewerMedia.hidden = false;
+      viewerMedia.setAttribute("aria-label", "Изображение");
+    } else if (kind === "video") {
+      viewerVideo.src = content.url;
+      viewerMedia.hidden = false;
+      viewerMedia.setAttribute("aria-label", "Видео");
+    } else if (kind === "attachment") {
+      setViewerMessage(content.error || "Для этого файла доступно скачивание.");
     } else {
       showViewerText(content);
     }
     if (!sharedViewer.open) sharedViewer.showModal();
   }
 
+  async function runViewerFileAction(action) {
+    const state = viewerState;
+    if (!state?.fileActions?.[action] || viewerDownload.disabled) return;
+    viewerDownload.disabled = viewerRemove.disabled = true;
+    viewerFileNotice.textContent = "";
+    try {
+      await state.fileActions[action]();
+      if (sharedViewer.open && viewerState === state && action === "remove") sharedViewer.close();
+    } catch (error) {
+      if (viewerState === state) viewerFileNotice.textContent = error.message || "Не удалось выполнить действие с вложением.";
+    } finally {
+      if (viewerState === state) viewerDownload.disabled = viewerRemove.disabled = false;
+    }
+  }
+  viewerDownload.addEventListener("click", () => runViewerFileAction("download"));
+  viewerRemove.addEventListener("click", () => runViewerFileAction("remove"));
+  viewerVideo.addEventListener("error", () => {
+    if (viewerState?.kind !== "video") return;
+    viewerMedia.hidden = true;
+    setViewerMessage("Не удалось воспроизвести видео. Вложение можно скачать.");
+  });
   viewerPart("close").addEventListener("click", () => sharedViewer.close());
   sharedViewer.addEventListener("close", () => {
     if (sharedViewer.open) return;
     viewerState?.trigger?.focus({ preventScroll: true });
+    clearViewerVideo();
     viewerState = undefined;
     viewerText.textContent = "";
     viewerLines.textContent = "";
@@ -912,6 +966,58 @@
     return /\.([a-z0-9]{1,6})$/i.exec(file.name)?.[1].toUpperCase() || "ФАЙЛ";
   }
 
+  async function videoPreviewUrl(file, path) {
+    const blob = await (await request(path)).blob();
+    const bytes = new Uint8Array(await blob.slice(0, 12).arrayBuffer());
+    const signature = String.fromCharCode(...bytes);
+    const valid = file.type === "video/webm" ? signature.startsWith("\x1a\x45\xdf\xa3") : signature.slice(4, 8) === "ftyp";
+    if (!valid) throw new Error("Не удалось открыть видео. Вложение можно скачать.");
+    return URL.createObjectURL(new Blob([blob], { type: file.type }));
+  }
+
+  async function videoThumbnail(file, path) {
+    const url = await videoPreviewUrl(file, path);
+    const video = element("video");
+    video.muted = true;
+    video.playsInline = true;
+    video.preload = "auto";
+    let timeout;
+    try {
+      await new Promise((resolve, reject) => {
+        timeout = setTimeout(reject, 4000);
+        video.addEventListener("loadeddata", resolve, { once: true });
+        video.addEventListener("error", reject, { once: true });
+        video.src = url;
+      });
+      const canvas = element("canvas");
+      const scale = Math.min(1, 320 / video.videoWidth, 200 / video.videoHeight);
+      canvas.width = Math.max(1, Math.round(video.videoWidth * scale));
+      canvas.height = Math.max(1, Math.round(video.videoHeight * scale));
+      canvas.getContext("2d").drawImage(video, 0, 0, canvas.width, canvas.height);
+      const thumbnail = await new Promise(resolve => canvas.toBlob(resolve, "image/jpeg", .8));
+      if (!thumbnail) throw new Error("Не удалось создать миниатюру видео.");
+      const src = URL.createObjectURL(thumbnail);
+      imagePreviewUrls.add(src);
+      return { src, duration: video.duration };
+    } finally {
+      clearTimeout(timeout);
+      video.removeAttribute("src");
+      video.load();
+      URL.revokeObjectURL(url);
+    }
+  }
+
+  async function readTextAttachment(file, path) {
+    const bytes = new Uint8Array(await (await request(path)).arrayBuffer());
+    const decode = encoding => window.QaReportFilePreview.decodeBytes(file, bytes, encoding);
+    try { return { ...decode("auto"), decode }; }
+    catch (error) { return { error: error.message, decode }; }
+  }
+
+  function attachmentFileActions(file, path, remove) {
+    return { download: () => downloadAttachment(file, path), remove };
+  }
+
   function fileCardContents(file, extension, detail) {
     const body = element("span", "file-card-body");
     const name = element("strong", "file-name", file.name);
@@ -928,6 +1034,7 @@
     const message = element("span", "file-error");
     const detail = formatSize(file.size);
     const imageFile = rasterTypes.has(file.type);
+    const videoFile = Boolean(attachment) && videoTypes.has(file.type);
     const filePreview = window.QaReportFilePreview;
     const textFile = filePreview.isText(file.name, file.type) && file.size <= filePreview.MAX_BYTES;
     message.setAttribute("role", "status");
@@ -942,6 +1049,7 @@
     let card;
     let retryLoad;
     let loading = false;
+    let removeAttachment;
     retry.addEventListener("click", () => retryLoad?.());
 
     function setUnavailable(failed) {
@@ -1026,6 +1134,7 @@
         if (sharedViewer.open) return;
         openSharedViewer({
           title: "Просмотр изображения", kind: "image", trigger: preview, content: { url, alt: file.name },
+          fileActions: attachmentFileActions(file, path, removeAttachment),
         });
       });
       preview.addEventListener("click", () => { openWhenReady = true; loadThumbnail(); });
@@ -1039,26 +1148,24 @@
         queueThumbnail(loadVisibleThumbnail);
       }
     } else {
-      card = textFile ? button(undefined, "file-card") : element("span", "file-card");
+      card = attachment || textFile ? button(undefined, "file-card") : element("span", "file-card");
       const extension = fileExtension(file);
       card.append(...fileCardContents(file, extension, editorCard || textFile ? detail : `${detail} · Доступно для скачивания`));
-      if (textFile) {
+      if (textFile || attachment) {
         card.setAttribute("aria-label", `Открыть ${file.name}`);
         card.setAttribute("aria-haspopup", "dialog");
-        const load = async () => {
-          const bytes = new Uint8Array(await (await request(path)).arrayBuffer());
-          const decode = encoding => filePreview.decodeBytes(file, bytes, encoding);
-          try {
-            return { ...decode("auto"), decode };
-          } catch (error) {
-            return { error: error.message, decode };
-          }
-        };
-        card.addEventListener("click", () => loadAttachment(load, card, content => {
-          if (!sharedViewer.open) openSharedViewer({
-            title: file.name, kind: "file", detail: `${extension} · ${detail}`, trigger: card, content,
-          });
-        }));
+        const open = (kind, content) => openSharedViewer({ title: file.name, kind, detail: `${extension} · ${detail}`,
+          trigger: card, content, fileActions: attachmentFileActions(file, path, removeAttachment) });
+        card.addEventListener("click", () => {
+          if (sharedViewer.open) return;
+          if (textFile) loadAttachment(() => readTextAttachment(file, path), card, content => open("file", content));
+          else if (videoFile) loadAttachment(async () => {
+            const url = await videoPreviewUrl(file, path);
+            if (item.isConnected && !sharedViewer.open) return url;
+            URL.revokeObjectURL(url);
+          }, card, url => { if (url) open("video", { url }); });
+          else open("attachment");
+        });
       }
     }
     actions.append(downloadButton);
@@ -1071,7 +1178,10 @@
         item.dataset.align = attachment.align || "left";
         item.dataset.width = attachment.width || 100;
       }
-      if (editor) addAnswerAttachmentActions({ item, file, path, editor, actions, message });
+      if (editor) {
+        removeAttachment = addAnswerAttachmentActions({ item, file, path, editor, actions, message });
+        attachmentRemovers.set(item, removeAttachment);
+      }
     }
     object.append(card, unavailable, actions);
     if (compact && imageFile) {
@@ -1084,7 +1194,7 @@
   }
 
   function addAnswerAttachmentActions({ item, file, path, editor, actions, message }) {
-    const remove = objectAction("trash", `Удалить ${file.name}`, async () => {
+    async function removeAttachment() {
       if (remove.disabled) return;
       remove.disabled = true;
       remove.setAttribute("aria-busy", "true");
@@ -1108,8 +1218,10 @@
         setAnswerSaveState(stateKey, "error");
         remove.disabled = false;
         remove.removeAttribute("aria-busy");
+        throw error;
       }
-    });
+    }
+    const remove = objectAction("trash", `Удалить ${file.name}`, () => removeAttachment().catch(() => {}));
     remove.classList.add("object-action-danger", "answer-attachment-remove");
     actions.prepend(remove);
     item.addEventListener("keydown", event => {
@@ -1126,6 +1238,7 @@
       event.dataTransfer.effectAllowed = "move";
     });
     item.addEventListener("dragend", () => { draggedAnswerAttachment = undefined; });
+    return removeAttachment;
   }
 
   async function copyCode(text, language, trigger) {
@@ -2492,29 +2605,38 @@
   }
 
   function addTimelineSort(container) {
-    const control = button(undefined, "retest-history-sort");
-    control.append(objectIcon("history-chevron"));
+    const select = element("select");
+    select.add(new Option("Новые сверху", "newest"));
+    select.add(new Option("Новые снизу", "oldest"));
+    container.append(select);
+    const control = timelineOrderSelect.enhance(select, {
+      variant: "retest-history-sort",
+      minWidth: 185,
+      optionMarker(option) {
+        const icon = objectIcon("history-sort");
+        icon.classList.add("retest-sort-direction");
+        icon.dataset.order = option.value;
+        return icon;
+      },
+    });
     function sync() {
-      const newest = timelineOrder === "newest";
-      const current = newest ? "Сначала новые" : "Сначала старые";
-      const next = newest ? "сначала старые" : "сначала новые";
-      control.dataset.order = timelineOrder;
-      control.title = current + ". Показать " + next;
-      control.setAttribute("aria-label", "История проверки. " + control.title);
+      select.value = timelineOrder;
+      select.title = `Сортировка истории проверки. ${select.selectedOptions[0].label}`;
+      control.trigger.setAttribute("aria-label", select.title);
+      control.sync();
     }
     timelineSorts.push(sync);
     sync();
-    control.addEventListener("click", () => {
-      timelineOrder = timelineOrder === "newest" ? "oldest" : "newest";
+    select.addEventListener("change", () => {
+      timelineOrder = select.value;
       try { sessionStorage.setItem(timelineOrderKey, timelineOrder); } catch {}
       for (const update of timelineSorts) update();
       for (const record of answerRows.values()) refreshTimeline(record);
       syncReportLayout();
     });
-    container.append(control);
   }
 
-  function appendTimelineAttachments(node, files, round) {
+  function appendTimelineAttachments(node, files, round, record) {
     if (!files?.length) return;
     const grid = element("div", "retest-attachments");
     const feedback = element("p", "file-error retest-attachment-feedback");
@@ -2522,25 +2644,76 @@
     for (const file of files) {
       const path = file.retestRound ? `/retest-files/${encodeURIComponent(file.id)}`
         : `/answer-files/${encodeURIComponent(file.id)}?round=${round}`;
-      const thumb = objectAction("download", `Скачать ${file.name}`, async () => {
-        if (thumb.hasAttribute("aria-busy")) return;
-        thumb.setAttribute("aria-busy", "true");
+      const download = objectAction("download", `Скачать ${file.name}`, async () => {
+        if (download.hasAttribute("aria-busy")) return;
+        download.setAttribute("aria-busy", "true");
         feedback.textContent = "";
         try { await downloadAttachment(file, path); }
         catch { feedback.textContent = `Не удалось скачать «${file.name}».`; }
-        finally { thumb.removeAttribute("aria-busy"); }
+        finally { download.removeAttribute("aria-busy"); }
       });
-      thumb.classList.add("retest-attachment-thumb");
-      if (rasterTypes.has(file.type)) {
+      const card = element("div", "retest-attachment-thumb");
+      const thumb = button(undefined, "retest-attachment-open");
+      thumb.setAttribute("aria-label", `Открыть ${file.name}`);
+      thumb.setAttribute("aria-haspopup", "dialog");
+      thumb.title = file.name;
+      const preview = element("span", "retest-attachment-preview");
+      const extension = fileExtension(file);
+      preview.append(element("span", "retest-attachment-extension", extension));
+      card.append(thumb, element("span", "retest-attachment-name", file.name), download);
+      thumb.append(preview);
+      const isImage = rasterTypes.has(file.type);
+      const isVideo = videoTypes.has(file.type);
+      const isText = window.QaReportFilePreview.isText(file.name, file.type) && file.size <= window.QaReportFilePreview.MAX_BYTES;
+      thumb.addEventListener("click", async () => {
+        if (thumb.hasAttribute("aria-busy") || sharedViewer.open) return;
+        thumb.setAttribute("aria-busy", "true");
+        const fileId = CSS.escape(file.id);
+        const attachment = file.retestRound === workflow.round && round === workflow.round && canRetest()
+          ? record.commentNodes.map(part => part.querySelector?.(`[data-answer-attachment="${fileId}"]`)).find(Boolean) : null;
+        const fileActions = attachmentFileActions(file, path, attachmentRemovers.get(attachment));
+        const viewer = { title: file.name, detail: `${extension} · ${formatSize(file.size)}`, trigger: thumb, fileActions };
+        let kind = "attachment";
+        let content;
+        try {
+          if (isImage) {
+            content = { url: await loadImagePreview(file, path), alt: file.name };
+            kind = "image";
+          } else if (isVideo) {
+            content = { url: await videoPreviewUrl(file, path) };
+            kind = "video";
+          } else if (isText) {
+            content = await readTextAttachment(file, path);
+            kind = "file";
+          }
+        } catch {
+          content = { error: "Предпросмотр недоступен. Вложение можно скачать." };
+        } finally {
+          thumb.removeAttribute("aria-busy");
+        }
+        if (thumb.isConnected && !sharedViewer.open) openSharedViewer({ ...viewer, kind, content });
+        else if (kind === "video") URL.revokeObjectURL(content.url);
+      });
+      if (isImage || isVideo) {
         const load = async () => {
           if (!thumb.isConnected) return;
           try {
-            const src = await loadImagePreview(file, path);
-            if (thumb.isConnected) {
+            if (isVideo && !timelineVideoPosters.has(path)) {
+              timelineVideoPosters.set(path, videoThumbnail(file, path).catch(() => undefined));
+            }
+            const poster = isVideo ? await timelineVideoPosters.get(path) : { src: await loadImagePreview(file, path) };
+            if (poster?.src && thumb.isConnected) {
               const image = element("img");
               image.alt = "";
-              image.src = src;
-              thumb.prepend(image);
+              image.src = poster.src;
+              preview.replaceChildren(image);
+              if (isVideo) {
+                preview.append(objectIcon("play"));
+                if (Number.isFinite(poster.duration) && poster.duration > 0) {
+                  const seconds = Math.ceil(poster.duration);
+                  preview.append(element("span", "retest-attachment-duration", `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`));
+                }
+              }
             }
           } catch { /* The download button remains available if there is no preview. */ }
         };
@@ -2548,11 +2721,8 @@
           thumbnailLoads.set(thumb, load);
           thumbnailObserver.observe(thumb);
         } else queueThumbnail(load);
-      } else {
-        const extension = /\.([a-z0-9]{1,5})$/i.exec(file.name)?.[1]?.toUpperCase();
-        if (extension) thumb.prepend(element("span", "retest-attachment-extension", extension));
       }
-      grid.append(thumb);
+      grid.append(card);
     }
     node.append(grid, feedback);
   }
@@ -2583,26 +2753,37 @@
       const time = new Date(value);
       return Number.isNaN(time.getTime()) ? "" : timelineDate.format(time);
     };
+    const returned = workflow.phase === "corrections" && workflow.handoff?.corrections;
+    const incomingRole = !workflow.archived && (["ready", "retest"].includes(workflow.phase) ? "developer" : returned ? "tester" : null);
+    const incomingRound = returned ? workflow.round - 1 : workflow.round;
+    record.timeline.classList.add("retest-chat");
     record.timeline.innerHTML = Retest.timelineHtml(rounds, reportId, formatter, shortDate);
     const current = record.timeline.querySelector(`.retest-round-${reportId}-${workflow.round}`);
     if (current) current.classList.add("retest-current-round");
     for (const [index, round] of rounds.entries()) {
       const events = record.timeline.children[index]?.querySelectorAll(".retest-event");
       for (const [eventIndex, entry] of round.entries.entries()) {
-        if (!entry.commentDocument?.length && !entry.files?.length) continue;
         const node = events?.[eventIndex];
-        if (!node) continue;
+        if (!node || entry.role === "stage") continue;
+        if (entry.role === "developer" && entry.status === "unreviewed") node.querySelector(".retest-status-chip")?.remove();
         node.querySelector(".retest-event-comment")?.remove();
-        if (entry.comment) {
-          const rich = element("div", "retest-event-comment answer-comment-view");
-          if (entry.commentDocument?.length) commentTools.render(rich, entry.comment, entry.commentDocument, () => null);
-          else appendText(rich, entry.comment);
-          node.append(rich);
+        const comment = element("div", "retest-event-comment answer-comment-view");
+        if (entry.commentDocument?.length) commentTools.render(comment, entry.comment, entry.commentDocument, () => null);
+        else if (entry.comment) appendText(comment, entry.comment);
+        const hasComment = Boolean(comment.textContent.trim());
+        const hasMessage = hasComment || Boolean(entry.files?.length);
+        const message = element("div", "retest-message");
+        message.append(...node.childNodes);
+        if (hasMessage) {
+          node.classList.add("retest-event-with-message");
+          if (entry.role === incomingRole && round.round === incomingRound) node.classList.add("retest-event-incoming");
         }
-        appendTimelineAttachments(node, entry.files, round.round);
+        if (hasComment) message.append(comment);
+        appendTimelineAttachments(message, entry.files, round.round, record);
+        node.append(message);
       }
     }
-    if (!rounds.length) record.timeline.append(element("span", "retest-empty", "—"));
+    if (!rounds.length) record.timeline.append(element("span", "retest-empty", "Пока нет записей"));
   }
 
   function appendRetest(tr, sectionId, rowId, number, historyCell, currentCell, uploadsPaused) {
@@ -2916,7 +3097,7 @@
     ensureSelectedAnswer();
     if (workflow) progress();
     syncReportLayout();
-    answerStatusSelect.layout();
+    layoutPointSelects();
   }
 
   const viewStorageKey = () => `qa-report:shared-view:${reportId}:${workflow?.round || 1}`;

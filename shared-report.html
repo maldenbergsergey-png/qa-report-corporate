@@ -12,14 +12,14 @@
     <link rel="stylesheet" href="/checklist-tags.css?v=20&amp;view=shared" />
     <link rel="stylesheet" href="/report-view.css?v=22&amp;view=shared" />
     <link rel="stylesheet" href="/status-palette.css?v=2&amp;view=shared" />
-    <link rel="stylesheet" href="/shared-report.css?v=73&amp;view=shared" />
+    <link rel="stylesheet" href="/shared-report.css?v=74&amp;view=shared" />
     <link rel="stylesheet" href="/dialog-controls.css?v=2&amp;view=shared" />
     <link rel="stylesheet" href="/mcp-settings.css?v=7&amp;view=shared" />
     <link rel="stylesheet" href="/ui-radius.css?v=1&amp;view=shared" />
     <link rel="stylesheet" href="/ui-kit.css?v=14&amp;view=shared" />
     <link rel="stylesheet" href="/retest-timeline.css?v=1&amp;view=shared" />
     <link rel="stylesheet" href="/popup-motion.css?v=1&amp;view=shared" />
-    <script src="/file-preview.js?v=4&amp;view=shared" defer></script>
+    <script src="/file-preview.js?v=5&amp;view=shared" defer></script>
     <script src="/shared-comment-editor.js?v=4&amp;view=shared" defer></script>
     <script src="/tracker-links.js?v=6&amp;view=shared" defer></script>
     <script src="/task-context.js?v=1&amp;view=shared" defer></script>
@@ -30,7 +30,7 @@
     <script src="/shared-mcp-setup.js?v=9&amp;view=shared" defer></script>
     <script src="/retest.js?v=8&amp;view=shared" defer></script>
     <script src="/ui-select.js?v=4&amp;view=shared" defer></script>
-    <script src="/shared-report.js?v=85&amp;view=shared" defer></script>
+    <script src="/shared-report.js?v=86&amp;view=shared" defer></script>
   </head>
   <body class="qa-ui">
     <main>
@@ -275,9 +275,11 @@
       <symbol id="shared-icon-robot" viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="13" rx="4" /><path d="M12 5v3M4 12H3a1 1 0 0 0-1 1v3a1 1 0 0 0 1 1h1m16-5h1a1 1 0 0 1 1 1v3a1 1 0 0 1-1 1h-1" /><circle cx="12" cy="4" r="1" /><circle cx="8.5" cy="13.5" r=".75" /><circle cx="15.5" cy="13.5" r=".75" /><path d="M9.5 17a3.5 3.5 0 0 0 5 0" /></symbol>
       <symbol id="shared-icon-history-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6" /></symbol>
       <symbol id="shared-icon-clock" viewBox="0 0 24 24"><circle cx="12" cy="12" r="8" /><path d="M12 8v4l2.5 1.5" /></symbol>
+      <symbol id="shared-icon-history-sort" viewBox="0 0 24 24"><path d="m3 8 4-4 4 4M7 4v16m6-16h8m-8 5h6m-6 5h4m-4 5h2" stroke-linecap="round" stroke-linejoin="round" /></symbol>
       <symbol id="shared-icon-back" viewBox="0 0 24 24"><path d="m11 5-7 7 7 7M4 12h16" /></symbol>
       <symbol id="shared-icon-unlink" viewBox="0 0 24 24"><path d="M10 13a5 5 0 0 0 7.1 0l2-2a5 5 0 0 0-7.1-7.1l-1.1 1.1M14 11a5 5 0 0 0-7.1 0l-2 2A5 5 0 0 0 12 20.1l1.1-1.1M3 3l18 18" /></symbol>
       <symbol id="shared-icon-download" viewBox="0 0 24 24"><path d="M12 3v12m0 0 5-5m-5 5-5-5M5 21h14" /></symbol>
+      <symbol id="shared-icon-play" viewBox="0 0 24 24"><path d="M8 5v14l11-7z" fill="currentColor" /></symbol>
       <symbol id="shared-icon-trash" viewBox="0 0 24 24"><path d="M3 6h18M8 6V4h8v2M19 6l-1 15H6L5 6M10 11v6M14 11v6" /></symbol>
       <symbol id="shared-icon-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18" /></symbol>
       <symbol id="shared-icon-expand" viewBox="0 0 24 24"><path d="M9 4H4v5m11-5h5v5M4 15v5h5m11-5v5h-5" /></symbol>
@@ -333,8 +335,13 @@
           <div id="shared-viewer-kind" class="shared-viewer-kind"></div>
           <h2 id="shared-viewer-title"></h2>
           <p id="shared-viewer-detail" class="shared-viewer-detail" hidden></p>
+          <p id="shared-viewer-file-notice" class="file-error" role="status"></p>
         </div>
-        <button id="shared-viewer-close" class="shared-viewer-close" type="button" aria-label="Закрыть просмотр" autofocus>×</button>
+        <div class="shared-viewer-controls">
+          <button id="shared-viewer-download" class="button button-ghost" type="button" hidden>Скачать</button>
+          <button id="shared-viewer-remove" class="button button-ghost shared-viewer-remove" type="button" hidden>Удалить</button>
+          <button id="shared-viewer-close" class="shared-viewer-close" type="button" aria-label="Закрыть просмотр" autofocus>×</button>
+        </div>
       </header>
       <div id="shared-viewer-options" class="shared-viewer-options" hidden>
         <label id="shared-viewer-encoding-control" hidden>Кодировка
@@ -355,6 +362,7 @@
         <p id="shared-viewer-message" class="shared-viewer-message" role="status" hidden></p>
         <div id="shared-viewer-media" class="shared-viewer-media" tabindex="0" aria-label="Изображение" hidden>
           <img id="shared-viewer-image" alt="" />
+          <video id="shared-viewer-video" controls playsinline hidden></video>
         </div>
         <div id="shared-viewer-source" class="shared-viewer-source" hidden>
           <pre id="shared-viewer-lines" class="shared-viewer-lines" aria-hidden="true" hidden></pre>

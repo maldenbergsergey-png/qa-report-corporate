@@ -40,11 +40,15 @@ async function checkNewPoints(browser, f) {
       await page.reload();
       await stage(label);
     };
+    await post("answers", { sectionId: "s", rowId: "old-issue", status: "unreviewed", revision: 0, comment: "Проверь повторное открытие формы" });
     await post("close-corrections");
     await post("start-retest");
     await post("retest-result", { sectionId: "s", rowId: "old-issue", status: "НЕ ОК", revision: 0, comment: "" });
     await page.goto(`${f.origin}/shared-report/${publication.id}#${publication.replyToken}`);
     await stage("Ретест · 1");
+    const withoutStatus = page.locator(".retest-event-incoming", { hasText: "Проверь повторное открытие формы" });
+    await withoutStatus.waitFor();
+    assert.equal(await withoutStatus.locator(".retest-status-chip").count(), 0);
     await openFilter();
     await chooseSource("retest");
     await option("НЕ ОК").check();
@@ -55,6 +59,7 @@ async function checkNewPoints(browser, f) {
     await page.locator("#publication-refresh").click();
     await stage("Ретест · 1");
     assert.deepEqual(await visible(), ["1.1", "1.3"]);
+    assert.equal(await page.locator("tbody tr").nth(2).locator(".retest-empty").textContent(), "Пока нет записей");
     await openFilter();
     await chooseSource("original");
     await option("НЕ ОК").uncheck();
@@ -105,9 +110,11 @@ async function main() {
     assert.equal((await post("answer-files", developerFile)).status, 200);
     assert.equal((await post("answers", { sectionId: "s", rowId: "new-issue", revision: 0, status: "fixed",
       comment: "Обновил форму", commentDocument: ["Обновил форму", { tag: "attachment", id: developerFile.id }] })).status, 200);
+    assert.equal((await post("answers", { sectionId: "s", rowId: "explicit-pending", revision: 0, status: "fixed", comment: "" })).status, 200);
     for (const action of ["close-corrections", "start-retest"]) assert.equal((await post(action)).status, 200);
     for (const [rowId, status] of [["explicit-pending", "НЕ ПРОВЕРЕНО"], ["new-issue", "НЕ ОК"]]) {
-      assert.equal((await post("retest-result", { sectionId: "s", rowId, status, revision: 0, comment: "" })).status, 200);
+      assert.equal((await post("retest-result", { sectionId: "s", rowId, status, revision: 0,
+        comment: rowId === "new-issue" ? "После обновления поле снова пустое" : "" })).status, 200);
     }
 
     const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, serviceWorkers: "block" });
@@ -128,6 +135,16 @@ async function main() {
     await waitStage("Ретест · 1");
     assert.deepEqual(await visible(), ["1.1", "1.2", "1.3"]);
     await chooseAnswerView(page, "table");
+    const histories = page.locator("tbody tr");
+    const noReply = histories.nth(1).locator(".retest-timeline");
+    assert.equal(await noReply.locator(".retest-event").count(), 1);
+    assert.match(await noReply.innerText(), /Разработчик не указал статус и не оставил комментарий/);
+    const statusOnly = histories.nth(2).locator(".retest-event-developer");
+    assert.equal(await statusOnly.locator(".retest-status-chip").textContent(), "Исправлено");
+    assert.equal(await statusOnly.locator(".retest-event-comment").count(), 0);
+    assert.doesNotMatch(await statusOnly.getAttribute("class"), /retest-event-(incoming|with-message)/);
+    const incoming = histories.nth(3).locator(".retest-event-incoming");
+    assert.match(await incoming.innerText(), /Разработчик.*Исправлено.*Обновил форму.*Ответ\.txt/s);
     const headerLines = await page.locator("thead").first().evaluate(thead =>
       [...thead.querySelectorAll("th:is(.report-cell, .qa-status):not([hidden]) .report-column-heading")].map(heading => {
         const label = [...heading.childNodes].find(node => node.textContent.trim() && node.nodeName !== "BUTTON");
@@ -232,13 +249,20 @@ async function main() {
       assert.equal(fill[0], fill[1], theme + ": the entire status field uses the status palette");
     }
     await page.locator("html").evaluate((node, value) => { node.dataset.theme = value; }, originalTheme);
-    const sortHistory = page.getByRole("button", { name: /^История проверки\. Сначала/ });
-    assert.equal(await sortHistory.getAttribute("data-order"), "newest");
+    const sortHistory = page.getByRole("combobox", { name: /^Сортировка истории проверки/ });
+    const sortOptions = page.locator("#retest-sort-options");
     await sortHistory.click();
-    assert.equal(await sortHistory.getAttribute("data-order"), "oldest");
+    assert.deepEqual(await sortOptions.getByRole("option").allTextContents(), ["Новые сверху", "Новые снизу"]);
+    assert.equal(await sortOptions.getByRole("option", { name: "Новые сверху" }).getAttribute("aria-selected"), "true");
+    assert.equal(await sortOptions.locator(".retest-sort-direction").count(), 2);
+    await sortHistory.press("End");
+    await sortHistory.press("Enter");
+    assert.match(await sortHistory.getAttribute("aria-label"), /Новые снизу$/);
     assert.match(await liveHistory.innerText(), /Доработка завершена.*Тестировщик.*OK/s);
     await sortHistory.click();
-    assert.equal(await sortHistory.getAttribute("data-order"), "newest");
+    assert.equal(await sortOptions.getByRole("option", { name: "Новые снизу" }).getAttribute("aria-selected"), "true");
+    await sortOptions.getByRole("option", { name: "Новые сверху" }).click();
+    assert.match(await sortHistory.getAttribute("aria-label"), /Новые сверху$/);
     await comment.focus();
     assert.notEqual(await tester.locator(".retest-event-date").textContent(), "");
 
@@ -273,12 +297,26 @@ async function main() {
     await tester.getByRole("button", { name: "Скачать Ретест.png" }).scrollIntoViewIfNeeded();
     const lastFile = tester.getByRole("button", { name: "Скачать Вывод.txt" });
     await lastFile.waitFor();
-    assert.equal(await tester.locator(".retest-attachments").evaluate(node => new Set(
-      [...node.children].map(child => child.getBoundingClientRect().top)).size), 1);
+    assert.equal(await tester.locator(".retest-attachment-thumb").count(), 5);
+    assert.equal(await lastFile.locator("..").locator(".retest-attachment-name").textContent(), "Вывод.txt");
+    assert.equal(await tester.locator(".retest-attachments").evaluate(node => node.scrollWidth <= node.clientWidth), true);
     await tester.locator("img").waitFor();
     const downloadWait = page.waitForEvent("download");
     await lastFile.click();
     assert.equal((await downloadWait).suggestedFilename(), "Вывод.txt");
+    const viewer = page.getByRole("dialog", { name: "Ретест.png" });
+    await tester.getByRole("button", { name: "Открыть Ретест.png" }).click();
+    await viewer.locator("#shared-viewer-image").waitFor();
+    const viewerDownload = page.waitForEvent("download");
+    await viewer.getByRole("button", { name: "Скачать", exact: true }).click();
+    assert.equal((await viewerDownload).suggestedFilename(), "Ретест.png");
+    await viewer.getByRole("button", { name: "Закрыть просмотр" }).click();
+    await tester.getByRole("button", { name: "Открыть Сборка.txt" }).click();
+    const removeViewer = page.getByRole("dialog", { name: "Сборка.txt" });
+    const deletion = page.waitForResponse(response => response.request().method() === "DELETE" && response.ok());
+    await removeViewer.getByRole("button", { name: "Удалить", exact: true }).click();
+    await deletion;
+    await tester.getByRole("button", { name: "Открыть Сборка.txt" }).waitFor({ state: "detached" });
     const retested = await savedPoint();
     assert.equal(retested.comment, "Уточнение к тому же ретесту");
     assert.deepEqual(retested.commentDocument.filter(item => item.tag === "attachment").map(item => item.id).sort(),
@@ -330,9 +368,16 @@ async function main() {
     assert.equal(await option("OK").isChecked(), false);
     await option("НЕ ПРОВЕРЕНО").uncheck();
     assert.deepEqual(await visible(), ["1.4"]);
+    const returnedMessage = page.locator(".retest-timeline .retest-event-incoming", { hasText: "После обновления поле снова пустое" });
+    assert.match(await returnedMessage.innerText(), /Тестировщик.*После обновления поле снова пустое/s);
     const archiveDownload = page.waitForEvent("download");
     await page.getByRole("button", { name: "Скачать Ответ.txt", exact: true }).click();
     assert.equal((await archiveDownload).suggestedFilename(), "Ответ.txt");
+    await page.getByRole("button", { name: "Открыть Ответ.txt", exact: true }).click();
+    const archiveViewer = page.getByRole("dialog", { name: "Ответ.txt" });
+    assert.equal(await archiveViewer.locator("#shared-viewer-text").textContent(), "x");
+    assert.equal(await archiveViewer.getByRole("button", { name: "Удалить", exact: true }).count(), 0);
+    await archiveViewer.getByRole("button", { name: "Закрыть просмотр" }).click();
     await action.click();
     await page.locator("#workflow-dialog [value=accept]").click();
     await waitStage("Готов к ретесту · 2");

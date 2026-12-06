@@ -180,6 +180,21 @@ async function main() {
     assert.ok(historyWidth >= 240 && historyWidth <= 260);
     await checkPinned(3);
 
+    for (const zoom of [1.1, 0.9, 1]) {
+      const seam = await viewport.evaluate(async (element, zoom) => {
+        document.documentElement.style.zoom = zoom === 1 ? "" : String(zoom);
+        element.scrollLeft = (element.scrollWidth - element.clientWidth) * 0.45;
+        element.scrollTop = 250;
+        await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+        const heading = element.querySelector(".report-section > h2");
+        const header = element.querySelector("thead .retest-history-column");
+        return { stuck: heading.classList.contains("is-stuck"), gap: header.getBoundingClientRect().top - heading.getBoundingClientRect().bottom };
+      }, zoom);
+      assert.ok(seam.stuck);
+      assert.ok(Math.abs(seam.gap) < 0.5, `Zoom ${zoom}: ${seam.gap}px between the section title and the pinned header`);
+    }
+    await viewport.evaluate(element => { element.scrollTop = 0; });
+
     await togglePin("previousRetest");
     assert.equal(await pin("previousRetest").getAttribute("aria-pressed"), "false");
     await checkPinned(2);

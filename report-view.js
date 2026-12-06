@@ -133,7 +133,8 @@
   function createSectionHeadingObserver() {
     return new ResizeObserver(entries => {
       for (const entry of entries) {
-        const height = entry.target.getBoundingClientRect().height;
+        // Sticky offsets use layout pixels, before any CSS zoom is applied.
+        const height = entry.borderBoxSize?.[0]?.blockSize ?? entry.target.offsetHeight;
         if (height) entry.target.parentElement.style.setProperty("--report-section-heading-height", `${height}px`);
       }
     });

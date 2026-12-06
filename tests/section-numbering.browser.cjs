@@ -62,6 +62,27 @@ async function main() {
     ] });
     await saveDraft();
   });
+  const picker = page.getByRole('button', { name: 'Нумерация пунктов' }).first();
+  const chevron = picker.locator('.ui-select-chevron');
+  const numberingMenu = page.getByRole('menu', { name: 'Нумерация пунктов' });
+  const initialMode = await picker.getAttribute('data-numbering-mode');
+  await chevron.click();
+  assert.equal(await numberingMenu.isVisible(), true);
+  await chevron.hover();
+  await page.mouse.down();
+  // Give the menu time to react to focus leaving before the click is released.
+  await page.evaluate(() => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve))));
+  await page.mouse.up();
+  assert.equal(await numberingMenu.count(), 0, 'Clicking the chevron again closes the same menu');
+  assert.equal(await picker.getAttribute('aria-expanded'), 'false');
+  assert.equal(await picker.getAttribute('data-numbering-mode'), initialMode);
+  assert.equal(await picker.evaluate(button => button === document.activeElement), true);
+  await picker.press('Enter');
+  assert.equal(await numberingMenu.isVisible(), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await numberingMenu.count(), 0);
+  assert.equal(await picker.evaluate(button => button === document.activeElement), true);
+
   const sectionLabels = () => page.locator('.section-number-input').evaluateAll(nodes => nodes.map(n => n.value));
   const pointLabels = () => page.locator('.row-number-text').allTextContents();
   const changeSectionMode = async mode => {

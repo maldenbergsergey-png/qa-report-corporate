@@ -3100,9 +3100,17 @@ function createNumberHeader(section) {
   const chevron = createUiIcon("chevron-down");
   chevron.classList.add("ui-select-chevron");
   picker.append(label, chevron);
+  picker.addEventListener("mousedown", event => {
+    // Keep focus in the open menu until the trigger's click toggles it closed.
+    if (event.button === 0 && floatingMenu?.numberingTrigger === picker) event.preventDefault();
+  });
   picker.addEventListener("click", event => {
     event.stopPropagation();
-    if (picker.getAttribute("aria-expanded") === "true") { closeFloatingMenu(); return; }
+    if (floatingMenu?.numberingTrigger === picker) {
+      closeFloatingMenu();
+      picker.focus({ preventScroll: true });
+      return;
+    }
     showFloatingMenu(picker, options.map(([value, text, columns, icon]) => ({
       label: text,
       leading: createNumberingPreview(columns, icon),

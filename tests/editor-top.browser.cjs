@@ -289,13 +289,23 @@ async function main() {
     await page.setViewportSize({ width, height: 900 });
     const layout = await page.evaluate(() => {
       const filters = document.querySelector('.report-filter-controls').getBoundingClientRect();
-      const selection = document.getElementById('selectionToolbar').getBoundingClientRect();
+      const metrics = ['selectionToolbar', 'selectionFilterButton', 'tagFilterButton'].map(id => {
+        const element = document.getElementById(id);
+        const bounds = element.getBoundingClientRect();
+        const style = getComputedStyle(element);
+        return { top: bounds.top, bottom: bounds.bottom, left: bounds.left,
+          radius: style.borderTopLeftRadius, inset: style.paddingInlineStart };
+      });
+      const [selection, statuses, tags] = metrics;
       const result = { filtersTop: filters.top, filtersBottom: filters.bottom, filtersRight: filters.right,
-        selectionTop: selection.top, selectionBottom: selection.bottom, selectionLeft: selection.left };
+        selectionTop: selection.top, selectionBottom: selection.bottom, selectionLeft: selection.left,
+        aligned: [statuses, tags].every(control => Math.abs(control.top - selection.top) < .5 &&
+          Math.abs(control.bottom - selection.bottom) < .5 && control.radius === selection.radius && control.inset === selection.inset) };
       return result;
     });
     assert.ok(layout.filtersBottom > layout.selectionTop && layout.selectionBottom > layout.filtersTop &&
       layout.filtersRight <= layout.selectionLeft, `${width}: filters and selection share a row ${JSON.stringify(layout)}`);
+    assert.ok(layout.aligned, `${width}: selection frame matches filter heights, radii and insets ${JSON.stringify(layout)}`);
   }
   for (const width of [1440, 768, 390, 320]) {
     await page.setViewportSize({ width, height: 900 });

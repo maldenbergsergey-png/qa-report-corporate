@@ -489,19 +489,33 @@
   box-shadow: inset 0 0 0 1px var(--ui-focus);
 }
 
+.qa-ui .report-status-filter-bar {
+  --ui-filter-height: 34px;
+  --ui-filter-padding-inline: 10px;
+  --ui-selection-padding-block: 2px;
+  --ui-selection-action-height: calc(var(--ui-filter-height) - 2 * (var(--ui-selection-padding-block) + 1px));
+}
+.qa-ui .report-status-filter-bar :is(.report-status-filter-trigger, #tagFilterButton) {
+  height: var(--ui-filter-height);
+  min-height: var(--ui-filter-height);
+  padding-inline: var(--ui-filter-padding-inline);
+}
 .qa-ui .selection-toolbar {
-  padding: 3px 5px;
+  min-height: var(--ui-filter-height);
+  padding: var(--ui-selection-padding-block) var(--ui-filter-padding-inline);
   border: 1px solid var(--line);
-  border-radius: var(--radius-surface);
+  border-radius: var(--radius-control);
   background: var(--surface);
 }
+.qa-ui .selection-toolbar :is(.selection-summary, .selection-command) { min-height: var(--ui-selection-action-height); }
+.qa-ui .selection-toolbar .selection-exit { width: var(--ui-selection-action-height); height: var(--ui-selection-action-height); }
 
 @media (max-width: 600px) {
-  .qa-ui .selection-toolbar { padding-inline-end: 40px; }
-  .qa-ui .selection-toolbar .selection-exit { inset-block-start: 4px; inset-inline-end: 4px; }
+  .qa-ui .selection-toolbar { padding-inline-end: calc(var(--ui-selection-action-height) + var(--ui-filter-padding-inline)); }
+  .qa-ui .selection-toolbar .selection-exit { inset-block-start: var(--ui-selection-padding-block); inset-inline-end: 4px; }
 }
 
-.qa-ui .selection-toolbar .selection-command { min-height: 34px; padding-inline: 8px; font-size: 13px; white-space: nowrap; }
+.qa-ui .selection-toolbar .selection-command { padding: 0 8px; font-size: 13px; white-space: nowrap; }
 .qa-ui .selection-command .ui-icon { flex: none; width: 16px; height: 16px; }
 .qa-ui .selection-command:is(.filter-active, [aria-expanded="true"]) {
   --ui-button-fill: var(--ui-accent-tint);
@@ -673,6 +687,7 @@
 
 @media (pointer: coarse) {
   :root { --ui-control-height: 44px; }
+  .qa-ui .report-status-filter-bar { --ui-filter-height: var(--ui-control-height); }
   .qa-ui :is(.modal-header, .checklist-popover-header) .icon-button { width: 44px; height: 44px; }
   .qa-ui #selectionFilterOptions label, #jiraSettingsModal .settings-nav-item { min-height: 44px; }
 }

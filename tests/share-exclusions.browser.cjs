@@ -175,6 +175,7 @@ async function main() {
   const publication = [...publications.values()][0];
   await copyForJira(publication, 'STAGE', 'НЕ ОК', '#de350b', 'Замечания описаны в отчёте по ссылке ниже.');
   const stored = await page.evaluate(() => sharedPublications(draft.reportId)[0]);
+  assert.deepEqual(stored.publishedPoints, first.sections.flatMap(section => section.rows.map(row => JSON.stringify([section.id, row.id]))));
   assert.deepEqual(stored.excludedRows, [{ sectionId: 'ios', rowId: 'backend' }, { sectionId: 'service', rowId: 'service-first' }]);
   assert.equal(await page.evaluate(() => draft.sections.reduce((n, section) => n + section.rows.length, 0)), 5);
   assert.equal(await page.evaluate(() => sharePublicationState(sharedPublications(draft.reportId)[0]).state), 'current');

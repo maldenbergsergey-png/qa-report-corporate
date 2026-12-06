@@ -18,6 +18,76 @@ function boundedPage(records, describe) {
   return { items, more: records.length > items.length };
 }
 
+// Only describe fields in the current public snapshot. Removed content stays in the archive.
+function publicationChanges(before, after) {
+  const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);
+  const index = items => new Map(items.map(item => [item.id, item]));
+  const excerpt = (text, previous = "") => {
+    const value = String(text || "").trim().replace(/\s+/g, " ");
+    if (value.length <= 140) return value;
+    const old = previous.trim().replace(/\s+/g, " ");
+    let first = 0;
+    while (first < value.length && first < old.length && value[first] === old[first]) first++;
+    const start = Math.min(value.length - 139, Math.max(0, first - 35));
+    return (start ? "…" : "") + value.slice(start, start + 139) + (start + 139 < value.length ? "…" : "");
+  };
+  const content = cell => ({ text: cell?.text || "", attachments: cell?.attachments || [], fragments: cell?.fragments || [] });
+  const fieldValue = (report, field) => field === "intro" ? content(report.intro) :
+    field === "defaultStatuses" ? [...(report.defaultStatuses || [])].sort() : report[field] || "";
+  const changes = [];
+  const add = (place, detail) => changes.push([place, detail]);
+  for (const [field, label] of Object.entries({ title: "Название", issueUrl: "Задача", environment: "Окружение",
+    overallStatus: "Итог проверки", taskInfo: "Сведения о задаче", defaultStatuses: "Фильтр статусов", intro: "Описание отчёта" })) {
+    if (!same(fieldValue(before, field), fieldValue(after, field))) {
+      const value = field === "intro" ? after.intro?.text : field === "defaultStatuses" ? (after.defaultStatuses?.join(", ") || "Все статусы") :
+        field === "taskInfo" ? after.taskInfo?.summary : after[field];
+      add("Отчёт", value ? label + " — " + excerpt(value, field === "intro" ? before.intro?.text : undefined) : label + " — изменено");
+    }
+  }
+  const oldSections = index(before.sections), newSections = index(after.sections);
+  const commonOrder = (items, other) => items.filter(item => other.has(item.id)).map(item => item.id);
+  if (!same(commonOrder(before.sections, newSections), commonOrder(after.sections, oldSections))) add("Отчёт", "Изменён порядок разделов");
+  for (const [i, section] of after.sections.entries()) {
+    const old = oldSections.get(section.id);
+    const title = section.title || "Раздел " + (i + 1);
+    if (!old) add(title, "Добавлен раздел");
+    else if (old.title !== section.title) add(title, "Изменено название раздела");
+    if (old && !same(old.columns, section.columns)) add(title, "Изменены столбцы: " + section.columns.map(col => col.label).join(", "));
+    const oldRows = index(old?.rows || []), newRows = index(section.rows);
+    if (old && !same(commonOrder(old.rows, newRows), commonOrder(section.rows, oldRows))) add(title, "Изменён порядок пунктов");
+    for (const [j, row] of section.rows.entries()) {
+      const prev = oldRows.get(row.id);
+      const place = title + " · Пункт " + (row.number || (i + 1) + "." + (j + 1));
+      if (!prev) {
+        const name = excerpt(row.cells?.[section.columns[0]?.id]?.text);
+        add(place, name ? "Добавлен пункт — " + name : "Добавлен пункт");
+        continue;
+      }
+      if (prev.number !== row.number) add(place, "Изменён номер пункта");
+      if (prev.status !== row.status) add(place, "Статус — " + row.status);
+      const bugs = row.bugs || [];
+      if (!same(prev.bugs || [], bugs)) add(place, bugs.length ? "Связанные дефекты — " + bugs.map(bug => bug.key || bug.issueUrl).join(", ") : "Убраны связанные дефекты");
+      for (const column of section.columns) {
+        const cell = content(row.cells?.[column.id]), previous = content(prev.cells?.[column.id]);
+        if (same(previous, cell)) continue;
+        const label = column.label || "Ячейка";
+        if (previous.text !== cell.text) {
+          const value = excerpt(cell.text, previous.text);
+          add(place, label + (value ? " — " + value : " — текст удалён"));
+        } else if (!same(previous.attachments, cell.attachments)) add(place, label + " — изменены вложения");
+        else add(place, label + " — изменилось оформление или содержимое");
+      }
+    }
+    for (const [j, row] of (old?.rows || []).entries()) {
+      if (!newRows.has(row.id)) add(title, "Убран пункт " + (row.number || String(j + 1)));
+    }
+  }
+  for (const [i, section] of before.sections.entries()) {
+    if (!newSections.has(section.id)) add("Отчёт", "Убран раздел " + (i + 1) + " · пунктов: " + section.rows.length);
+  }
+  return changes;
+}
+
 function initialize(db) {
   db.exec("SAVEPOINT point_history_migration");
   try {
@@ -101,6 +171,29 @@ function initialize(db) {
 function create(db) {
   function latest(id) {
     return db.prepare("SELECT MAX(version_id) AS id FROM shared_publication_versions WHERE publication_id=?").get(id).id || 0;
+  }
+
+  function edition(id, known, base) {
+    const version = hash([id, latest(id)]).slice(0, 24);
+    if (version === known) return { version };
+    const [current, adjacent] = db.prepare(`SELECT version_id,recorded_at,snapshot_json,manifest_json FROM shared_publication_versions
+      WHERE publication_id=? ORDER BY version_id DESC LIMIT 2`).all(id);
+    if (!adjacent) return { version };
+    let previous = adjacent;
+    if (/^[a-f0-9]{24}$/.test(base) && hash([id, adjacent.version_id]).slice(0, 24) !== base) {
+      const versions = db.prepare("SELECT version_id FROM shared_publication_versions WHERE publication_id=? ORDER BY version_id DESC");
+      for (const { version_id } of versions.iterate(id)) {
+        if (hash([id, version_id]).slice(0, 24) === base) {
+          previous = db.prepare("SELECT snapshot_json,manifest_json FROM shared_publication_versions WHERE publication_id=? AND version_id=?").get(id, version_id);
+          break;
+        }
+      }
+    }
+    const items = publicationChanges(parse(previous.snapshot_json), parse(current.snapshot_json));
+    const files = raw => parse(raw).map(({ id, name, type, size, sha256 }) => [id, name, type, size, sha256])
+      .sort(([a], [b]) => a.localeCompare(b));
+    if (JSON.stringify(files(current.manifest_json)) !== JSON.stringify(files(previous.manifest_json))) items.push(["Отчёт", "Изменились вложения"]);
+    return items.length ? { version, at: current.recorded_at, items } : { version };
   }
 
   function context(id, versionId, sectionId, rowId, inferred = false) {
@@ -409,7 +502,7 @@ function create(db) {
     return { snapshot, manifest, references, point: p };
   }
 
-  return { latest, sync, point, checkContext, context, describeAnswer, currentContext, restoreContext, describePoint,
+  return { latest, edition, sync, point, checkContext, context, describeAnswer, currentContext, restoreContext, describePoint,
     archive, pointHistory, decorate, archivedCount, file, restoration };
 }
 

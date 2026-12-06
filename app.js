@@ -776,7 +776,7 @@ function normalizeSections(sections) {
       (column, columnIndex) => ({
         ...column,
         id: column.id || `column-${crypto.randomUUID()}`,
-        title: String(column.title || column.name || "").trim() || `Столбец ${columnIndex + 1}`,
+        title: window.QaReportRetest.isHistoryColumn(column) ? window.QaReportRetest.historyLabel : String(column.title || column.name || "").trim() || `Столбец ${columnIndex + 1}`,
       }),
     );
     return {
@@ -1588,6 +1588,8 @@ async function clearReportHistory() {
 
 async function saveDraft({ collect = true } = {}) {
   if (collect) flushDraftFromDom();
+  const confirmation = guardPublishedEdit();
+  if (confirmation) return confirmation;
   if (!applyingRemoteDraft && !forceLocalDraftSave) {
     const stored = await getFreshestStoredDraft();
     if (stored && isNewerDraft(stored)) {
@@ -1695,6 +1697,7 @@ async function handleDraftSyncMessage(message) {
 function flushPendingDraftSave() {
   clearTimeout(saveTimer);
   flushDraftFromDom();
+  guardPublishedEdit();
   if (!applyingRemoteDraft) {
     const stored = readStoredDraft({ normalize: false });
     if (stored && isNewerDraft(stored) && (hasUnsavedLocalChanges || serializeDraft() !== historyCurrent)) {
@@ -1808,6 +1811,7 @@ function scheduleSave({ collect = true } = {}) {
   // Input handlers that already updated the current draft can skip the full scan.
   // Structural operations keep the existing collection path.
   if (collect) flushDraftFromDom();
+  if (guardPublishedEdit()) return;
   localEditGeneration++;
   hasUnsavedLocalChanges = true;
   setSaveStatus("Есть несохранённые изменения");
@@ -1819,6 +1823,7 @@ function scheduleSave({ collect = true } = {}) {
 
 function saveLocalMutationNow() {
   flushDraftFromDom();
+  if (guardPublishedEdit()) return;
   hasUnsavedLocalChanges = true;
   setSaveStatus("Сохранение…", { saving: true });
   clearTimeout(saveTimer);
@@ -1890,6 +1895,7 @@ function undo() {
   clearTimeout(historyTimer);
   collectDocumentFields();
   const current = serializeDraft();
+  if (guardPublishedHistory(current !== historyCurrent ? historyCurrent : undoStack.at(-1), undo)) return;
   if (current !== historyCurrent) {
     undoStack.push(historyCurrent);
     historyCurrent = current;
@@ -1901,6 +1907,7 @@ function undo() {
 }
 
 function redo() {
+  if (guardPublishedHistory(redoStack.at(-1), redo)) return;
   const next = redoStack.pop();
   if (!next) return updateHistoryButtons();
   undoStack.push(historyCurrent);
@@ -2069,6 +2076,7 @@ function render() {
   renderSections();
   renderSummary();
   renderPublicationState();
+  if (publishedEditGuard?.reportId !== draft.reportId || applyingRemoteDraft) resetPublishedEditGuard();
 }
 
 function matchesReportStatusFilter(row) {
@@ -2251,8 +2259,10 @@ function renderSelectionDestinations() {
 function commitSelectionMutation(mutate) {
   clearTimeout(historyTimer);
   const before = serializeDraft();
-  if (historyCurrent !== before) undoStack.push(historyCurrent);
   mutate();
+  const confirmation = guardPublishedEdit();
+  if (confirmation) return confirmation;
+  if (historyCurrent !== before) undoStack.push(historyCurrent);
   renderSections();
   renderSummary();
   saveLocalMutationNow();
@@ -2261,6 +2271,7 @@ function commitSelectionMutation(mutate) {
   historyCurrent = serializeDraft();
   redoStack = [];
   updateHistoryButtons();
+  return true;
 }
 
 async function moveSelectedRows(targetId, newTitle = "") {
@@ -2302,7 +2313,7 @@ async function transferSelectedRows(targetId, newTitle = "", action = selectionT
   if (!copying && !window.QaReportTable.canMove(draft.sections, ids, targetId)) return;
   let destinationId = targetId;
   let transferredCount = 0;
-  commitSelectionMutation(() => {
+  const transferred = await commitSelectionMutation(() => {
     if (newTitle) {
       const source = draft.sections.find((section) => section.rows.some((row) => ids.has(row.id)));
       const section = createSection(newTitle, source.columns, 0);
@@ -2312,8 +2323,9 @@ async function transferSelectedRows(targetId, newTitle = "", action = selectionT
     transferredCount = copying
       ? window.QaReportSelection.copyRows(draft.sections, ids, destinationId, () => crypto.randomUUID())
       : window.QaReportSelection.moveRows(draft.sections, ids, destinationId, () => crypto.randomUUID(), createRow);
-    if (!copying) selectedRowIds.clear();
   });
+  if (!transferred) return;
+  if (!copying) { selectedRowIds.clear(); updateSelectionUi(); }
   const destination = [...elements.sections.children].find((section) => section.dataset.sectionId === destinationId);
   destination?.scrollIntoView({ behavior: "smooth", block: "start" });
   showToast(`${copying ? "Скопировано" : "Перенесено"} строк: ${transferredCount}`);
@@ -2467,13 +2479,15 @@ async function deleteSelectedRows() {
   flushDraftFromDom();
   if (!draft.sections.some((section) => section.rows.some((row) => ids.has(row.id)))) return;
   let deletedCount = 0;
-  commitSelectionMutation(() => {
+  const deleted = await commitSelectionMutation(() => {
     const result = window.QaReportSelection.deleteRows(draft.sections, ids, createRow,
       () => createSectionForDraft("Основные проверки", 2));
     draft.sections = result.sections;
     deletedCount = result.count;
-    selectedRowIds.clear();
   });
+  if (!deleted) return;
+  selectedRowIds.clear();
+  updateSelectionUi();
   showToast(`Удалено строк: ${deletedCount}`);
   selectionUi.All.focus();
 }
@@ -8277,6 +8291,8 @@ async function applyImport() {
       const plan = window.QaReportImportOptions.planAddition(draft, imported, placement, () => crypto.randomUUID());
       candidate = plan.document; rowIds = plan.rowIds;
     }
+    const confirmation = guardPublishedEdit(candidate, () => {});
+    if (confirmation && !await confirmation) return;
     clearTimeout(saveTimer); clearTimeout(historyTimer);
     draft = candidate; applied = true;
     render();
@@ -8329,6 +8345,8 @@ async function applyImportedChecklist(imported, metadata = {}) {
   if (title && nextDraft.sections[0]) nextDraft.sections[0].title = stripSectionNumber(title);
   const issueUrl = String(metadata.issueKey || "").trim();
   if (issueUrl) nextDraft.issueUrl = issueUrl;
+  const confirmation = guardPublishedEdit(nextDraft, () => {});
+  if (confirmation && !await confirmation) return false;
   draft = nextDraft;
   historyCurrent = serializeDraft();
   undoStack = [];
@@ -9153,13 +9171,178 @@ function rememberSharedPublication(reportId, publication) {
       Date.parse(existing?.updatedAt) > Date.parse(publication.updatedAt || publication.createdAt))) return true;
     localStorage.setItem(key, JSON.stringify(publication));
     sharedReportMemory.delete(key);
+    if (reportId === draft.reportId) resetPublishedEditGuard();
     return true;
   } catch {
     sharedReportMemory.set(key, publication);
+    if (reportId === draft.reportId) resetPublishedEditGuard();
     setShareReportError("Браузер не смог запомнить ссылку. Скопируйте её перед закрытием окна.");
     return false;
   }
 }
+
+// Keep consent and publication membership local to the editor, outside the shared document.
+const acceptedPublishedEdits = new Set();
+let publishedEditGuard;
+function publishedPointIds(snapshot) {
+  return snapshot.sections.flatMap(section => section.rows.map(row => JSON.stringify([section.id, row.id])));
+}
+
+function resetPublishedEditGuard() {
+  const reportId = draft.reportId, prefix = sharedReportPrefix(reportId);
+  const state = publishedEditGuard = { reportId, points: new Set() };
+  try { if (localStorage.getItem(prefix + "edit-consent") === "yes") acceptedPublishedEdits.add(reportId); } catch {}
+  if (acceptedPublishedEdits.has(reportId)) return;
+  const links = sharedPublications(reportId);
+  if (!links.length) return;
+  state.before = publishedEditSnapshot();
+  const localPoints = new Set(publishedPointIds(draft));
+  const lookups = [];
+  for (const link of links) {
+    const cacheKey = prefix + "points:" + link.id;
+    const stamp = link.updatedAt || link.createdAt;
+    let points = link.publishedPoints;
+    if (!Array.isArray(points)) {
+      try {
+        const cache = JSON.parse(localStorage.getItem(cacheKey));
+        if (cache?.stamp === stamp) points = cache.points;
+      } catch {}
+    }
+    if (Array.isArray(points)) { for (const key of points) state.points.add(key); continue; }
+    // Older editor records only kept a fingerprint. Read their actual published membership.
+    lookups.push(requestSharedReport("/" + link.id, { method: "GET", token: link.replyToken, timeout: 8000 }).then(({ report }) => {
+      const points = publishedPointIds(report);
+      for (const key of points) state.points.add(key);
+      try { localStorage.setItem(cacheKey, JSON.stringify({ stamp, points })); } catch {}
+    }).catch(error => {
+      if (error.status === 404 || error.status === 410) return;
+      const excluded = new Set(sharedExcludedRows(link).map(({ sectionId, rowId }) => JSON.stringify([sectionId, rowId])));
+      for (const key of localPoints) if (!excluded.has(key)) state.points.add(key);
+    }));
+  }
+  if (lookups.length) {
+    state.unverified = localPoints;
+    state.loading = Promise.all(lookups).then(() => { state.unverified = null; });
+  }
+}
+
+function publishedEditSnapshot(source = draft) {
+  return { sections: copyDraftValue(source.sections), numberingMode: source.numberingMode, sectionNumberingMode: source.sectionNumberingMode };
+}
+
+function changedPublishedPoints(before, after, points) {
+  const scoped = value => value.sections.map(section => ({
+    section, rows: section.rows.filter(row => points.has(JSON.stringify([section.id, row.id]))),
+  })).filter(group => group.rows.length);
+  const oldGroups = scoped(before), groups = scoped(after);
+  if (!oldGroups.length && !groups.length) return false;
+  if (oldGroups.length !== groups.length || before.numberingMode !== after.numberingMode || before.sectionNumberingMode !== after.sectionNumberingMode) return true;
+  return groups.some(({ section, rows }, index) => {
+    const { section: old, rows: oldRows } = oldGroups[index];
+    if (old.id !== section.id || old.title !== section.title || old.manualNumber !== section.manualNumber || rows.length !== oldRows.length) return true;
+    const columns = section.columns.filter(col => !window.QaReportRetest.serviceColumn(col));
+    const oldColumns = old.columns.filter(col => !window.QaReportRetest.serviceColumn(col));
+    if (columns.length !== oldColumns.length || columns.some((col, i) => col.id !== oldColumns[i].id || col.title !== oldColumns[i].title)) return true;
+    return rows.some((row, i) => {
+      const previous = oldRows[i];
+      return row.id !== previous.id || row.status !== previous.status || row.manualNumber !== previous.manualNumber ||
+        columns.some(col => (row.cells[col.id] || "") !== (previous.cells[col.id] || "")) ||
+        JSON.stringify(row.bugs || []) !== JSON.stringify(previous.bugs || []);
+    });
+  });
+}
+
+function guardPublishedHistory(serialized, resume) {
+  return serialized && publishedEditGuard?.before && guardPublishedEdit(JSON.parse(serialized), resume);
+}
+
+function publishedEditFocus() {
+  const active = document.activeElement;
+  const section = active?.closest(".check-section[data-section-id]");
+  if (!section) return;
+  const selector = "input, .cell-editor, select";
+  const index = [...section.querySelectorAll(selector)].indexOf(active);
+  if (index < 0) return;
+  const selection = getSelection();
+  const path = [];
+  let node = selection?.focusNode;
+  const offset = active.isContentEditable ? selection?.focusOffset : active.selectionStart;
+  if (active.isContentEditable && active.contains(node)) {
+    while (node !== active) {
+      path.unshift([...node.parentNode.childNodes].indexOf(node));
+      node = node.parentNode;
+    }
+  }
+  return () => {
+    const current = elements.sections.querySelector(`.check-section[data-section-id="${CSS.escape(section.dataset.sectionId)}"]`)?.querySelectorAll(selector)[index];
+    if (!current || current.className !== active.className) return;
+    current.focus({ preventScroll: true });
+    if (current.isContentEditable && offset != null) {
+      const target = path.reduce((node, index) => node?.childNodes[index], current) || current;
+      getSelection().collapse(target, Math.min(offset, target.length ?? target.childNodes.length));
+    } else if (current.setSelectionRange && offset != null) current.setSelectionRange(offset, offset);
+  };
+}
+
+function guardPublishedEdit(next = draft, resume) {
+  const state = publishedEditGuard;
+  if (!state?.before || state.reportId !== draft.reportId || applyingRemoteDraft || acceptedPublishedEdits.has(state.reportId)) return false;
+  const before = state.before;
+  const knownChange = changedPublishedPoints(before, next, state.points);
+  if (!knownChange && !(state.unverified && changedPublishedPoints(before, next, state.unverified))) {
+    if (!resume) state.before = publishedEditSnapshot();
+    return false;
+  }
+  // While looking up an older link, keep typed text in the live editor. Saves see
+  // the last accepted model. Recollect the whole input when membership is known.
+  if (!resume && state.unverified && !knownChange && document.activeElement?.matches(".cell-editor, .section-title, .row-number-input")) {
+    Object.assign(draft, copyDraftValue(before));
+    if (!state.pendingInput) state.pendingInput = state.loading.then(() => {
+      if (publishedEditGuard !== state) return false;
+      collectSectionsFromDom();
+      const decision = guardPublishedEdit();
+      if (decision) return decision;
+      scheduleSave({ collect: false });
+      return true;
+    });
+    return state.pendingInput;
+  }
+  const candidate = publishedEditSnapshot(next);
+  const restoreFocus = publishedEditFocus();
+  // Roll back before opening the dialog so autosave, background sync and pagehide only see accepted edits.
+  if (!resume) {
+    Object.assign(draft, copyDraftValue(before));
+    renderSections();
+    renderSummary();
+  }
+  const generation = localEditGeneration;
+  const stillCurrent = () => publishedEditGuard === state && (localEditGeneration === generation ||
+    (before.numberingMode === draft.numberingMode && before.sectionNumberingMode === draft.sectionNumberingMode &&
+      JSON.stringify(before.sections) === JSON.stringify(draft.sections)));
+  return (async () => {
+    if (state.unverified) await state.loading;
+    if (!stillCurrent()) return false;
+    if (changedPublishedPoints(before, candidate, state.points)) {
+      const accepted = await askConfirmation("Правка сохранится в редакторе. Когда вы обновите отчёт по ссылке, читатели увидят новую версию. Прежние ответы могут относиться к старому тексту пункта.", {
+        title: "Изменить опубликованный чек-лист?", confirmText: "Продолжить редактирование", cancelText: "Отменить редактирование",
+      });
+      if (!stillCurrent()) return false;
+      if (!accepted) { restoreFocus?.(); return false; }
+      acceptedPublishedEdits.add(state.reportId);
+      try { localStorage.setItem(sharedReportPrefix(state.reportId) + "edit-consent", "yes"); } catch {}
+      state.before = null;
+    }
+    if (resume) resume();
+    else commitSelectionMutation(() => Object.assign(draft, candidate));
+    restoreFocus?.();
+    return true;
+  })().catch(error => { showToast(error.message); return false; });
+}
+
+window.addEventListener("storage", event => {
+  const prefix = sharedReportPrefix(draft.reportId);
+  if (event.key?.startsWith(prefix) && (/^[a-f0-9]{32}$/.test(event.key.slice(prefix.length)) || event.key === prefix + "edit-consent")) resetPublishedEditGuard();
+});
 
 function sharedReportUrl(id, token) {
   return new URL(`/shared-report/${id}#${token}`, location.origin).href;
@@ -9326,7 +9509,7 @@ async function importCompletedRetest() {
     }
     const affected = [...new Set(preview.changes.map(change => change.section.title))];
     const id = draft.reportId, revision = draft.revision;
-    if (!await askConfirmation(`Обновить пункты (${preview.changes.length}) в разделах: ${affected.slice(0, 5).join(", ")}? Статусы обновятся по результатам проверки. Ответы и результаты сохранятся в столбце «Доработка и ретест».${skipped}`,
+    if (!await askConfirmation(`Обновить пункты (${preview.changes.length}) в разделах: ${affected.slice(0, 5).join(", ")}? Статусы обновятся по результатам проверки. Ответы и результаты сохранятся в столбце «История проверки».${skipped}`,
       { title: "Перенести результаты ретеста?", confirmText: "Обновить чек-лист" })) return;
     await checkStoredDraftFreshness();
     if (!sourceMatches() || draft.reportId !== id || draft.revision !== revision) throw new Error("Чек-лист изменился. Откройте перенос ещё раз из отчёта по ссылке.");
@@ -9334,12 +9517,13 @@ async function importCompletedRetest() {
     const current = plan();
     if (current.changes.length !== preview.changes.length) throw new Error("Состав пунктов изменился. Повторите перенос из отчёта.");
     const affectedSections = new Set(current.changes.map(change => change.section.id));
-    commitSelectionMutation(() => {
+    const merged = await commitSelectionMutation(() => {
       window.QaReportRetest.applyMerge(current, report, textToEditorHtml, sharedPublicationDate);
       const revealsFilteredRows = current.changes.every(({ section, row }) => !checklistRows(section).includes(row));
       if (revealsFilteredRows) reportStatusFilter = null;
       current.changes.forEach(({ section }) => { section.collapsed = false; });
     });
+    if (!merged) return;
     revealRetestHistory(affectedSections);
     await draftWriteQueue;
     showToast("Чек-лист обновлён. Можно переходить к публикации.");
@@ -9948,7 +10132,7 @@ async function uploadSharedFiles(publishKey, { files, body }, retrying, operatio
 }
 
 function showUploadLink(publishKey, publication) {
-  rememberSharedPublication(shareReportContext.reportId, { ...publication, uploadKey: publishKey });
+  rememberSharedPublication(shareReportContext.reportId, { ...publication, uploadKey: publishKey, publishedPoints: sharedAttemptScope(shareReportContext.reportId, publishKey)?.publishedPoints });
   shareReportContext.uploadPublicationId = publication.id;
   shareReportContext.selectedPublicationId = publication.id;
   renderSharedLinks();
@@ -9984,6 +10168,7 @@ async function publishSharedReport({ startNew = false, recoverKey = "" } = {}) {
     ...(updateId && nextRound && { nextRound }),
   };
   let contentSnapshot = attemptedScope?.contentSnapshot;
+  let publishedPoints = attemptedScope?.publishedPoints;
   const retry = Boolean(publishKey);
   const recovery = retry && !resumeScope;
   const operation = { controller: new AbortController(), canPause: true, confirmingPause: false };
@@ -10041,6 +10226,7 @@ async function publishSharedReport({ startNew = false, recoverKey = "" } = {}) {
         const originals = new Map(sourceSections.get(section.id).rows.map(row => [row.id, row]));
         for (const row of section.rows) row.sourceHash = retestFingerprint(originals.get(row.id), section.columns);
       }
+      publishedPoints = publishedPointIds(payload.snapshot);
       const nextKey = publishKey || newSharedPublicationKey();
       const target = updateId && sharedPublications(context.reportId).find(publication => publication.id === updateId);
       if (updateId && !target) throw new Error("Ссылка для обновления недоступна в этом браузере.");
@@ -10056,7 +10242,7 @@ async function publishSharedReport({ startNew = false, recoverKey = "" } = {}) {
       });
       if (!publishKey) {
         contentSnapshot = sharedContentSnapshot(source, snapshotOptions);
-        await reserveSharedAttempt(context.reportId, previousPending, nextKey, { ...scope, contentSnapshot });
+        await reserveSharedAttempt(context.reportId, previousPending, nextKey, { ...scope, contentSnapshot, publishedPoints });
       }
       pendingShareBody = { publishKey: nextKey, body, files: payload.files };
       publishKey = nextKey;
@@ -10096,7 +10282,7 @@ async function publishSharedReport({ startNew = false, recoverKey = "" } = {}) {
     publication = { ...publication, ...window.QaReportJiraPublication.attachmentOptions(scope),
       tagFilter: scope.tagFilter,
       defaultStatuses: scope.defaultStatuses ?? publication.defaultStatuses ?? [],
-      excludedRows: sharedExcludedRows(scope), contentSnapshot: contentSnapshot || null };
+      excludedRows: sharedExcludedRows(scope), publishedPoints, contentSnapshot: contentSnapshot || null };
     context.selectedPublicationId = publication.id;
     if (scope.nextRound) {
       context.publicationRounds.set(publication.id, scope.nextRound);

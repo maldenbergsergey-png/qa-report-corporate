@@ -1185,7 +1185,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     const { answers, answerFiles } = publicationAnswers(row.id);
     const manifest = JSON.parse(row.manifest_json);
     const snapshot = pointHistory.decorate(row.id, JSON.parse(row.snapshot_json));
-    const report = { ...snapshot, id: row.id, createdAt: row.published_at || row.ready_at,
+    const report = { ...snapshot, id: row.id, edition: pointHistory.edition(row.id), createdAt: row.published_at || row.ready_at,
       files: manifest.map(({ id, name, type, size }) => ({ id, name, type, size })),
       answers, answerFiles, canReply: false, workflow: { ...workflowState(row, null, false), archived: true } };
     let handoff = null;
@@ -1271,7 +1271,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     for (const archive of db().prepare("SELECT round,report_json FROM shared_retest_rounds WHERE publication_id=? AND round<? ORDER BY round")
       .iterate(row.id, row.round_no)) {
       const report = JSON.parse(archive.report_json);
-      const stored = Retest.roundEntries(report.answers, report.workflow.results);
+      const stored = Retest.roundEntries(report.answers, report.workflow.results, report.workflow);
       for (const section of report.sections) for (const point of section.rows) {
         const key = Retest.key(section.id, point.id);
         const sameKey = keys.has(key) && (!keys.get(key) || !point.pointId);
@@ -1826,7 +1826,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       await fileResponse(response, file);
       return true;
     }
-    const match = /^\/api\/shared-reports\/([a-f0-9]{32})(?:\/(close-corrections|start-retest|return-to-corrections|retest-result|finish-retest|answers|restore-answer|answer-history|point-archive|point-history|restore-point|copy-answer|answer-files|attachment-status|author)|\/(files|answer-files)\/([a-zA-Z0-9_-]{1,80}))?$/.exec(pathname);
+    const match = /^\/api\/shared-reports\/([a-f0-9]{32})(?:\/(close-corrections|start-retest|return-to-corrections|retest-result|finish-retest|answers|restore-answer|answer-history|point-archive|point-history|restore-point|copy-answer|answer-files|attachment-status|changes|author)|\/(files|answer-files)\/([a-zA-Z0-9_-]{1,80}))?$/.exec(pathname);
     if (!match) fail(404, "Публикация недоступна");
     const [, id, action, fileKind, fileId] = match;
     if (method === "POST" && ["close-corrections", "start-retest", "return-to-corrections", "retest-result", "finish-retest"].includes(action)) {
@@ -1896,6 +1896,11 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       }) });
       return true;
     }
+    if (method === "GET" && action === "changes") {
+      const params = new URL(request.url, requestOrigin(request)).searchParams;
+      sendJson(response, 200, { ok: true, edition: pointHistory.edition(id, params.get("known"), params.get("base")) });
+      return true;
+    }
     if (method === "GET" && action === "attachment-status") {
       const manifest = JSON.parse(row.manifest_json);
       const verified = row.ready_at ? null : verifiedFiles(id, manifest);
@@ -1936,7 +1941,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       const snapshot = pointHistory.decorate(id, JSON.parse(row.snapshot_json));
       const workflow = workflowState(row, account, canReply, snapshot.sections);
       const { configured, enabled } = publicationSettings.get();
-      sendJson(response, 200, { ok: true, report: { ...snapshot, id, createdAt: row.published_at || row.ready_at,
+      sendJson(response, 200, { ok: true, report: { ...snapshot, id, edition: pointHistory.edition(id), createdAt: row.published_at || row.ready_at,
         files, canReply: canReply && !row.corrections_closed_at, answers, answerFiles, ...(workflow && { workflow }), ...(canReply && { pointStates: rawAnswers.map(answer => pointHistory.describeAnswer(answer, true, false)),
           archivedPointCount: pointHistory.archivedCount(id), canRestorePoints: owner && !row.corrections_closed_at, publicationVersionId: pointHistory.latest(id) }),
         ...(configured && !enabled && { uploadsPaused: true }) } });

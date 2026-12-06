@@ -8,6 +8,7 @@ function harness() {
   const timers = new Map();
   let timerId = 0;
   const ctx = vm.createContext({
+    guardPublishedEdit: () => false,
     draft: { sections: [{ id: 'section', columns: [{ id: 'text' }, { id: 'attachment' }], rows: [
       { id: 'row', status: 'НЕ ПРОВЕРЕНО', cells: { text: 'Before', attachment: '' } },
       { id: 'other', status: 'OK', cells: { text: 'Keep', attachment: '<img src="data:image/png;base64,AAAA">' } },

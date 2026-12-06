@@ -1,0 +1,169 @@
+const assert = require("node:assert/strict");
+const path = require("node:path");
+const { randomBytes } = require("node:crypto");
+const { chromium } = require(process.env.QA_REPORT_PLAYWRIGHT || "playwright");
+const { start } = require("./fixtures/bug-wizard-preview.cjs");
+const { fixture, chooseAnswerView } = require("./helpers/shared-report-server.cjs");
+
+async function checkEditor(page) {
+  const { server, origin } = await start(path.resolve(__dirname, ".."));
+  try {
+    await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
+    await page.goto(origin);
+    await page.waitForSelector("#settingsButton");
+    const setup = async legacy => page.evaluate(({ legacy }) => {
+      const doc = createBlankChecklist();
+      const section = doc.sections[0], [row, excluded] = section.rows, col = section.columns[0].id;
+      row.cells[col] = "Исходная проверка";
+      excluded.cells[col] = "Ещё не опубликован";
+      applyDraftLocally(doc);
+      const link = { id: legacy ? "b".repeat(32) : "a".repeat(32), replyToken: "r".repeat(43),
+        ownerToken: "o".repeat(43), createdAt: new Date().toISOString() };
+      if (!legacy) link.publishedPoints = [JSON.stringify([section.id, row.id])];
+      rememberSharedPublication(doc.reportId, link);
+      return { row: row.id, section: section.id, col, excluded: excluded.id, reportId: doc.reportId };
+    }, { legacy });
+    const { row, col, excluded, reportId } = await setup(false);
+    const editor = (id, column = col) => page.locator(`tr[data-row-id="${id}"] .cell-editor[data-column-id="${column}"]`);
+    const modal = page.locator("#confirmModal");
+    await editor(excluded).fill("Локальная правка");
+    await page.locator(".add-row-button").first().click();
+    await page.locator("tr[data-row-id]").last().locator(".cell-editor").first().fill("Новая проверка");
+    await page.click("#addSectionButton");
+    assert.ok(await modal.isHidden());
+    await editor(row).fill("Отменяемая правка");
+    await modal.waitFor();
+    await page.setViewportSize({ width: 320, height: 720 });
+    assert.ok(await modal.getByRole("alertdialog").evaluate(node =>
+      node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth));
+    await page.evaluate(() => flushPendingDraftSave());
+    assert.equal(await editor(row).innerText(), "Исходная проверка");
+    assert.ok(!(await page.evaluate(() => serializeDraft())).includes("Отменяемая правка"));
+    await modal.getByRole("button", { name: "Отменить редактирование" }).click();
+    await page.setViewportSize({ width: 1440, height: 900 });
+    assert.equal(await editor(excluded).innerText(), "Локальная правка");
+    await editor(row).fill("Принятая правка");
+    await modal.waitFor();
+    await page.evaluate(() => flushPendingDraftSave());
+    await modal.getByRole("button", { name: "Продолжить редактирование" }).click();
+    await page.waitForFunction(() => serializeDraft().includes("Принятая правка"));
+    await page.evaluate(() => flushPendingDraftSave());
+    await page.reload();
+    await editor(row).fill("После перезагрузки");
+    assert.ok(await modal.isHidden());
+    assert.equal(await page.evaluate(() => draft.reportId), reportId);
+
+    let legacySection;
+    await page.route("**/api/shared-reports/" + "b".repeat(32), async route => {
+      await legacyReady;
+      await route.fulfill({ json: { ok: true, report: { sections: [{ id: legacySection.section, rows: [{ id: legacySection.row }] }] } } });
+    });
+    let resolveLegacy;
+    const legacyReady = new Promise(resolve => { resolveLegacy = resolve; });
+    legacySection = await setup(true);
+    const local = editor(legacySection.excluded, legacySection.col);
+    await local.fill("Исключённый");
+    await local.press("End");
+    await page.keyboard.insertText(" пункт");
+    assert.equal(await local.innerText(), "Исключённый пункт");
+    resolveLegacy();
+    await page.waitForFunction(() => !publishedEditGuard.unverified && serializeDraft().includes("Исключённый пункт"));
+    assert.ok(await modal.isHidden());
+    await editor(legacySection.row, legacySection.col).fill("Другая публикация");
+    await modal.waitFor();
+    await modal.getByRole("button", { name: "Отменить редактирование" }).click();
+  } finally {
+    await page.close();
+    server.closeAllConnections();
+    await new Promise(resolve => server.close(resolve));
+  }
+}
+
+async function checkReader(page) {
+  const cleanup = [];
+  const f = await fixture({ after: fn => cleanup.push(fn) }, { publisherIdentity: () => ({ id: "author" }) });
+  try {
+    const snapshot = text => ({ title: "Чек-лист", sections: [{ id: "s", title: "Заказ", columns: [{ id: "check", label: "Проверка" }],
+      rows: [{ id: "r", number: "1.1", status: "НЕ ОК", cells: { check: { text } } }] }] });
+    const initial = snapshot("Старый текст");
+    initial.sections[0].rows.push({ id: "gone", number: "1.2", status: "OK", cells: { check: { text: "Удалённое содержимое" } } });
+    const create = async (snapshot, update) => f.json(update ? "/prepare" : "", { method: "POST",
+      body: { publishKey: randomBytes(32).toString("base64url"), files: [], snapshot, update } });
+    const pub = (await create(initial)).data.publication;
+    const update = { id: pub.id, ownerToken: pub.ownerToken, round: 1 };
+    const get = () => f.json("/" + pub.id, { token: pub.readToken });
+    const changes = (params, token = pub.readToken) => f.json("/" + pub.id + "/changes?" + params, { token });
+    const base = (await get()).data.report.edition.version;
+    assert.deepEqual((await changes("known=" + base)).data.edition, { version: base });
+    assert.ok((await changes("", "wrong")).status >= 400);
+    await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "fixture" } }));
+    await page.goto(f.origin + "/shared-report/" + pub.id + "#" + pub.readToken);
+    await page.waitForSelector("tbody tr");
+    assert.ok(await page.locator("#publication-update").isHidden());
+    const changed = snapshot("Обновлённая проверка");
+    assert.equal((await create(changed, update)).status, 200);
+    // The viewer missed an intermediate version.
+    changed.sections[0].rows.push({ id: "added", number: "1.3", status: "OK", cells: { check: { text: "Добавленная проверка" } } });
+    assert.equal((await create(changed, update)).status, 200);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.click("#publication-changes-open");
+    const dialog = page.locator("#publication-changes");
+    await page.setViewportSize({ width: 390, height: 844 });
+    assert.ok(await dialog.evaluate(node => node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth));
+    const detail = await dialog.innerText();
+    for (const text of ["Чек-лист обновлён", "1.1", "Обновлённая проверка", "Убран пункт 1.2", "Добавленная проверка"]) assert.ok(detail.includes(text), text);
+    for (const text of ["Старый текст", "Удалённое содержимое"]) assert.ok(!detail.includes(text));
+    const next = (await changes("base=" + base)).data.edition;
+    assert.ok(Date.parse(next.at));
+    await dialog.getByRole("button", { name: "Открыть обновлённый отчёт" }).click();
+    await page.waitForSelector("tbody tr:has-text('Обновлённая проверка')");
+    await page.click("#publication-changes-open");
+    assert.ok(await page.locator("#publication-refresh").isHidden());
+    await dialog.getByRole("button", { name: "Закрыть" }).click();
+    // An update affecting only a source fingerprint creates no visible diff.
+    changed.sections[0].rows[0].sourceHash = "1:a:b:1";
+    assert.equal((await create(changed, update)).status, 200);
+    assert.equal((await get()).data.report.edition.items, undefined);
+
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const close = await f.json("/" + pub.id + "/close-corrections", { method: "POST", token: pub.replyToken, body: {} });
+    assert.equal(close.status, 200);
+    await page.reload();
+    const stage = page.locator("#workflow-stage");
+    await stage.filter({ hasText: "Готов к ретесту · 1" }).waitFor();
+    await chooseAnswerView(page, "table");
+    assert.ok(await page.locator("th.retest-current-column").isHidden());
+    assert.match(await page.locator("th.retest-history-column").innerText(), /История проверки/);
+    const history = page.locator("tbody .retest-history-column").first();
+    assert.match(await history.innerText(), /Доработка 1/);
+    assert.match(await history.innerText(), /Разработчик не указал статус/);
+    await chooseAnswerView(page, "side");
+    assert.ok(await page.locator("#answer-panel-fields").isHidden());
+    assert.match(await page.locator("#answer-panel-timeline").innerText(), /Доработка завершена/);
+    await page.getByRole("button", { name: "Начать ретест" }).click();
+    await stage.filter({ hasText: "Ретест · 1" }).waitFor();
+    assert.ok(await page.locator("#answer-panel-fields").isVisible());
+    assert.match(await page.locator("#answer-panel-status-label").innerText(), /Результат ретеста/);
+    await chooseAnswerView(page, "table");
+    assert.match(await page.locator("th.retest-current-column").innerText(), /Текущий ретест/);
+  } finally {
+    await page.close();
+    for (const close of cleanup.reverse()) await close();
+  }
+}
+
+async function main() {
+  const browser = await chromium.launch({ headless: true });
+  try {
+    for (const check of [checkEditor, checkReader]) {
+      const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
+      const errors = [];
+      page.on("pageerror", error => errors.push(error.message));
+      page.setDefaultTimeout(7000);
+      await check(page);
+      assert.deepEqual(errors, []);
+    }
+    console.log("Passed published edits, reader updates, and explicit retest start.");
+  } finally { await browser.close(); }
+}
+main().catch(error => { console.error(error); process.exitCode = 1; });

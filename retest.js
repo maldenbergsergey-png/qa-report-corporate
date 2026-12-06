@@ -16,6 +16,8 @@
     }).map(row => [section.id, row.id]));
   }
 
+  const hasDeveloperReply = answer => Boolean((answer.status && answer.status !== "unreviewed") || answer.comment?.trim() || answer.commentDocument?.length);
+
   function requiredPoints(sections, answers, files, handoff = {}, defaults = []) {
     const scoped = scopedPoints(sections, defaults, handoff);
     if (handoff.corrections) return scoped;
@@ -24,7 +26,7 @@
     const responded = new Set(files.map(file => key(file.sectionId, file.rowId)));
     for (const ids of handoff.pending || []) responded.add(key(...ids));
     for (const answer of answers) {
-      if (answer.status !== "unreviewed" || answer.comment?.trim() || answer.commentDocument?.length) responded.add(key(answer.sectionId, answer.rowId));
+      if (hasDeveloperReply(answer)) responded.add(key(answer.sectionId, answer.rowId));
     }
     return sections.flatMap(section => section.rows.filter(row =>
       responded.has(key(section.id, row.id)) || (visible.has(key(section.id, row.id)) &&
@@ -51,7 +53,7 @@
   }
 
   const historyColumn = "retest-history";
-  const historyLabel = "Доработка и ретест";
+  const historyLabel = "История проверки";
   const oldColumnPattern = /^(retest|reply|reply-text)-([0-9a-f]{32})(?:-(\d+))?$/;
   const isHistoryColumn = column => column.id === historyColumn;
 
@@ -87,7 +89,7 @@
     return [...results.values()];
   }
 
-  function roundEntries(answers, results) {
+  function roundEntries(answers, results, workflow = {}) {
     const points = new Map();
     const add = (item, role) => {
       const id = key(item.sectionId, item.rowId);
@@ -95,7 +97,13 @@
       points.get(id).push({ role, status: item.status, comment: item.comment, updatedAt: item.updatedAt });
     };
     for (const answer of answers) {
-      if (answer.status !== "unreviewed" || answer.comment?.trim() || answer.commentDocument?.length) add(answer, "developer");
+      if (hasDeveloperReply(answer)) add(answer, "developer");
+    }
+    if (workflow.closedAt) {
+      for (const [sectionId, rowId] of [...(workflow.required || []), ...results.map(item => [item.sectionId, item.rowId])]) {
+        if (!points.has(key(sectionId, rowId))) add({ sectionId, rowId, updatedAt: workflow.closedAt,
+          comment: "Разработчик не указал статус и не оставил комментарий." }, "stage");
+      }
     }
     for (const result of results) add(result, "tester");
     return points;
@@ -112,9 +120,9 @@
     return populated.map(({ round, entries }) => {
       const marker = /^[a-f0-9]{32}$/.test(publication) && Number.isSafeInteger(round) ? ` retest-round-${publication}-${round}` : "";
       const events = entries.map(entry => {
-        const role = entry.role === "developer" ? "Разработчик" : "Тестировщик";
+        const role = entry.role === "stage" ? "Доработка завершена" : entry.role === "developer" ? "Разработчик" : "Тестировщик";
         const status = entry.role === "developer" ? (replies[entry.status] || entry.status) : entry.status;
-        return `<div class="retest-event retest-event-${entry.role === "developer" ? "developer" : "tester"} retest-tone-${tone(entry)}"><div class="retest-event-meta"><strong>${role}</strong>${entry.updatedAt ? `<span class="retest-event-date">${html(date(entry.updatedAt))}</span>` : ""}</div>${status ? `<span class="retest-status-chip retest-tone-${tone(entry)}">${html(status)}</span>` : ""}${entry.comment ? `<p class="retest-event-comment">${html(entry.comment)}</p>` : ""}</div>`;
+        return `<div class="retest-event retest-event-${entry.role === "stage" ? "stage" : entry.role === "developer" ? "developer" : "tester"} retest-tone-${tone(entry)}"><div class="retest-event-meta"><strong>${role}</strong>${entry.updatedAt ? `<span class="retest-event-date">${html(date(entry.updatedAt))}</span>` : ""}</div>${status ? `<span class="retest-status-chip retest-tone-${tone(entry)}">${html(status)}</span>` : ""}${entry.comment ? `<p class="retest-event-comment">${html(entry.comment)}</p>` : ""}</div>`;
       }).join("");
       const label = `<div class="retest-round-label">Доработка ${html(round)}</div>`;
       return `<div class="retest-round${marker}">${label}${events}</div>`;
@@ -127,7 +135,7 @@
     const rows = new Map(draft.sections.flatMap(section => section.rows.map(row => [key(section.id, row.id), row])));
     const originals = new Map(report.sections.flatMap(section => section.rows.map(row => [key(section.id, row.id), { section, row }])));
     const rounds = new Map((report.workflow.history || []).map(item => [key(item.sectionId, item.rowId), item.rounds]));
-    const current = roundEntries(report.answers, report.workflow.results);
+    const current = roundEntries(report.answers, report.workflow.results, report.workflow);
     const results = new Map(effectiveResults(report.workflow, report.answers)
       .filter(result => result.status !== "НЕ ПРОВЕРЕНО").map(result => [key(result.sectionId, result.rowId), result]));
     for (const id of new Set([...rounds.keys(), ...current.keys(), ...results.keys()])) {
@@ -194,7 +202,7 @@
     }
   }
 
-  const api = { outcomes, replies, key, scopedPoints, requiredPoints, review, historyColumn, historyLabel, isHistoryColumn, serviceColumn,
+  const api = { hasDeveloperReply, outcomes, replies, key, scopedPoints, requiredPoints, review, historyColumn, historyLabel, isHistoryColumn, serviceColumn,
     withoutServiceColumns, effectiveResults, roundEntries, timelineHtml, planMerge, applyMerge };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.QaReportRetest = api;

@@ -157,6 +157,28 @@ test("only the author receives the original checklist path, with cloud preferred
   assert.equal((await workflow(local, author)).editorPath, "/cloud-report/" + cloudId);
 });
 
+test("a round closed without a developer reply is transferred once with its real number", () => {
+  const time = "2026-12-06T12:15:00Z", id = "c".repeat(32);
+  const section = { id: "s", columns: [], rows: [{ id: "r", number: "1.1", status: "НЕ ОК", cells: {} }] };
+  const draft = { sections: [structuredClone(section)] };
+  const workflow = { round: 1, closedAt: time, required: [["s", "r"]], results: [] };
+  const report = { id, sections: [section], answers: [], workflow };
+  const plan = () => Retest.planMerge(draft, report, () => "");
+  Retest.applyMerge(plan(), report, String, String);
+  assert.equal(plan().changes.length, 0);
+  const first = Retest.roundEntries([], [], workflow).get(Retest.key("s", "r"));
+  assert.deepEqual(first.map(entry => [entry.role, entry.updatedAt]), [["stage", time]]);
+  workflow.history = [{ sectionId: "s", rowId: "r", rounds: [{ round: 1, entries: first }] }];
+  workflow.round = 2;
+  workflow.results = [{ sectionId: "s", rowId: "r", status: "OK", comment: "Повторная проверка" }];
+  Retest.applyMerge(plan(), report, String, String);
+  const row = draft.sections[0].rows[0], content = row.cells[Retest.historyColumn];
+  assert.equal(row.status, "OK");
+  assert.deepEqual(content.match(/Доработка \d+/g), ["Доработка 1", "Доработка 2"]);
+  assert.equal((content.match(/Доработка завершена/g) || []).length, 2);
+  assert.equal(plan().changes.length, 0);
+});
+
 test("merge preserves earlier comments, skips changed points and distinguishes successive rounds of the same link", () => {
   const draft = { sections: [{ id: "s", columns: [{ id: "check", title: "Проверка" }, { id: "comment", title: "Комментарий" }],
     rows: [{ id: "r", status: "НЕ ОК", cells: { comment: "First" } }, { id: "changed", status: "OK", cells: {} }] },

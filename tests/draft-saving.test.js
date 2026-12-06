@@ -11,6 +11,7 @@ function deferred() {
 function harness({ quota = true } = {}) {
   const writes = [], statuses = [], broadcasts = [], stored = [];
   const ctx = vm.createContext({
+    guardPublishedEdit: () => false,
     draft: { reportId: "report", revision: 1, intro: "Imported with attachments" },
     clone: structuredClone, normalizeDraft: structuredClone,
     hasUnsavedLocalChanges: true, applyingRemoteDraft: false, forceLocalDraftSave: false,

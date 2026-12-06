@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="/checklist-tags.css?v=20&amp;view=shared" />
     <link rel="stylesheet" href="/report-view.css?v=20&amp;view=shared" />
     <link rel="stylesheet" href="/status-palette.css?v=2&amp;view=shared" />
-    <link rel="stylesheet" href="/shared-report.css?v=53&amp;view=shared" />
+    <link rel="stylesheet" href="/shared-report.css?v=54&amp;view=shared" />
     <link rel="stylesheet" href="/dialog-controls.css?v=2&amp;view=shared" />
     <link rel="stylesheet" href="/mcp-settings.css?v=6&amp;view=shared" />
     <link rel="stylesheet" href="/ui-radius.css?v=1&amp;view=shared" />
@@ -28,9 +28,9 @@
     <script src="/report-view.js?v=31&amp;view=shared" defer></script>
     <script src="/shared-table-layout.js?v=9&amp;view=shared" defer></script>
     <script src="/shared-mcp-setup.js?v=8&amp;view=shared" defer></script>
-    <script src="/retest.js?v=5&amp;view=shared" defer></script>
+    <script src="/retest.js?v=6&amp;view=shared" defer></script>
     <script src="/ui-select.js?v=3&amp;view=shared" defer></script>
-    <script src="/shared-report.js?v=64&amp;view=shared" defer></script>
+    <script src="/shared-report.js?v=65&amp;view=shared" defer></script>
   </head>
   <body class="qa-ui">
     <main>
@@ -155,6 +155,10 @@
               </div>
             </div>
           </div>
+          <div id="publication-update" hidden>
+            <span id="publication-update-date" aria-live="polite"></span>
+            <button type="button" id="publication-changes-open" aria-haspopup="dialog">Посмотреть изменения</button>
+          </div>
           <div id="reply-comment-toolbar" class="reply-comment-toolbar" role="toolbar" aria-label="Форматирование комментария" hidden></div>
         </header>
         <div class="shared-workspace">
@@ -204,6 +208,11 @@
         </div>
       </div>
     </main>
+    <dialog id="publication-changes" aria-labelledby="publication-changes-title">
+      <header class="point-snapshot-header"><h2 id="publication-changes-title">Изменения чек-листа</h2></header>
+      <div class="point-snapshot-body" tabindex="0"><p id="publication-changes-date"></p><dl></dl></div>
+      <form method="dialog" class="point-snapshot-footer"><button type="button" id="publication-refresh" hidden>Открыть обновлённый отчёт</button><button autofocus>Закрыть</button></form>
+    </dialog>
     <dialog id="point-snapshot-dialog" aria-labelledby="point-snapshot-title">
       <header class="point-snapshot-header"><h2 id="point-snapshot-title">Снимок пункта</h2></header>
       <div class="point-snapshot-body" tabindex="0" role="region" aria-label="Содержимое снимка"></div>

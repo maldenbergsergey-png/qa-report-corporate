@@ -19,6 +19,7 @@ function harness() {
     ],
   };
   const ctx = vm.createContext({
+    guardPublishedEdit: () => false, guardPublishedHistory: () => false,
     draft: { numberingMode: 'manual', intro: 'Intro', sections: [section, { ...copy(section), id: 'second' }] },
     undoStack: [], redoStack: [], historyTimer: 0, clearTimeout() {},
     flushDraftFromDom() {}, collectDocumentFields() {}, closeFloatingMenu() {},

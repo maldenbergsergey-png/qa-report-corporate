@@ -6030,6 +6030,7 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
   .summary-card { position: static; }
 }
 @media (max-width: 600px) {
+  .report-title-button { margin-inline: -4px; padding-inline: 4px; max-width: calc(100% + 8px); }
   .report-filter-trailing { margin-left: 0; }
   .selection-toolbar { flex-basis: 100%; padding-inline-end: 36px; gap: 4px 8px; }
   .selection-toolbar .selection-exit { position: absolute; inset-block-start: 1px; inset-inline-end: 0; }

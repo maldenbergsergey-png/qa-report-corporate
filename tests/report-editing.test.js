@@ -15,7 +15,7 @@ function harness() {
     environment:"STAGE", overallStatus:"OK", sections:[{title:"Основные проверки",
       columns:[{id:"check",title:"Проверка"}], rows:[
         {status:"НЕ ПРОВЕРЕНО", cells:{check:""}}, {status:"НЕ ПРОВЕРЕНО", cells:{check:""}}]}]};
-  const ctx = vm.createContext({ draft, DEFAULT_DRAFT:{environment:"STAGE",overallStatus:"OK"},
+  const ctx = vm.createContext({ guardPublishedEdit: () => false, draft, DEFAULT_DRAFT:{environment:"STAGE",overallStatus:"OK"},
     DEFAULT_COLUMNS:[{id:"check",title:"Проверка"}], normalizeDraft:value=>value,
     ChecklistNumbering:require('../checklist-numbering'),
     document:{createElement:()=>({innerHTML:"", get textContent(){return this.innerHTML.replace(/<[^>]*>/g,"");},
@@ -131,6 +131,7 @@ function additionHarness(mode = 'rows') {
   ctx.document.getElementById=()=>({hidden:true});ctx.requestAnimationFrame=cb=>cb();ctx.clearTimeout=()=>{};
   ctx.setImportBusy=value=>{ctx.elements.applyImportButton.disabled=value;};ctx.setImportProgress=()=>{};
   ctx.clone=value=>JSON.parse(JSON.stringify(value));ctx.serializeDraft=()=>JSON.stringify(ctx.draft);
+  ctx.guardPublishedHistory=()=>false;
   ctx.historyCurrent=ctx.serializeDraft();ctx.undoStack=[];ctx.redoStack=[];ctx.historyTimer=0;ctx.saveTimer=0;
   ctx.importContext={reportId:ctx.draft.reportId,snapshot:ctx.serializeDraft()};
   ctx.calls=[];ctx.saveReportSnapshot=async reason=>{ctx.calls.push(reason);};ctx.saveDraft=async()=>true;

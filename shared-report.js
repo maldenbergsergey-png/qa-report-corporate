@@ -273,7 +273,7 @@
       panelComment.replaceChildren(...record.commentNodes);
       panelTimeline.replaceChildren(...(record.timeline ? [record.timeline] : []));
       panelTimeline.hidden = !record.timeline;
-      panelTimeline.dataset.currentRole = isRetest() ? "tester" : "developer";
+      panelTimeline.dataset.currentRole = !showCurrentWork() ? "history" : isRetest() ? "tester" : "developer";
       hostedAnswer = record;
     }
     document.getElementById("answer-panel-title").textContent = `Раздел ${record.sectionNumber} · Пункт ${record.number.replace(/[.\s]+$/u, "")}`;
@@ -376,7 +376,7 @@
     const { pointWidth, dataMinWidth, trailing } = window.QaReportSharedTableLayout.retestColumns({
       viewportWidth, pointPinned: pins.state.point, qaPinned: pins.state.qa, historyPinned: pins.state.previousRetest,
       showHistory: answerView === "table" && hasWorkflowHistory(),
-      showCurrent: answerView === "table" && !isFinalWorkflow(),
+      showCurrent: answerView === "table" && showCurrentWork(),
     });
     const firstPinned = trailing.find(column => column.pinned);
     const fixed = pointWidth + trailing.reduce((sum, column) => sum + column.width, 0);
@@ -2160,13 +2160,16 @@
   } catch {}
   const retests = new Map();
   const archivedTimeline = new Map();
-  const hasWorkflowHistory = () => isRetest() || archivedTimeline.size > 0;
+  const requiredKeysForTimeline = new Set();
+  let closedWithoutReply = false;
+  const hasWorkflowHistory = () => Boolean(workflow?.closedAt) || archivedTimeline.size > 0;
   const timelineDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
   const workflowBar = document.getElementById("workflow");
   const workflowInfo = document.getElementById("workflow-info");
   const workflowAction = document.getElementById("workflow-action");
   const nextRequired = document.getElementById("workflow-next");
-  const isRetest = () => Boolean(workflow?.closedAt);
+  const isRetest = () => ["retest", "finished"].includes(workflow?.phase);
+  const showCurrentWork = () => workflow?.phase !== "ready" && !isFinalWorkflow();
   const isFinalWorkflow = () => workflow?.archived || workflow?.phase === "finished";
   window.addEventListener("pageshow", event => {
     if (event.persisted && !pendingAnswers.size && workflow && !workflow.archived) location.reload();
@@ -2184,7 +2187,9 @@
     const additional = [...retests.keys()].filter(key => !requiredKeys.has(key)).length;
     workflowInfo.textContent = workflow.returnedAt ? "Возвращён на доработку " + formatDate(workflow.returnedAt) :
       workflow.phase === "corrections" ? "Ответы по замечаниям открыты" :
-      `Доработка завершена ${formatDate(workflow.closedAt)} · Проверено замечаний: ${workflow.required.length - missing.length} из ${workflow.required.length}` +
+      `Доработка ${workflow.round} завершена ${formatDate(workflow.closedAt)}` +
+      (closedWithoutReply ? " · Разработчик не указал статус и не оставил комментарий" : "") +
+      (isRetest() ? ` · Проверено замечаний: ${workflow.required.length - missing.length} из ${workflow.required.length}` : "") +
       (additional ? ` · Дополнительно: ${additional}` : "") +
       (workflow.finishedAt ? ` · Ретест завершён ${formatDate(workflow.finishedAt)}` : "");
     nextRequired.hidden = !canRetest() || !missing.some(ids => {
@@ -2258,6 +2263,9 @@
   function configureWorkflow(report) {
     workflow = report.workflow;
     if (!workflow) return;
+    closedWithoutReply = workflow.closedAt && !(report.answers || []).some(Retest.hasDeveloperReply);
+    for (const ids of workflow.required) requiredKeysForTimeline.add(answerKey(...ids));
+    document.getElementById("answer-panel-fields").hidden = !showCurrentWork();
     workflowBar.hidden = false;
     document.getElementById("workflow-controls").hidden = false;
     const selector = document.getElementById("workflow-round");
@@ -2361,14 +2369,17 @@
 
   function refreshTimeline(record) {
     if (!record?.timeline) return;
-    const answer = isRetest() ? answers.get(record.key) : null;
+    const answer = workflow?.closedAt ? answers.get(record.key) : null;
     const result = isFinalWorkflow() ? retests.get(record.key) : null;
-    if (record.lastAnswer === answer && record.lastResult === result && record.timelineReady) return;
+    const needsStage = requiredKeysForTimeline.has(record.key) || retests.has(record.key);
+    if (record.lastAnswer === answer && record.lastResult === result && record.needsStage === needsStage && record.timelineReady) return;
+    record.needsStage = needsStage;
     record.lastAnswer = answer;
     record.lastResult = result;
     record.timelineReady = true;
     const prior = archivedTimeline.get(record.key) || [];
-    const entries = Retest.roundEntries(answer ? [answer] : [], result ? [result] : []).get(record.key) || [];
+    const required = needsStage ? [JSON.parse(record.key)] : [];
+    const entries = Retest.roundEntries(answer ? [answer] : [], result ? [result] : [], { closedAt: workflow.closedAt, required }).get(record.key) || [];
     const rounds = [...prior, ...(entries.length ? [{ round: workflow.round, entries }] : [])];
     const formatter = value => {
       const text = element("span", "", String(value ?? ""));
@@ -2381,7 +2392,7 @@
     record.timeline.innerHTML = Retest.timelineHtml(rounds, reportId, formatter, shortDate);
     const current = record.timeline.querySelector(`.retest-round-${reportId}-${workflow.round}`);
     if (current) current.classList.add("retest-current-round");
-    if (isRetest() && answer?.commentDocument?.length) {
+    if (workflow.closedAt && answer?.commentDocument?.length) {
       const node = current?.querySelector(".retest-event-developer");
       if (node) {
         node.querySelector(".retest-event-comment")?.remove();
@@ -2507,10 +2518,11 @@
     }
     const currentCell = workflow && element("td", "report-cell retest-current-column");
     if (currentCell) {
-      currentCell.hidden = Boolean(isFinalWorkflow());
+      currentCell.hidden = !showCurrentWork();
       tr.append(currentCell);
     }
-    if (isRetest()) appendRetest(tr, section.id, row.id, number, historyCell, currentCell);
+    if (workflow?.phase === "ready") registerAnswer(tr, answerKey(section.id, row.id), number, false, element("div"), element("div"), historyCell);
+    else if (isRetest()) appendRetest(tr, section.id, row.id, number, historyCell, currentCell);
     else appendAnswer(tr, section.id, row.id, number, canReply, uploadsPaused, historyCell, currentCell);
     return tr;
   }
@@ -2561,7 +2573,7 @@
   }
 
   const viewStorageKey = () => `qa-report:shared-view:${reportId}:${workflow?.round || 1}`;
-  const resultRound = () => isRetest() ? workflow.round : workflow?.handoff?.corrections ? workflow.round - 1 : null;
+  const resultRound = () => isRetest() ? workflow.round : workflow?.phase === "corrections" && workflow.handoff?.corrections ? workflow.round - 1 : null;
   function rememberReportView() {
     try {
       sessionStorage.setItem(viewStorageKey(), JSON.stringify({ statuses: [...selectedStatuses], order: order.value, answerView,
@@ -2660,8 +2672,61 @@
     filterOptions.replaceChildren(active, ...(unavailable.children.length > 1 ? [unavailable] : []));
   }
 
+  function showPublicationChanges(report) {
+    if (!report.edition) return;
+    let edition = report.edition, checking = false;
+    const banner = document.getElementById("publication-update");
+    const dialog = document.getElementById("publication-changes");
+    const refresh = document.getElementById("publication-refresh");
+    const update = () => {
+      banner.hidden = !edition.items?.length;
+      if (banner.hidden) { if (dialog.open) dialog.close(); return; }
+      const text = "Чек-лист обновлён " + formatDate(edition.at);
+      document.getElementById("publication-update-date").textContent = text;
+      document.getElementById("publication-changes-date").textContent = text;
+      refresh.hidden = edition.version === report.edition.version || workflow?.archived;
+    };
+    const renderChanges = () => {
+      const list = document.createDocumentFragment();
+      let last;
+      for (const [place, detail] of edition.items || []) {
+        if (last !== place) list.append(element("dt", "", place));
+        last = place;
+        list.append(element("dd", "", detail));
+      }
+      dialog.querySelector("dl").replaceChildren(list);
+    };
+    document.getElementById("publication-changes-open").onclick = () => { renderChanges(); dialog.showModal(); };
+    refresh.onclick = () => {
+      if (pendingAnswers.size || view.querySelector("[data-answer-upload]")) {
+        document.getElementById("publication-changes-date").textContent = "Дождитесь сохранения правок и загрузки вложений.";
+        return;
+      }
+      location.reload();
+    };
+    update();
+    if (workflow?.archived) return;
+    const check = async () => {
+      if (document.hidden || checking) return;
+      checking = true;
+      try {
+        const next = (await (await request("/changes?" + new URLSearchParams({ known: edition.version, base: report.edition.version }))).json()).edition;
+        if (next && next.version !== edition.version) {
+          edition = next;
+          update();
+          if (dialog.open) renderChanges();
+        }
+      } catch { /* Retry when the report is visible again. */ }
+      finally { checking = false; }
+    };
+    window.setInterval(check, 60000);
+    window.addEventListener("focus", check);
+    document.addEventListener("visibilitychange", check);
+  }
+
   function renderReport(report) {
     configureWorkflow(report);
+    showPublicationChanges(report);
     for (const section of report.sections) for (const row of section.rows) {
       pointBindings.set(answerKey(section.id, row.id), { pointId: row.pointId, pointSnapshotId: row.pointSnapshotId });
     }
@@ -2710,7 +2775,7 @@
         }
         const current = element("th", "report-cell retest-current-column", isRetest() ? "Текущий ретест" : "Текущая доработка");
         current.scope = "col";
-        current.hidden = Boolean(isFinalWorkflow());
+        current.hidden = !showCurrentWork();
         head.append(current);
       } else {
         const spacer = element("th", "report-scroll-spacer");
@@ -2746,7 +2811,7 @@
       sections.push({ element: node, points, rows, table, columnCount: labels.length, columnSizing });
     }
     document.getElementById("retest-filter-controls").hidden = !resultRound();
-    if (!isRetest() && resultRound()) filterSource.options[1].textContent = "Результат прошлого ретеста";
+    if (workflow?.phase === "corrections" && resultRound()) filterSource.options[1].textContent = "Результат прошлого ретеста";
     const defaults = workflow?.handoff?.corrections ? [] : report.defaultStatuses || [];
     for (const status of loadReportView(defaults)) selectedStatuses.add(statusKey(status));
     const focusPoint = new URL(location.href).searchParams.get("focusPoint");

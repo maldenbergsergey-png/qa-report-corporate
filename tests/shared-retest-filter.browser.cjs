@@ -91,6 +91,12 @@ async function main() {
     await action.click();
     await page.locator("#workflow-dialog [value=accept]").click();
     await waitStage("Готов к ретесту · 2");
+    const ready = await read();
+    const prior = ready.workflow.history.find(point => point.rowId === "pending");
+    assert.deepEqual(prior.rounds.map(round => [round.round, round.entries.map(entry => entry.role)]), [[1, ["stage"]]]);
+    const currentHistory = page.locator(".retest-current-round:visible").first();
+    assert.match(await currentHistory.innerText(), /Доработка 2/);
+    assert.equal(await page.locator("th.retest-current-column:visible").count(), 0);
     const required = [["s", "pending"], ["s", "explicit-pending"], ["s", "new-issue"]];
     const stored = f.db.prepare("SELECT retest_required FROM shared_publications WHERE id=?").get(publication.id);
     assert.deepEqual(JSON.parse(stored.retest_required), required);

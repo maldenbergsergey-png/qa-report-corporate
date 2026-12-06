@@ -3,6 +3,89 @@ const { randomBytes } = require("node:crypto");
 const { chromium } = require(process.env.QA_REPORT_PLAYWRIGHT || "playwright");
 const { fixture, chooseAnswerView } = require("./helpers/shared-report-server.cjs");
 
+async function checkNewPoints(browser, f) {
+  const row = (id, index, status = "НЕ ПРОВЕРЕНО") => ({
+    id, number: "1." + index, status, cells: { check: { text: id } },
+  });
+  const snapshot = { defaultStatuses: ["НЕ ОК"], sections: [{ id: "s", columns: [{ id: "check", label: "Проверка" }],
+    rows: [row("old-issue", 1, "НЕ ОК"), row("old-unchecked", 2)] }] };
+  const send = (suffix, body, token) => f.json(suffix, { method: "POST", body, token });
+  const nextKey = () => randomBytes(32).toString("base64url");
+  const { data: { publication } } = await send("", { publishKey: nextKey(), snapshot, files: [] });
+  let round = 1;
+  const post = async (action, body = {}) => {
+    const result = await fetch(`${f.origin}/api/shared-reports/${publication.id}/${action}`, {
+      method: "POST", body: JSON.stringify(body), headers: { "Content-Type": "application/json",
+        Authorization: "Bearer " + publication.replyToken, "X-QA-Report-Round": String(round) },
+    });
+    assert.equal(result.status, 200, await result.text());
+  };
+  const append = async (id, position, additionsOnly) => {
+    snapshot.sections[0].rows.push(row(id, position));
+    const response = await send("/prepare", { publishKey: nextKey(), snapshot, files: [],
+      update: { id: publication.id, ownerToken: publication.ownerToken, round, additionsOnly } });
+    assert.equal(response.status, 200, JSON.stringify(response.data));
+  };
+  const page = await browser.newPage({ viewport: { width: 1440, height: 900 }, serviceWorkers: "block" });
+  try {
+    const stage = text => page.locator("#workflow-stage").filter({ hasText: text }).waitFor();
+    const filter = page.locator("#report-filter");
+    const openFilter = async () => {
+      if (await filter.getAttribute("open") === null) await filter.locator("summary").click();
+    };
+    const chooseSource = value => page.locator(`#report-filter-source button[value="${value}"]`).click();
+    const option = status => page.locator(`#report-filter-options input[value="${status}"]`);
+    const visible = () => page.locator("tbody tr:visible .point-index").allTextContents();
+    const reload = async label => {
+      await page.reload();
+      await stage(label);
+    };
+    await post("close-corrections");
+    await post("start-retest");
+    await post("retest-result", { sectionId: "s", rowId: "old-issue", status: "НЕ ОК", revision: 0, comment: "" });
+    await page.goto(`${f.origin}/shared-report/${publication.id}#${publication.replyToken}`);
+    await stage("Ретест · 1");
+    await openFilter();
+    await chooseSource("retest");
+    await option("НЕ ОК").check();
+    assert.deepEqual(await visible(), ["1.1"]);
+    await append("added-in-first-retest", 3, true);
+    await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+    await page.locator("#publication-changes-open").click();
+    await page.locator("#publication-refresh").click();
+    await stage("Ретест · 1");
+    assert.deepEqual(await visible(), ["1.1", "1.3"]);
+    await openFilter();
+    await chooseSource("original");
+    await option("НЕ ОК").uncheck();
+    await option("НЕ ПРОВЕРЕНО").check();
+    assert.deepEqual(await visible(), ["1.2", "1.3"]);
+
+    await post("return-to-corrections", { revision: 1 });
+    round = 2;
+    await append("added-in-second-corrections", 4, false);
+    await reload("Доработка · 2");
+    assert.deepEqual(await visible(), ["1.1", "1.3", "1.4"]);
+    await openFilter();
+    await option("НЕ ПРОВЕРЕНО").uncheck();
+    assert.deepEqual(await visible(), ["1.1", "1.4"]);
+    await chooseSource("original");
+    await option("НЕ ПРОВЕРЕНО").check();
+    assert.deepEqual(await visible(), ["1.3", "1.4"]);
+
+    await post("close-corrections");
+    await post("start-retest");
+    await append("added-in-second-retest", 5, true);
+    await reload("Ретест · 2");
+    await openFilter();
+    await chooseSource("retest");
+    await option("НЕ ПРОВЕРЕНО").check();
+    assert.deepEqual(await visible(), ["1.1", "1.3", "1.4", "1.5"]);
+  } finally {
+    await page.close();
+  }
+}
+
 async function main() {
   const cleanup = [];
   const f = await fixture({ after: fn => cleanup.push(fn) }, { publisherIdentity: () => ({ id: "author" }) });
@@ -282,7 +365,8 @@ async function main() {
     await waitStage("Ретест · 1 · архив");
     assert.equal(await page.locator('#workflow-round option[value="2"]').textContent(), "Доработка 2 · сейчас");
     assert.deepEqual(errors, []);
-    console.log("Retest filtering, comments, return and archive passed.");
+    await checkNewPoints(browser, f);
+    console.log("Retest filtering, comments, return, archive and new points passed.");
   } finally {
     await browser.close();
     for (const close of cleanup.reverse()) await close();

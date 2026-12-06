@@ -120,8 +120,10 @@
       if (!points.has(id)) add(files[0], "developer", files);
     }
     if (workflow.closedAt) {
+      const addedAfterClose = new Set((workflow.addedAfterClose || []).map(ids => key(...ids)));
       for (const [sectionId, rowId] of [...(workflow.required || []), ...recorded.map(item => [item.sectionId, item.rowId])]) {
-        if (!points.has(key(sectionId, rowId))) add({ sectionId, rowId, updatedAt: workflow.closedAt,
+        const id = key(sectionId, rowId);
+        if (!points.has(id) && !addedAfterClose.has(id)) add({ sectionId, rowId, updatedAt: workflow.closedAt,
           comment: "Разработчик не указал статус и не оставил комментарий." }, "stage");
       }
     }

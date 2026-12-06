@@ -9756,7 +9756,7 @@ function renderSharedAuthor(context, publication) {
       .then(({ email, phase, round }) => {
         if (round) context.publicationRounds.set(id, round);
         if (phase) context.publicationPhases.set(id, phase);
-        if (shareReportContext === context && context.latest?.id === id && ["ready", "retest", "finished"].includes(phase) && context.editingSnapshot === "update" && !shareReportBusy) {
+        if (shareReportContext === context && context.latest?.id === id && phase === "finished" && context.editingSnapshot === "update" && !shareReportBusy) {
           context.editingSnapshot = "";
           setShareReportStatus();
         }
@@ -9923,6 +9923,10 @@ function nextShareReportRound(context) {
   return context.publicationPhases.get(target.id) === "finished" && Number.isSafeInteger(round) ? round + 1 : null;
 }
 
+function isShareRetestUpdate(context, target = context?.latest) {
+  return target && ["ready", "retest"].includes(context.publicationPhases.get(target.id));
+}
+
 function updateShareReportControls() {
   const context = shareReportContext;
   const checkingAvailability = context?.checkingAvailability === true;
@@ -9937,12 +9941,13 @@ function updateShareReportControls() {
   const hasAction = Boolean(recovering || publishing);
   const updating = context?.editingSnapshot === "update" ||
     (context?.editingSnapshot === "replacement" && hasLatest && !context.latest.attachmentsPending);
+  const addingRetestPoints = updating && isShareRetestUpdate(context);
   const showLatest = hasLatest && !editing && (!shareReportBusy || (shareReportOperation && context.uploadPublicationId === context.latest.id));
   shareReport.Title.textContent = context?.publicationAccountMismatch ? "Нужен аккаунт автора" :
-    creatingNew ? "Создать новую публикацию" : nextRound ? "Следующий раунд доработки" : updating ? "Обновить отчёт по ссылке"
+    creatingNew ? "Создать новую публикацию" : addingRetestPoints ? "Добавить пункты в ретест" : nextRound ? "Следующий раунд доработки" : updating ? "Обновить отчёт по ссылке"
     : hasLatest ? "Отчёт по ссылке" : "Поделиться по ссылке";
   shareReport.Hint.textContent = creatingNew ? "Прежняя ссылка останется доступной." : nextRound ? "Получатели откроют новую доработку по прежней ссылке. Предыдущий раунд сохранится в истории." : updating
-    ? "Изменения и вложения появятся по той же ссылке после загрузки."
+    ? addingRetestPoints ? "Новые пункты появятся в текущем раунде по той же ссылке." : "Изменения и вложения появятся по той же ссылке после загрузки."
     : SHARED_REPORT_ACCESS_HINT;
   shareReport.Hint.hidden = waiting || showLatest;
   shareReport.Title.closest('[role="dialog"]').setAttribute("aria-describedby", showLatest ? shareReport.Meta.id : shareReport.Hint.id);
@@ -9961,15 +9966,15 @@ function updateShareReportControls() {
   shareReport.Links.hidden = editing || (!showLatest && shareReport.Attempts.hidden);
   const configuring = publishing && !shareReportBusy && !context?.paused;
   shareReport.Modal.classList.toggle("is-configuring", configuring);
-  shareReport.Options.hidden = waiting || !configuring || !(checkingAvailability || context?.enabled);
+  shareReport.Options.hidden = waiting || !configuring || addingRetestPoints || !(checkingAvailability || context?.enabled);
   shareReport.Options.inert = checkingAvailability;
   sharedTagCount.hidden = shareReport.Options.hidden;
   shareReport.Spinner.hidden = !waiting;
   shareReport.LinkSelect.disabled = waiting;
-  shareReport.Update.hidden = waiting || !showLatest || Boolean(pending) || !context?.enabled || context.publicationPaused || context.publicationDenied || context.latest.attachmentsPending || ["ready", "retest"].includes(context.publicationPhases.get(context.latest.id));
+  shareReport.Update.hidden = waiting || !showLatest || Boolean(pending) || !context?.enabled || context.publicationPaused || context.publicationDenied || context.latest.attachmentsPending;
   if (!shareReport.Update.hidden) {
     const state = sharePublicationState(context.latest, context.reportId, { checkPending: false });
-    shareReport.Update.textContent = context.publicationPhases.get(context.latest.id) === "finished" ? "Отправить на новую доработку" : state.state === "current" ? "Изменить состав публикации" : "Обновить отчёт по ссылке";
+    shareReport.Update.textContent = context.publicationPhases.get(context.latest.id) === "finished" ? "Отправить на новую доработку" : isShareRetestUpdate(context) ? "Добавить пункты в ретест" : state.state === "current" ? "Изменить состав публикации" : "Обновить отчёт по ссылке";
   }
   shareReport.Revoke.hidden = waiting || !showLatest;
   shareReport.CancelUpdate.hidden = !editing && !context?.archivedPending;
@@ -9983,8 +9988,8 @@ function updateShareReportControls() {
   shareReport.AvailabilityStatus.textContent = checkingAvailability && !shareReport.Publish.hidden ? "Проверяем доступность публикации" : "";
   shareReport.PublishLabel.textContent = context?.paused ? "Продолжить загрузку" : recovering
     ? sharedAttemptScope(context.reportId, pending) && !context.archivedPending ? "Продолжить загрузку" : "Восстановить ссылку"
-    : creatingNew ? "Создать ссылку" : nextRound ? "Начать доработку " + nextRound : updating ? "Обновить отчёт" : "Опубликовать отчёт";
-  shareReport.Publish.disabled = shareReportBusy || context?.accountBusy || !context?.enabled || (publishing && context?.tagRowCount === 0) || context.publicationDenied || (context.publicationPaused && !recovering);
+    : creatingNew ? "Создать ссылку" : addingRetestPoints ? "Добавить пункты" : nextRound ? "Начать доработку " + nextRound : updating ? "Обновить отчёт" : "Опубликовать отчёт";
+  shareReport.Publish.disabled = shareReportBusy || context?.accountBusy || !context?.enabled || (publishing && !addingRetestPoints && context?.tagRowCount === 0) || context.publicationDenied || (context.publicationPaused && !recovering);
   shareReport.SignOut.hidden = shareReportBusy || !context?.accountSignedIn;
   shareReport.SignOut.disabled = Boolean(context?.accountBusy);
   const signOutInMenu = showLatest && !recovering && !context.publicationAccountMismatch;
@@ -10317,6 +10322,7 @@ async function publishSharedReport({ startNew = false, recoverKey = "" } = {}) {
     excludedRows: selectedSharedExclusions(),
     ...(updateId && { updateId, round: context.publicationRounds.get(updateId) || 1 }),
     ...(updateId && nextRound && { nextRound }),
+    ...(updateId && isShareRetestUpdate(context) && { additionsOnly: true }),
   };
   let contentSnapshot = attemptedScope?.contentSnapshot;
   let publishedPoints = attemptedScope?.publishedPoints;
@@ -10389,7 +10395,8 @@ async function publishSharedReport({ startNew = false, recoverKey = "" } = {}) {
         publishKey: nextKey, reportId: source.publicId, sourceCloudId: window.QaReportCloud.routeId(), earlyLink: true, batchUploads: true,
         snapshot: { ...payload.snapshot, updatedAt, ...(scope.defaultStatuses?.length && { defaultStatuses: scope.defaultStatuses }) },
         files: payload.files.map(({ bytes, ...file }) => file), reuseFrom,
-        ...(target && { update: { id: target.id, ownerToken: target.ownerToken, round: scope.round, ...(scope.nextRound && { nextRound: scope.nextRound }) } }),
+        ...(target && { update: { id: target.id, ownerToken: target.ownerToken, round: scope.round,
+          ...(scope.nextRound && { nextRound: scope.nextRound }), ...(scope.additionsOnly && { additionsOnly: true }) } }),
       });
       if (!publishKey) {
         contentSnapshot = sharedContentSnapshot(source, snapshotOptions);
@@ -10588,7 +10595,8 @@ function editSharedSnapshot(mode) {
   setShareReportStatus();
   setShareReportError();
   updateShareReportControls();
-  if (context.enabled) shareReport.Statuses.querySelector("input").focus();
+  if (context.enabled) (isShareRetestUpdate(context) && mode !== "new" ? shareReport.Publish :
+    shareReport.Statuses.querySelector("input")).focus();
 }
 for (const disclosure of [shareReport.TagSettings, shareReport.AttachmentSettings]) {
   disclosure.addEventListener("toggle", () => {

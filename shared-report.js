@@ -65,6 +65,7 @@
   const hidePassed = document.getElementById("hide-retest-ok");
   const resultSourceButton = filterSource.querySelector('[value="retest"]');
   let statusSource = "original";
+  let usingDefaultStatuses = true;
   const filteringResults = () => statusSource === "retest";
   const activeStatuses = () => filteringResults() ? selectedResults : selectedStatuses;
   let availableStatuses;
@@ -2187,6 +2188,7 @@
   const retests = new Map();
   const archivedTimeline = new Map();
   const requiredKeysForTimeline = new Set();
+  const addedAfterClose = new Set();
   let closedWithoutReply = false;
   const hasWorkflowHistory = () => Boolean(workflow?.closedAt) || archivedTimeline.size > 0;
   const timelineDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
@@ -2325,6 +2327,7 @@
     addTimelineSort(timelineHeading);
     closedWithoutReply = workflow.closedAt && !(report.answers || []).some(Retest.hasDeveloperReply);
     for (const ids of workflow.required) requiredKeysForTimeline.add(answerKey(...ids));
+    for (const ids of workflow.addedAfterClose || []) addedAfterClose.add(answerKey(...ids));
     document.getElementById("answer-panel-fields").hidden = !showCurrentWork();
     workflowBar.hidden = false;
     document.getElementById("workflow-controls").hidden = false;
@@ -2407,6 +2410,7 @@
         rememberReportView();
         const action = closing ? "close-corrections" : ready ? "start-retest" : outcome === "rework" ? "return-to-corrections" : "finish-retest";
         await request("/" + action, { method: "POST", accountToken: await getSessionToken(), body: {
+          edition: report.edition?.version,
           ...(outcome && { outcome, revision: [...retests.values()].reduce((sum, item) => sum + item.revision, 0) }) } });
         if (action === "finish-retest" && workflow.editorPath && await confirmStage("Обновить основной чек-лист?",
           "В редакторе можно посмотреть изменения и подтвердить перенос.", "Открыть чек-лист")) openOriginal();
@@ -2512,7 +2516,7 @@
     const files = retestFiles.get(record.key);
     const developerFiles = workflow.closedAt ? answerFiles.get(record.key) : undefined;
     const entries = Retest.roundEntries(answer ? [answer] : [], result ? [result] : [],
-      { closedAt: workflow.closedAt, required, files, answerFiles: developerFiles }).get(record.key) || [];
+      { closedAt: !addedAfterClose.has(record.key) && workflow.closedAt, required, files, answerFiles: developerFiles }).get(record.key) || [];
     let rounds = [...prior, ...(entries.length ? [{ round: workflow.round, entries }] : [])];
     if (timelineOrder === "newest") {
       rounds = rounds.reverse().map(item => ({ ...item, entries: [...item.entries].reverse() }));
@@ -2828,7 +2832,9 @@
         const status = filteringResults() ? result : row.status;
         // A save can finish while the tester is still typing in this point.
         const editingComment = document.activeElement?.matches(".retest-comment") && selectedAnswerKey === row.key;
-        const inSelection = !selected.size || selected.has(status);
+        const showAddition = row.added && !workflow.archived && workflow.phase !== "finished"
+          && (filteringResults() ? result === "НЕ ПРОВЕРЕНО" : usingDefaultStatuses);
+        const inSelection = !selected.size || selected.has(status) || showAddition;
         const passed = hidePassed.checked && result === "OK";
         const editingRetest = editingComment || isRetest() && pendingAnswers.has(row.key);
         const matches = editingRetest || (inSelection && !passed);
@@ -2864,7 +2870,7 @@
   function rememberReportView() {
     try {
       sessionStorage.setItem(viewStorageKey(), JSON.stringify({ statuses: [...selectedStatuses], order: order.value, answerView,
-        resultRound: resultRound(), source: statusSource, results: [...selectedResults], hidePassed: hidePassed.checked }));
+        resultRound: resultRound(), source: statusSource, results: [...selectedResults], hidePassed: hidePassed.checked, usingDefaultStatuses }));
     } catch {}
   }
 
@@ -2887,7 +2893,12 @@
           for (const status of saved.results || []) if (Retest.outcomes.includes(status)) selectedResults.add(status);
           hidePassed.checked = saved.hidePassed === true;
         }
-        if (Array.isArray(saved.statuses)) return saved.statuses;
+        if (Array.isArray(saved.statuses)) {
+          const savedStatuses = new Set(saved.statuses.map(statusKey));
+          usingDefaultStatuses = saved.usingDefaultStatuses ??
+            (savedStatuses.size === new Set(defaults.map(statusKey)).size && defaults.every(status => savedStatuses.has(statusKey(status))));
+          return saved.statuses;
+        }
       }
     } catch {}
     if (workflow) answerView = matchMedia("(min-width: 900px)").matches ? "table" : "side";
@@ -2896,7 +2907,7 @@
 
   function applyStatusFilter() {
     updateVisibility();
-    if (resultRound()) rememberReportView();
+    if (workflow) rememberReportView();
   }
 
   function resetStatusFilter() {
@@ -2957,6 +2968,7 @@
       input.value = status;
       input.disabled = !availableStatuses.has(status) && !selected.has(status);
       input.addEventListener("change", () => {
+        if (!byResult) usingDefaultStatuses = false;
         if (input.checked) selected.add(status);
         else selected.delete(status);
         applyStatusFilter();
@@ -3081,6 +3093,7 @@
     overviewControl.reset(!overview.hidden);
 
     const root = document.getElementById("report-sections");
+    const additions = new Set((workflow?.additions || []).map(ids => answerKey(...ids)));
     for (const [sectionIndex, section] of report.sections.entries()) {
       const title = section.title || `Раздел ${sectionIndex + 1}`;
       const labels = section.columns.map(column => column.label);
@@ -3155,7 +3168,7 @@
         const previousResult = !isRetest() && active
           ? archivedTimeline.get(key)?.find(item => item.round === workflow.round - 1)?.entries.find(entry => entry.role === "tester")?.status
           : undefined;
-        return { element: point, status: statusKey(status), rank: statusMeta(status).rank, key, previousResult };
+        return { element: point, status: statusKey(status), rank: statusMeta(status).rank, key, previousResult, added: additions.has(key) };
       });
       if (workflow) {
         for (const row of table.rows) {

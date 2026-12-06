@@ -128,6 +128,65 @@ test("one publication keeps each round, rejects stale edits and only accepts ret
   assert.equal((await call(url + "?round=1", undefined, p.readToken, outsider)).status, 404);
 });
 
+test("new checklist points join the current round without changing prior results or archived rounds", async t => {
+  const call = sharingFixture(t);
+  const owner = "publisher";
+  const point = (id, number, status = "НЕ ПРОВЕРЕНО") => ({ id, number, status, cells: { check: { text: id } } });
+  const snapshot = { defaultStatuses: ["НЕ ОК"], sections: [{ id: "s", columns: [{ id: "check", label: "Проверка" }],
+    rows: [point("issue", "1.1", "НЕ ОК"), point("old-unchecked", "1.2"), point("old-ok", "1.3", "OK")] }] };
+  const p = (await call("", { snapshot, files: [], publishKey: key() }, null, owner)).data.publication;
+  const url = "/" + p.id;
+  const read = async (round = "") => (await call(url + round, undefined, p.readToken, owner)).data.report;
+  const post = (action, body = {}, round = 1) => call(url + "/" + action, body, p.replyToken, owner, round);
+  const add = (snapshot, { round = 1, additionsOnly = true, user = owner, publishKey = key(), files = [] } = {}) =>
+    call("/prepare", { snapshot, files, publishKey, update: { id: p.id, ownerToken: p.ownerToken, round, additionsOnly } }, null, user);
+
+  for (const action of ["close-corrections", "start-retest"]) assert.equal((await post(action)).status, 200);
+  const result = (rowId, status) => ({ sectionId: "s", rowId, status, revision: 0, comment: "" });
+  assert.equal((await post("retest-result", result("issue", "OK"))).status, 200);
+  const original = await read();
+  const first = structuredClone(snapshot);
+  first.sections[0].rows.splice(1, 0, point("during-retest", "1.2"));
+  first.sections[0].rows[2].number = "1.3";
+  first.sections[0].rows[3].number = "1.4";
+  const edited = structuredClone(first);
+  edited.sections[0].rows[0].cells.check.text = "changed";
+  assert.equal((await add(edited)).status, 400);
+  assert.equal((await add(first, { user: "other" })).status, 403);
+  assert.equal((await add(first, { additionsOnly: false })).status, 409);
+  const attempt = key();
+  const added = await add(first, { publishKey: attempt });
+  assert.equal(added.status, 200, added.error);
+  assert.equal(added.data.publication.id, p.id);
+  assert.equal((await add(first, { publishKey: attempt })).status, 200);
+  assert.equal((await post("finish-retest", { revision: 1, edition: original.edition.version })).status, 409);
+  const firstRetest = await read();
+  assert.deepEqual(firstRetest.workflow.additions, [["s", "during-retest"]]);
+  assert.deepEqual(firstRetest.workflow.addedAfterClose, firstRetest.workflow.additions);
+  assert.deepEqual(firstRetest.workflow.required, [["s", "issue"], ["s", "during-retest"]]);
+  assert.deepEqual(firstRetest.workflow.results, original.workflow.results);
+  assert.equal((await post("retest-result", result("during-retest", "НЕ ОК"))).status, 200);
+  assert.equal((await post("return-to-corrections", { revision: 2 })).status, 200);
+
+  const second = structuredClone(first);
+  second.sections[0].rows.push(point("during-corrections", "1.5"));
+  assert.equal((await add(second, { round: 2, additionsOnly: false })).status, 200);
+  assert.deepEqual((await read()).workflow.handoff.corrections, [["s", "during-retest"], ["s", "during-corrections"]]);
+  const answer = { sectionId: "s", rowId: "during-corrections", status: "fixed", revision: 0, comment: "New point" };
+  assert.equal((await post("answers", answer, 2)).status, 200);
+  assert.equal((await post("answers", { ...answer, rowId: "old-ok" }, 2)).status, 409);
+  for (const action of ["close-corrections", "start-retest"]) assert.equal((await post(action, {}, 2)).status, 200);
+  const third = structuredClone(second);
+  third.sections[0].rows.push(point("during-second-retest", "1.6"));
+  assert.equal((await add(third, { round: 2 })).status, 200);
+  const current = await read();
+  assert.deepEqual(current.workflow.required, [["s", "during-retest"], ["s", "during-corrections"], ["s", "during-second-retest"]]);
+  assert.deepEqual(current.workflow.addedAfterClose, [["s", "during-second-retest"]]);
+  assert.equal((await post("retest-result", result("during-second-retest", "OK"), 2)).status, 200);
+  assert.deepEqual((await read("?round=1")).sections[0].rows.map(row => row.id),
+    ["issue", "during-retest", "old-unchecked", "old-ok"]);
+});
+
 test("a comment and attachment without a status stay pending and are retained in the retest archive", async t => {
   const call = sharingFixture(t);
   const owner = "publisher";

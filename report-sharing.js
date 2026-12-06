@@ -382,7 +382,7 @@ function initializeSharing(db) {
     ["shared_publications", "storage_prefix"], ["shared_publications", "source_cloud_id"],
     ["shared_publications", "corrections_closed_at"], ["shared_publications", "retest_finished_at"], ["shared_publications", "retest_started_at"], ["shared_publications", "retest_outcome"],
     ["shared_publications", "retest_required"], ["shared_publications", "retest_handoff"], ["shared_publications", "round_no", "INTEGER NOT NULL DEFAULT 1"],
-    ["shared_publications", "next_round", "INTEGER"],
+    ["shared_publications", "next_round", "INTEGER"], ["shared_publications", "additions_only", "INTEGER NOT NULL DEFAULT 0"],
   ]) {
     const exists = () => db.prepare(`PRAGMA table_info(${table})`).all().some(item => item.name === column);
     if (!exists()) {
@@ -816,6 +816,35 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     return reusable;
   }
 
+  function checkRetestAdditions(target, snapshotJson, files) {
+    const { sections: before, updatedAt: previousEdit, ...oldDetails } = JSON.parse(target.snapshot_json);
+    const { sections: after, updatedAt: currentEdit, ...newDetails } = JSON.parse(snapshotJson);
+    const existingIds = new Set(before.flatMap(section => section.rows.map(row => row.id)));
+    const oldSections = new Map(before.map(section => [section.id, section]));
+    const oldSectionOrder = after.filter(section => oldSections.has(section.id)).map(section => section.id);
+    const same = (left, right) => JSON.stringify(left) === JSON.stringify(right);
+    const rowContent = ({ number, sourceHash, ...content }) => content;
+    const sectionName = title => title.replace(/^\s*\d+(?:\.\d+)*\.\s+/, "");
+    const oldFiles = JSON.parse(target.manifest_json);
+    const newFiles = new Map(files.map(file => [file.id, file]));
+    const sameFile = ({ id, name, type, size, sha256 }) => {
+      const next = newFiles.get(id);
+      return next?.name === name && next.type === type && next.size === size && next.sha256 === sha256;
+    };
+    const unchanged = same(oldDetails, newDetails) && same(oldSectionOrder, [...oldSections.keys()])
+      && oldFiles.every(sameFile) && after.every(section => {
+        const old = oldSections.get(section.id);
+        const published = section.rows.filter(row => existingIds.has(row.id));
+        if (!old) return !published.length;
+        return sectionName(section.title) === sectionName(old.title) && same(section.columns, old.columns)
+          && same(published.map(rowContent), old.rows.map(rowContent));
+      });
+    if (!unchanged) fail(400, "Во время ретеста можно опубликовать только новые пункты. В исходнике есть изменения ранее опубликованных данных.");
+    if (!after.some(section => section.rows.some(row => !existingIds.has(row.id))))
+      fail(400, "В чек-листе нет новых пунктов для этого ретеста.");
+    return oldFiles;
+  }
+
   function reservePublication(access, { document, snapshotJson, files, reportId, sourceCloudId, issueKey }, bucket, authorId, reuseFrom, batchUploads = false, update) {
     requirePublishingAllowed(authorId);
     const metadata = files.map(({ bytes, ...file }) => file);
@@ -824,6 +853,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     const payloadDigest = digest(JSON.stringify([document, metadata]));
     return withWriteTransaction(connection => {
       let target;
+      const additionsOnly = update?.additionsOnly === true;
       if (update !== undefined) {
         if (typeof update?.id !== "string" || !/^[a-f0-9]{32}$/.test(update.id) ||
             typeof update.ownerToken !== "string" || !tokenPattern.test(update.ownerToken)) {
@@ -834,6 +864,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
           fail(404, "Публикация не найдена");
         }
         checkPublicationAuthor(target, authorId, update.ownerToken);
+        if (additionsOnly && update.nextRound != null) fail(400, "Откройте текущий ретест, чтобы добавить пункты.");
         if (update.nextRound != null) {
           if (!authorId || authorId !== target.author_id) fail(403, "Начать раунд может только автор публикации.");
           const existing = publication(access.id);
@@ -841,8 +872,12 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
               (!target.retest_finished_at || update.nextRound !== target.round_no + 1))
             fail(409, "Раунд изменился. Откройте публикацию заново.");
         } else {
-          requireOpenCorrections(target);
           if ((update.round ?? 1) !== target.round_no) fail(409, "Откройте актуальный раунд перед обновлением публикации.");
+          if (additionsOnly) {
+            if (!authorId || authorId !== target.author_id) fail(403, "Добавлять пункты может только автор публикации.");
+            if (!target.corrections_closed_at || target.retest_finished_at)
+              fail(409, "Этап изменился. Откройте публикацию заново.", "SHARE_UPDATE_SUPERSEDED");
+          } else requireOpenCorrections(target);
         }
         if (target.revoked_at) fail(410, "Публикация отозвана");
       }
@@ -850,13 +885,17 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       if (previous) {
         checkPublicationAuthor(previous, authorId, access.ownerToken);
         if (previous.revoked_at) fail(410, "Публикация отозвана");
-        if (previous.payload_digest !== payloadDigest || previous.next_round !== (update?.nextRound ?? null) || previous.update_of !== (target?.id ?? null)) {
+        if (previous.payload_digest !== payloadDigest || previous.next_round !== (update?.nextRound ?? null) ||
+            previous.update_of !== (target?.id ?? null) || Boolean(previous.additions_only) !== additionsOnly) {
           fail(409, target ? "Черновик изменился. Начните обновление заново."
             : "Содержимое изменилось. Опубликуйте текущую версию по новой ссылке.", "SHARE_SNAPSHOT_CHANGED");
         }
         return previous;
       }
       const reusable = reusablePublicationFiles(reuseFrom, bucket);
+      if (additionsOnly) {
+        for (const file of checkRetestAdditions(target, snapshotJson, metadata)) reusable.set(fileContentKey(file), file);
+      }
       const publicationId = target?.id ?? access.id;
       const prefix = storagePrefix(publicationId, reportId, issueKey);
       const revisionPrefix = target ? `${prefix}/updates/${access.id}` : prefix;
@@ -870,11 +909,11 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       const cancelCleanup = connection.prepare("DELETE FROM shared_report_storage_cleanup WHERE bucket_id = ? AND object_key = ?");
       for (const file of manifest) if (file.reused) cancelCleanup.run(file.bucketId, file.key);
       connection.prepare(`INSERT INTO shared_publications
-        (id,payload_digest,snapshot_json,manifest_json,read_hash,reply_hash,owner_hash,created_at,author_id,update_of,update_base,storage_prefix,source_cloud_id,next_round)
-        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
+        (id,payload_digest,snapshot_json,manifest_json,read_hash,reply_hash,owner_hash,created_at,author_id,update_of,update_base,storage_prefix,source_cloud_id,next_round,additions_only)
+        VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`)
         .run(access.id, payloadDigest, snapshotJson, JSON.stringify(manifest), digest(access.readToken),
           digest(access.replyToken), digest(access.ownerToken), new Date().toISOString(), authorId,
-          target?.id ?? null, target?.published_update_at ?? null, prefix, sourceCloudId, update?.nextRound ?? null);
+          target?.id ?? null, target?.published_update_at ?? null, prefix, sourceCloudId, update?.nextRound ?? null, Number(additionsOnly));
       return publication(access.id);
     });
   }
@@ -906,13 +945,16 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       if (stage.ready_at) return stage;
       if (stage.next_round != null) {
         if (!target.retest_finished_at || target.round_no + 1 !== stage.next_round || stage.author_id !== target.author_id) return null;
+      } else if (stage.additions_only) {
+        if (!target.corrections_closed_at || target.retest_finished_at) return null;
       } else requireOpenCorrections(target);
       if (target.published_update_at !== stage.update_base) return null;
       const updatedAt = new Date(Math.max(Date.now(), (Date.parse(target.published_update_at) || 0) + 1)).toISOString();
       if (stage.next_round) archiveRound(connection, target, updatedAt);
       connection.prepare(`UPDATE shared_publications SET snapshot_json = ?, manifest_json = ?, published_update_at = ?, storage_prefix = ?,
         source_cloud_id = COALESCE(?, source_cloud_id)
-        WHERE id = ?`).run(stage.snapshot_json, stage.manifest_json, updatedAt, stage.storage_prefix, stage.source_cloud_id, target.id);
+        WHERE id = ?`).run(stage.snapshot_json, stage.manifest_json, updatedAt,
+          stage.additions_only ? target.storage_prefix : stage.storage_prefix, stage.additions_only ? null : stage.source_cloud_id, target.id);
       connection.prepare("UPDATE shared_publications SET ready_at = ?, snapshot_json = '{}' WHERE id = ?").run(updatedAt, stage.id);
       connection.prepare(`WITH candidates AS (
           SELECT json_extract(value, '$.bucketId'), json_extract(value, '$.key') FROM json_each(?)
@@ -1173,12 +1215,26 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       [Retest.key(section.id, point.id), digest(JSON.stringify([section.columns, point.cells, point.status, point.bugs]))])));
   }
 
-  function currentHandoff(row) {
+  function roundAdditions(row, sections) {
+    // Compare with the previous round or the first published snapshot for round one.
+    const baseline = row.round_no > 1
+      ? db().prepare("SELECT json_extract(report_json, '$.sections') AS sections FROM shared_retest_rounds WHERE publication_id=? AND round=?")
+        .get(row.id, row.round_no - 1)
+      : db().prepare("SELECT json_extract(snapshot_json, '$.sections') AS sections FROM shared_publication_versions WHERE publication_id=? ORDER BY version_id LIMIT 1")
+        .get(row.id);
+    if (!baseline?.sections) return [];
+    const ids = new Set(JSON.parse(baseline.sections).flatMap(section => section.rows.map(point => point.id)));
+    return sections.flatMap(section => section.rows.filter(point => !ids.has(point.id)).map(point => [section.id, point.id]));
+  }
+
+  function currentHandoff(row, additions = []) {
     if (!row.retest_handoff) return undefined;
     const handoff = JSON.parse(row.retest_handoff), fingerprints = pointFingerprints(row);
     handoff.points = handoff.points.filter(item => fingerprints.get(Retest.key(item.sectionId, item.rowId)) === item.fingerprint);
     handoff.pending = handoff.pending.filter(ids => fingerprints.has(Retest.key(...ids)));
-    if (handoff.corrections) handoff.corrections = handoff.corrections.filter(ids => fingerprints.has(Retest.key(...ids)));
+    if (handoff.corrections) handoff.corrections = [
+      ...handoff.corrections.filter(ids => fingerprints.has(Retest.key(...ids))), ...additions,
+    ];
     return handoff;
   }
 
@@ -1305,16 +1361,22 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       .map(({ document, ...result }) => ({ ...result, ...(document && { commentDocument: JSON.parse(document) }) })) : [];
     const files = row.retest_started_at ? db().prepare(`SELECT * FROM shared_report_answer_files WHERE publication_id=?
       AND retest_round=? AND deleted_at IS NULL`).all(row.id, row.round_no).map(presentAnswerFile) : [];
-    const handoff = currentHandoff(row);
+    const points = sections || JSON.parse(row.snapshot_json).sections;
+    const additions = roundAdditions(row, points);
+    const handoff = currentHandoff(row, additions);
+    const frozen = JSON.parse(row.retest_required || "[]");
+    const frozenKeys = new Set(frozen.map(ids => Retest.key(...ids)));
+    const addedAfterClose = row.corrections_closed_at ? additions.filter(ids => !frozenKeys.has(Retest.key(...ids))) : [];
     // Earlier versions could omit returned points when freezing the required list.
-    const required = row.corrections_closed_at && handoff?.corrections
-      ? Retest.scopedPoints(sections || JSON.parse(row.snapshot_json).sections, [], handoff)
-      : JSON.parse(row.retest_required || "[]");
+    const retained = handoff?.corrections || frozen;
+    const required = row.corrections_closed_at
+      ? Retest.scopedPoints(points, [], { corrections: [...retained, ...additions] })
+      : [];
     return { handoff, round: row.round_no, rounds: roundNumbers(row.round_no), phase: workflowPhase(row),
       outcome: row.retest_outcome, ...(sections && row.round_no > 1 && { history: workflowHistory(row, sections) }),
       closedAt: row.corrections_closed_at, finishedAt: row.retest_finished_at, author,
       canClose: !row.corrections_closed_at && Boolean(row.ready_at) && (author || canReply),
-      required, results, files,
+      required, results, files, ...(additions.length && { additions }), ...(addedAfterClose.length && { addedAfterClose }),
       ...workflowSource(row, account) };
   }
 
@@ -1330,15 +1392,19 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       checkRound(request, row);
       const author = Boolean(account && row.author_id === account);
       if (!row.author_id || !(author || action === "close-corrections" && canReply)) fail(403, "Это действие доступно автору публикации.");
+      if (body.edition && body.edition !== pointHistory.edition(row.id, body.edition).version)
+        fail(409, "Чек-лист изменился. Обновите страницу перед сменой этапа.");
       const now = new Date().toISOString();
       if (action === "close-corrections") {
         if (!row.ready_at) fail(409, "Дождитесь загрузки всех вложений.");
         if (!row.corrections_closed_at) {
           const { answers, answerFiles } = publicationAnswers(id);
           const snapshot = JSON.parse(row.snapshot_json);
-          const required = Retest.requiredPoints(snapshot.sections, answers, answerFiles, currentHandoff(row), snapshot.defaultStatuses);
+          const additions = roundAdditions(row, snapshot.sections);
+          const required = Retest.requiredPoints(snapshot.sections, answers, answerFiles, currentHandoff(row, additions), snapshot.defaultStatuses);
+          const included = Retest.scopedPoints(snapshot.sections, [], { corrections: [...required, ...additions] });
           connection.prepare("UPDATE shared_publications SET corrections_closed_at=?,retest_required=? WHERE id=?")
-            .run(now, JSON.stringify(required), id);
+            .run(now, JSON.stringify(included), id);
         }
       } else if (!row.corrections_closed_at) fail(409, "Сначала завершите доработку.");
       else if (action === "start-retest") {
@@ -1402,10 +1468,12 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
 
   function requirePoint(row, sectionId, rowId) {
     const selected = !row.corrections_closed_at && row.retest_handoff && JSON.parse(row.retest_handoff).corrections;
-    if (selected && !selected.some(ids => ids[0] === sectionId && ids[1] === rowId))
+    const sections = JSON.parse(row.snapshot_json).sections;
+    if (selected && !selected.some(ids => ids[0] === sectionId && ids[1] === rowId) &&
+        !roundAdditions(row, sections).some(ids => ids[0] === sectionId && ids[1] === rowId))
       fail(409, "Этот пункт не отправлен на текущую доработку.");
 
-    const section = JSON.parse(row.snapshot_json).sections.find((item) => item.id === sectionId);
+    const section = sections.find((item) => item.id === sectionId);
     if (!section?.rows.some((item) => item.id === rowId)) fail(404, "Пункт не найден");
   }
 

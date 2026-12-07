@@ -3,7 +3,7 @@ const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const source = fs.readFileSync(require.resolve('../app.js'), 'utf8');
-const code = source.slice(source.indexOf('let reportFileBusy = false;'), source.indexOf('function reportAttachmentLoader()'));
+const code = source.slice(source.indexOf('let reportFileBusy = false;'), source.indexOf('function reportAttachmentLoader('));
 function setup(stored, storageFails = false) {
   const nodes = new Map();
   let focused;

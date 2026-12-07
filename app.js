@@ -8995,12 +8995,12 @@ async function runReportFileOperation(title, action) {
     if (modal.hidden) elements.copyMenuButton.focus(); else close.focus();
   }
 }
-function reportAttachmentLoader() {
+function reportAttachmentLoader(operationSignal) {
   const manifests = new Map();
   return async item => {
     const controller = new AbortController();
     const timeout = setTimeout(() => controller.abort(), 60000);
-    const signal = controller.signal;
+    const signal = operationSignal ? AbortSignal.any([controller.signal, operationSignal]) : controller.signal;
     try {
       let url;
       try { if (item.url) url = new URL(item.url, location.origin); } catch {}
@@ -10166,8 +10166,12 @@ async function requestSharedReport(path, { method = "POST", body, token, timeout
       ...(csrfToken ? { "X-QA-CSRF-Token": csrfToken } : {}) }, body,
   });
   const data = await response.json().catch(() => null);
-  if (!response.ok || !data?.ok) throw Object.assign(new Error(data?.error || `Сервер вернул ошибку (${response.status})`),
-    { status: response.status, code: data?.errorCode, hasServerError: Boolean(data?.error) });
+  if (!response.ok || !data?.ok) {
+    const message = data?.error || (response.status === 413
+      ? "Сервер отклонил размер загрузки. Попробуйте опубликовать отчёт с меньшим объёмом вложений."
+      : `Сервер вернул ошибку (${response.status}).`);
+    throw Object.assign(new Error(message), { status: response.status, code: data?.errorCode, hasServerError: Boolean(data?.error) });
+  }
   return data;
 }
 

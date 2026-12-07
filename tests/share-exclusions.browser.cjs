@@ -44,13 +44,14 @@ async function main() {
     const { createSessionToken } = require(path.join(root, 'auth'));
     await context.addCookies([{ name: 'query-port-session', value: createSessionToken('qa@example.com', { env: { AUTH_SECRET: secret } }), url: origin, httpOnly: true, sameSite: 'Lax' }]);
   }
-  let phase = 'corrections', failSnapshot = false, snapshotGate;
+  let phase = 'corrections', failSnapshot = false, snapshotGate, rejectPublicationSize = false;
   const requests = [], publications = new Map(), snapshots = new Map(), errors = [];
   await context.route('**/*', async route => {
     const url = new URL(route.request().url());
     if (url.origin !== origin) return route.abort();
     if (url.pathname === '/api/shared-reports/availability') return route.fulfill({ json: { ok: true, enabled: true, requiresPublishToken: false } });
     if (url.pathname === '/api/shared-reports/prepare') {
+      if (rejectPublicationSize) return route.fulfill({ status: 413, contentType: 'text/html', body: 'Payload too large' });
       const body = route.request().postDataJSON();
       requests.push(body);
       const date = new Date(Date.UTC(2026, 10, 10, 9, requests.length)).toISOString();
@@ -469,6 +470,41 @@ async function main() {
   await page.click('#shareReportClose');
   await page.click('#publicationMenuButton');
   assert.equal(await openReport.isVisible(), false);
+  const attachmentPath = '/api/storage/object/pause-attachment-test';
+  const attachmentUrl = origin + attachmentPath;
+  const { promise: attachmentGate, resolve: releaseAttachment } = Promise.withResolvers();
+  await page.route(attachmentUrl, async route => {
+    await attachmentGate;
+    await route.fulfill({ contentType: 'text/plain', body: 'attachment' });
+  });
+  const attachmentStarted = page.waitForRequest(attachmentUrl);
+  const attachmentFinished = page.evaluate(async url => {
+    const operation = new AbortController();
+    window.stopTestPublication = () => operation.abort();
+    try {
+      await reportAttachmentLoader(operation.signal)({ url, type: 'text/plain' });
+      return 'completed';
+    } catch (error) {
+      return error.name;
+    } finally {
+      delete window.stopTestPublication;
+    }
+  }, attachmentUrl);
+  try {
+    await attachmentStarted;
+    const aborted = page.waitForEvent('requestfailed', { predicate: request => request.url() === attachmentUrl, timeout: 3000 });
+    await page.evaluate(() => window.stopTestPublication());
+    await aborted;
+    assert.equal(await attachmentFinished, 'AbortError');
+  } finally {
+    releaseAttachment();
+  }
+  rejectPublicationSize = true;
+  await page.click('#shareReportButton');
+  await page.waitForFunction(() => shareReportContext?.enabled);
+  await page.click('#shareReportPublish');
+  await page.locator('#shareReportError').waitFor();
+  assert.match(await page.locator('#shareReportError').innerText(), /меньшим объёмом вложений/);
   assert.deepEqual(errors, []);
   console.log('PASS: publication navigation in ' + (standalone ? 'the PWA window' : 'a new browser tab') + ' and publication scope regressions');
 }

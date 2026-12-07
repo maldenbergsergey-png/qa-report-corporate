@@ -12,6 +12,7 @@ async function main() {
   const port = listener.address().port; await new Promise(resolve => listener.close(resolve));
   const origin = `http://127.0.0.1:${port}`, secret = crypto.randomBytes(32).toString("hex");
   const env = { ...process.env, NODE_ENV: "development", HOST: "127.0.0.1", PORT: String(port), QA_REPORT_PUBLIC_URL: origin,
+    QA_REPORT_TRUST_PROXY: "true",
     REPORTS_DB_PATH: path.join(directory, "reports.sqlite"), QA_ADMIN_CONFIG_FILE: path.join(directory, "absent.json"),
     AUTH_SECRET: secret, AUTH_SECRET_FILE: "", QA_REPORT_S3_CONFIG_FILE: "", CLERK_PUBLISHABLE_KEY: "", CLERK_JWT_KEY: "", CLERK_JWT_KEY_FILE: "",
     QA_STORAGE_ACCESS_KEY: "", QA_STORAGE_SECRET_KEY: "", QA_STORAGE_ACCESS_KEY_FILE: "", QA_STORAGE_SECRET_KEY_FILE: "" };
@@ -46,6 +47,7 @@ async function main() {
   });
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({ serviceWorkers: "block", locale: "ru-RU", viewport: { width: 1280, height: 900 } });
+  if (corporate) await context.setExtraHTTPHeaders({ "X-Forwarded-For": "192.0.2.11" });
   await context.grantPermissions(["clipboard-read", "clipboard-write"]);
   async function login() {
     if (corporate) await context.addCookies([{ name: "query-port-session", value: require("../auth").createSessionToken("author@example.test", { env }), url: origin, httpOnly: true, sameSite: "Lax" }]);
@@ -108,7 +110,6 @@ async function main() {
   const launch=Object.values(JSON.parse(await page.evaluate(()=>navigator.clipboard.readText())).mcpServers)[0];
   const tokenHash=crypto.createHash("sha256").update(launch.env.QA_REPORT_PERSONAL_TOKEN).digest("hex");
   assert.equal(database.prepare("SELECT expires_at FROM personal_mcp_tokens WHERE token_hash=?").get(tokenHash).expires_at,null);
-  await page.locator("[data-personal-browser]").click();
   await page.waitForFunction(()=>document.querySelector("[data-personal-browser-state]").textContent.includes("Подключён ·"));
   await page.locator(".personal-mcp h3").scrollIntoViewIfNeeded();
   await page.screenshot({path:path.join(directory,"personal-desktop.png")});
@@ -117,6 +118,16 @@ async function main() {
   await page.screenshot({path:path.join(directory,"personal-mobile.png")});
   await page.locator("#mcpSettingsDialog [data-close]").click();
   client=await connectMcp({...launch.env,npm_config_cache:path.join(directory,"npm-cache"),npm_config_ignore_scripts:"true",npm_config_audit:"false",npm_config_fund:"false"},undefined,undefined,{...launch,timeoutMs:120000});
+  const capabilities = async () => data(await client.call("qa_report_capabilities", { checkConnection: true }));
+  assert.deepEqual((await capabilities()).connection, { verified: true, canWrite: true, browserConnected: true });
+  const secondTab = await context.newPage();
+  await secondTab.goto(origin);
+  await secondTab.waitForFunction(() => document.querySelector("[data-personal-browser-state]").textContent.includes("другой вкладке"));
+  assert.equal(data(await client.call("qa_report_list_reports", { query: "SHOP-" })).reports.length, 2);
+  await secondTab.close();
+  await page.reload();
+  await page.waitForFunction(() => document.querySelector("[data-personal-browser-state]").textContent.includes("Подключён ·"));
+  assert.equal(await page.evaluate(() => window.QaReportMcpEditor.sessions().length), 0);
   const reports=data(await client.call("qa_report_list_reports",{query:"SHOP-"})).reports;
   assert.equal(reports.length,2);
   const first=reports.find(item=>item.issueUrl.endsWith("SHOP-1")), second=reports.find(item=>item.issueUrl.endsWith("SHOP-2"));
@@ -126,17 +137,37 @@ async function main() {
   const hash=one.context.sections[0].rows[0].cells.result.hash;
   data(await client.call("qa_report_upload_attachment",{reportUrl:first.url,fileId:"result_log",path:"agent-log.txt",contentType:"text/plain"}));
   const pending=data(await client.call("qa_report_update_cells",{reportUrl:first.url,operationId:"fill_first",updates:[{sectionId:"section",rowId:"row",columnId:"result",expectedHash:hash,text:"Форма работает",status:"OK",attachmentIds:["result_log"]}]}));assert.equal(pending.status,"pending");
-  async function waitOperation(reportUrl,operationId) { for(let i=0;i<20;i++){const value=data(await client.call("qa_report_get_operation",{reportUrl,operationId}));if(value.status!=="pending")return value;await new Promise(resolve=>setTimeout(resolve,2500));}throw Error("No browser confirmation"); }
+  async function waitOperation(reportUrl,operationId) {
+    return data(await client.call("qa_report_get_operation", { reportUrl, operationId, waitMs: 10000 }));
+  }
   assert.equal((await waitOperation(first.url,"fill_first")).status,"saved");
   data(await client.call("qa_report_update_cells",{reportUrl:first.url,operationId:"stale",updates:[{sectionId:"section",rowId:"row",columnId:"result",expectedHash:hash,text:"Old result"}]}));
   assert.equal((await waitOperation(first.url,"stale")).status,"rejected");
   const values=await page.evaluate(async()=>[(await getReportRecord("personal_fixture_0")).document,(await getReportRecord("personal_fixture_1")).document]);
   assert.match(values[0].sections[0].rows[0].cells.result,/Форма работает/);assert.equal(values[0].sections[0].rows[0].status,"OK");assert.match(values[1].sections[0].rows[0].cells.result,/Не заполнено/);
+  assert.equal(await page.evaluate(() => window.QaReportMcpEditor.sessions().length), 0);
+  await page.evaluate(() => window.QaLocalImport.start("personal_fixture_0"));
+  const temporaryId = await page.evaluate(() => window.QaReportMcpEditor.sessions()[0].id);
+  assert.equal(data(await client.call("qa_report_get_context", { reportUrl: first.url })).reportId, "personal_fixture_0");
+  assert.equal(await page.evaluate(() => window.QaReportMcpEditor.sessions()[0].id), temporaryId);
   // Reading published data does not require the browser and never exposes another account.
   assert.equal(data(await client.call("qa_report_list_reports",{query:"QA-"})).reports.length,3);
   assert.equal(data(await client.call("qa_report_get_context",{reportUrl:origin+"/shared-report/"+a})).writable,false);
   await page.evaluate(()=>document.querySelector("[data-mcp-open]").click());
   await page.locator("[data-personal-form]").waitFor();
+  const disconnected = page.waitForResponse(response => response.request().method() === "DELETE" && response.url().includes("/api/mcp/personal-workspaces/"));
+  await page.locator("[data-personal-browser]").click();
+  assert.ok((await disconnected).ok());
+  assert.equal((await capabilities()).connection.browserConnected, false);
+  assert.equal(await page.evaluate(() => window.QaReportMcpEditor.sessions()[0].id), temporaryId);
+  // Isolate the reload and token-management scenario from the first scenario's per-IP burst.
+  if (corporate) await context.setExtraHTTPHeaders({ "X-Forwarded-For": "192.0.2.12" });
+  await open();
+  assert.equal((await capabilities()).connection.browserConnected, false);
+  await page.locator("[data-personal-browser]").click();
+  await page.waitForFunction(() => document.querySelector("[data-personal-browser-state]").textContent.includes("Подключён ·"), undefined, { timeout: 75000 }).catch(async error => {
+    throw Error(error.message + "; browser state=" + await page.locator("[data-personal-browser-state]").textContent() + "; page errors=" + errors.join(", "));
+  });
   await page.locator("[data-personal-keys] .mcp-project-key",{hasText:"Work assistant"}).getByRole("button",{name:"Отозвать"}).click();
   await page.waitForFunction(()=>document.querySelector("[data-personal-keys]").textContent.includes("отозван")).catch(async error=>{ throw Error(error.message+"; state="+await page.locator("[data-personal-state]").textContent()+"; keys="+await page.locator("[data-personal-keys]").textContent()); });
   assert.equal((await client.call("qa_report_list_reports")).result.isError,true);
@@ -148,7 +179,10 @@ async function main() {
   const readLaunch=Object.values(JSON.parse(await page.locator("[data-personal-code]").inputValue()).mcpServers)[0];
   reader=await connectMcp(readLaunch.env);
   assert.equal((await reader.request("tools/list",{})).result.tools.some(tool=>tool.name==="qa_report_update_cells"),false);
+  await page.waitForFunction(() => document.querySelector("[data-personal-browser-state]").textContent.includes("Подключён ·"));
+  const accountDisconnected = page.waitForResponse(response => response.request().method() === "DELETE" && response.url().includes("/api/mcp/personal-workspaces/"));
   await page.evaluate(()=>window.dispatchEvent(new Event("qa-report-account-change")));
+  assert.ok((await accountDisconnected).ok());
   await page.waitForFunction(()=>document.querySelector("[data-personal-browser-state]").textContent.includes("Отключён."));
   assert.equal(data(await reader.call("qa_report_list_reports",{query:"SHOP-"})).reports.length,0);
   if(corporate) {

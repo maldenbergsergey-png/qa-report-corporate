@@ -31,6 +31,10 @@ test('personal tokens enforce login, CSRF, three active keys, owner-only revocat
   const f=await fixture(t);
   assert.equal((await f.call('/api/mcp/personal-tokens',{owner:''})).status,401);
   assert.equal((await f.call('/api/mcp/personal-tokens',{method:'POST',body:{},headers:{'X-QA-Personal-Request':''}})).status,403);
+  const wrongOwner = await f.call('/api/mcp/personal-workspaces', {
+    method: 'POST', body: { catalog: [] }, headers: { 'X-QA-Expected-MCP-Owner': 'another-account' },
+  });
+  assert.equal(wrongOwner.status, 403);
   assert.equal((await f.call('/api/mcp/personal-tokens',{token:'a'.repeat(43),owner:''})).status,401);
   const a=await f.issue(), b=await f.issue(true,90), c=await f.issue(false,null);
   assert.equal(c.key.expiresAt,null);assert.equal(a.key.expiresAt-a.key.createdAt,30*86400000);
@@ -49,6 +53,9 @@ test('one personal MCP searches only its account and fills an explicitly selecte
   const w=(await f.call('/api/mcp/personal-workspaces',{method:'POST',body:{catalog:[item]}})).body;
   const session=(await f.call('/api/local-import/sessions',{method:'POST',body:{reportId:item.id,context:{sections:[]},personalMcp:true},headers:{'X-QA-Import-Request':'1'}})).body;
   const client=await connectMcp({QA_REPORT_PERSONAL_URL:key.connection.url,QA_REPORT_PERSONAL_TOKEN:key.connection.token});t.after(()=>client.close());
+  const capabilities = text(await client.call('qa_report_capabilities', { checkConnection: true }));
+  assert.deepEqual(capabilities.connection, { verified: true, canWrite: true, browserConnected: true });
+  assert.deepEqual(capabilities.tools, (await client.request('tools/list', {})).result.tools.map(tool => tool.name));
   const reports=text(await client.call('qa_report_list_reports',{query:'QA-123'})).reports;
   assert.equal(reports.length,1);assert.equal(reports[0].browserId,w.id);assert.equal(reports[0].url,f.origin+'/report/aaaaaaa');
   const reading=client.call('qa_report_get_context',{reportUrl:reports[0].url});

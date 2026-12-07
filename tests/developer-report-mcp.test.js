@@ -11,6 +11,29 @@ function data(reply) {
 function failed(reply) { assert.ok(reply.error || reply.result?.isError, JSON.stringify(reply)); }
 const point = { sectionId: "section", rowId: "row" };
 
+test("developer reads QA retest results and cannot reuse an answer from a different round", async t => {
+  const f = await fixture(t), client = await f.connect();
+  const id = f.publication.id, now = new Date().toISOString();
+  f.db.prepare("UPDATE shared_publications SET author_id=?, round_no=2 WHERE id=?").run("test-author", id);
+  const read = async () => data(await client.call("qa_report_read"));
+  assert.equal((await read()).workflow.phase, "corrections");
+  const answer = { ...point, revision: 0, status: "partially_fixed" };
+  failed(await client.call("qa_report_save_answer", { ...answer, round: 1 }));
+  assert.equal(data(await client.call("qa_report_save_answer", { ...answer, round: 2 })).status, "partially_fixed");
+  f.db.prepare("UPDATE shared_publications SET corrections_closed_at=?, retest_started_at=?, retest_required=? WHERE id=?")
+    .run(now, now, JSON.stringify([[point.sectionId, point.rowId]]), id);
+  f.db.prepare("INSERT INTO shared_retest_results (publication_id,section_id,row_id,status,comment,revision,updated_at) VALUES(?,?,?,?,?,1,?)")
+    .run(id, point.sectionId, point.rowId, "OK", "Повторная проверка пройдена", now);
+  const report = await read();
+  assert.equal(report.canReply, false);
+  assert.equal(report.round, 2);
+  assert.equal(report.workflow.phase, "retest");
+  assert.deepEqual(report.workflow.required, [[point.sectionId, point.rowId]]);
+  assert.deepEqual(report.workflow.results, [{ ...point, status: "OK", comment: "Повторная проверка пройдена" }]);
+  failed(await client.call("qa_report_save_answer", { ...answer, round: 2, revision: 1 }));
+  assert.equal((await read()).answers[0].status, "partially_fixed");
+});
+
 test("developer discovers only published-report tools and can update status or comment independently", async t => {
   const f = await fixture(t), client = await f.connect();
   const tools = (await client.request("tools/list", {})).result.tools;

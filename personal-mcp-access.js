@@ -54,6 +54,8 @@ function createPersonalMcpAccess({ getDb, readJson, sendJson, requestOrigin, aut
     if (request.headers.origin && request.headers.origin !== requestOrigin(request)) fail(403, "Запрос с другого сайта отклонён.");
     const owner = await authenticateOwner(request);
     if (!owner) fail(401, "Войдите в свой профиль QA Report.");
+    const expectedOwner = request.headers["x-qa-expected-mcp-owner"];
+    if (expectedOwner !== undefined && expectedOwner !== encodeURIComponent(owner)) fail(403, "Аккаунт в браузере изменился.");
     if (request.method !== "GET") validateWrite(request);
     if (pathname === management && request.method === "GET") { sendJson(response, 200, { ownerId: owner, keys: keys(owner), maxTokens }); return true; }
     if (pathname === management && request.method === "POST") {
@@ -183,7 +185,9 @@ function createPersonalMcpAccess({ getDb, readJson, sendJson, requestOrigin, aut
         if (skipped++ < offset) continue;
         list.push(item); if (list.length > limit) break;
       }
-      sendJson(response, 200, { reports: list.slice(0, limit), nextOffset: list.length > limit ? offset + limit : null });
+      const browserConnected = [...workspaces.values()].some(workspace => workspace.owner === key.owner_id);
+      sendJson(response, 200, { reports: list.slice(0, limit), nextOffset: list.length > limit ? offset + limit : null,
+        access: { canWrite: Boolean(key.can_write), browserConnected } });
     } else {
       const match = pathname.match(/^\/api\/mcp\/personal\/report\/(context|files\/[a-zA-Z0-9_-]{1,80}|batches(?:\/[a-zA-Z0-9_-]{1,80})?)$/);
       if (!match || url.search) fail(404, "Операция MCP недоступна.");

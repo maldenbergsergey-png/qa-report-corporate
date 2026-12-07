@@ -67,15 +67,16 @@
     return value;
   }
   const manager = loadManager();
-  const sessions = new Map();
+  const sessions = new Map(), personalSessions = new Map();
+  const sessionsFor = current => current.personal ? personalSessions : sessions;
   const endingSessions = new WeakSet();
   let sessionGeneration = 0; let syncing;
   let starting = false; let startingReportId; let busy = false; let timer; let clockTimer; let displayedReportId;
   const currentSession = () => sessions.get(draft.reportId);
-  const needsPolling = () => [...sessions.values()].some(item => (!item.personal && !item.remote) || item.stopping);
+  const needsPolling = () => [...sessions.values()].some(item => !item.remote || item.stopping);
   root.QaReportMcpEditor = {
     session: () => { const value = currentSession(); return value?.expiresAt > Date.now() ? value : undefined; },
-    sessions: () => [...sessions.values()].filter(item => !item.personal && item.expiresAt > Date.now()),
+    sessions: () => [...sessions.values()].filter(item => item.expiresAt > Date.now()),
   };
   function updateHistoryButtons() {
     for (const button of document.querySelectorAll("[data-history-ai]")) {
@@ -93,7 +94,7 @@
   }
   function message(value, current = currentSession()) {
     if (current) current.note = value;
-    if (!current || current.reportId === draft.reportId) { displayedReportId = draft.reportId; status.textContent = value; }
+    if (!current || (!current.personal && current.reportId === draft.reportId)) { displayedReportId = draft.reportId; status.textContent = value; }
   }
   function storeSessions() { sessionStorage.setItem(key, JSON.stringify([...sessions.values()])); }
   function timeLeft(current) {
@@ -103,14 +104,14 @@
   function timeOf(current) { return new Date(current.expiresAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); }
   function assertActive(current) {
     current.personalGuard?.();
-    if (sessions.get(current.reportId) !== current || current.stopping || Date.now() >= current.expiresAt) throw new Error("Приём остановлен или срок подключения истёк");
+    if (sessionsFor(current).get(current.reportId) !== current || current.stopping || Date.now() >= current.expiresAt) throw new Error("Приём остановлен или срок подключения истёк");
   }
   function updateControls() {
     updateHistoryButtons();
     reportLabel.textContent = `${reportIssueLabel(draft)} · ${draft.publicId}`;
     const session = currentSession();
     const active = Boolean(session);
-    start.disabled = (active && (!session.remote || session.stopping)) || starting; stop.disabled = !active; copy.disabled = !active || session.stopping || Boolean(session.personal);
+    start.disabled = (active && (!session.remote || session.stopping)) || starting; stop.disabled = !active; copy.disabled = !active || session.stopping;
     start.textContent = starting ? "Включаем…" : session?.remote && !session.stopping ? "Возобновить приём" : active ? "Приём включён" : "Включить приём";
     panel.dataset.state = active ? "on" : "off";
     trigger.classList.toggle("local-import-active", sessions.size > 0);
@@ -164,19 +165,20 @@
     return payload;
   }
   async function endSession(current = currentSession(), note = "Приём выключен. Чтобы продолжить, включите его снова.") {
-    if (!current || sessions.get(current.reportId) !== current || endingSessions.has(current)) return;
-    endingSessions.add(current); current.stopping = true; sessionGeneration++;
-    storeSessions(); updateControls();
+    if (!current || sessionsFor(current).get(current.reportId) !== current || endingSessions.has(current)) return;
+    const registry = sessionsFor(current);
+    endingSessions.add(current); current.stopping = true;
+    if (!current.personal) { sessionGeneration++; storeSessions(); updateControls(); }
     try {
       try { await browserRequest(`/${current.id}`, { method: "DELETE" }, current); }
       catch (error) { if (![404, 410].includes(error.status)) throw error; }
-      if (sessions.get(current.reportId) === current) {
-        sessions.delete(current.reportId); sessionGeneration++;
-        storeSessions(); updateControls(); message(note, current);
+      if (registry.get(current.reportId) === current) {
+        registry.delete(current.reportId);
+        if (!current.personal) { sessionGeneration++; storeSessions(); updateControls(); message(note, current); }
       }
     } catch (error) {
       message(`Не удалось завершить подключение: ${error.message}. Повторяем остановку`, current);
-      clearTimeout(timer); timer = setTimeout(poll, 2500);
+      if (!current.personal) { clearTimeout(timer); timer = setTimeout(poll, 2500); }
     } finally { endingSessions.delete(current); }
   }
   async function syncSessions() {
@@ -189,7 +191,6 @@
       // Existing tabs keep receiving; a recovered connection is resumed explicitly.
       for (const item of result.sessions) {
         const previous = sessions.get(item.reportId);
-        if (previous?.personal) continue;
         known.set(item.reportId, previous?.id === item.id ? previous : { ...item, remote: true });
       }
       // A previous server may not yet know this browser's management key.
@@ -252,7 +253,7 @@
     if (publishInProgress || pwaPendingOperations || document.activeElement?.isContentEditable || document.activeElement?.matches?.("#issueUrl, #environment, #overallStatus") || document.querySelector('.modal-backdrop:not([hidden]):not(#localImportModal)')) return;
     try {
       const result = await browserRequest(`/${current.id}/next`, {}, current);
-      if (sessions.get(current.reportId) !== current) return;
+      if (sessionsFor(current).get(current.reportId) !== current) return;
       if (result.batch) {
         pwaPendingOperations++;
         let ack = { id: result.batch.id, status: "saved" };
@@ -265,13 +266,13 @@
         const updatedContext = await context((await reportSource(current)).value);
         if (new TextEncoder().encode(JSON.stringify(updatedContext)).length < 900_000) ack.context = updatedContext;
         await browserRequest(`/${current.id}/ack`, { method: "POST", body: JSON.stringify(ack) }, current);
-        if (sessions.get(current.reportId) !== current) return;
+        if (sessionsFor(current).get(current.reportId) !== current) return;
         message(ack.status === "saved" ? "Результаты и вложения сохранены в этом браузере. Ожидаем следующий пакет" : `Пакет не применён: ${ack.error}`, current);
         showToast(ack.status === "saved" ? `Результаты агента сохранены: ${current.title || "Отчёт"}` : `Пакет агента не применён: ${ack.error}`, 7000);
       }
       current.lastError = "";
     } catch (error) {
-      if (sessions.get(current.reportId) !== current) return;
+      if (sessionsFor(current).get(current.reportId) !== current) return;
       if ([401,403,404,410].includes(error.status)) { await endSession(current, "Отчёт или подключение недоступны. Проверьте вход и включите приём снова"); }
       else { message(`Ожидаем повторной попытки: ${error.message}`, current); if (current.lastError !== error.message) showToast(current.note, 7000); current.lastError = error.message; }
     }
@@ -279,14 +280,14 @@
   async function poll() {
     if (busy) return;
     busy = true;
-    try { for (const current of [...sessions.values()]) if (!current.personal && sessions.get(current.reportId) === current) {
+    try { for (const current of [...sessions.values()]) if (sessions.get(current.reportId) === current) {
       if (navigator.locks) await navigator.locks.request(`qa-report-import:${current.id}`, { ifAvailable: true }, lock => lock ? pollSession(current) : undefined);
       else await pollSession(current);
     } }
     finally { busy = false; if (needsPolling()) { clearTimeout(timer); timer = setTimeout(poll, 2500); } updateControls(); }
   }
   function tick() {
-    for (const current of sessions.values()) if (Date.now() >= current.expiresAt) void endSession(current, "Срок подключения истёк. Уже полученные файлы сохранены в браузере");
+    for (const current of [...sessions.values(), ...personalSessions.values()]) if (Date.now() >= current.expiresAt) void endSession(current, "Срок подключения истёк. Уже полученные файлы сохранены в браузере");
     updateControls();
     clockTimer = setTimeout(tick, 1000);
   }
@@ -300,7 +301,7 @@
   function historyState(reportId) {
     const session = sessions.get(reportId);
     return { active: Boolean(session && session.expiresAt > Date.now()), remote: Boolean(session?.remote),
-      stopping: Boolean(session?.stopping), personal: Boolean(session?.personal), expiresAt: session?.expiresAt,
+      stopping: Boolean(session?.stopping), personal: false, expiresAt: session?.expiresAt,
       starting: starting && startingReportId === reportId };
   }
   Object.assign(root.QaLocalImport, { open, updateHistoryButtons, historyState, start: startReport,
@@ -355,9 +356,9 @@
   }
   async function startPersonal(reportId, accountHeaders, validate = () => {}) {
     validate();
-    const existing = sessions.get(reportId);
-    if (existing?.personal && !existing.stopping && !existing.remote && existing.expiresAt > Date.now()) return existing.id;
-    if (existing) { await endSession(existing); if (sessions.has(reportId)) throw new Error("Дождитесь завершения предыдущего приёма"); }
+    const existing = personalSessions.get(reportId);
+    if (existing && !existing.stopping && existing.expiresAt > Date.now()) return existing.id;
+    if (existing) { await endSession(existing); if (personalSessions.has(reportId)) throw new Error("Дождитесь завершения предыдущего подключения"); }
     if (draft.reportId === reportId) await saveReportSnapshot("before-personal-mcp");
     const value = draft.reportId === reportId ? draft : (await getReportRecord(reportId))?.document;
     if (!value) throw new Error("Чек-лист не найден в этом браузере");
@@ -366,18 +367,17 @@
     const session = await browserRequest("", { method: "POST", body: JSON.stringify(body), headers: accountHeaders }, null);
     try { validate(); } catch (error) { await browserRequest(`/${session.id}`, { method: "DELETE", headers: accountHeaders }, session).catch(() => {}); throw error; }
     session.personalGuard = validate; session.personal = true; session.title = body.context.metadata.issueUrl.text || body.context.title; session.publicId = value.publicId;
-    sessions.set(reportId, session); sessionGeneration++; storeSessions(); updateControls();
-    clearTimeout(timer); timer = setTimeout(poll, 200); return session.id;
+    personalSessions.set(reportId, session);
+    return session.id;
   }
   async function stopPersonal() {
-    const personal = [...sessions.values()].filter(item => item.personal);
+    const personal = [...personalSessions.values()];
     await Promise.all(personal.map(item => endSession(item)));
-    for (const item of personal) if (sessions.get(item.reportId) === item) { sessions.delete(item.reportId); sessionGeneration++; }
-    storeSessions(); updateControls();
+    for (const item of personal) if (personalSessions.get(item.reportId) === item) personalSessions.delete(item.reportId);
   }
   Object.assign(root.QaReportMcpEditor, { startPersonal, stopPersonal, async pollPersonal(reportIds) {
     if (busy) return; busy = true;
-    try { for (const reportId of reportIds) { const current = sessions.get(reportId); if (current?.personal) await pollSession(current); } }
+    try { for (const reportId of reportIds) { const current = personalSessions.get(reportId); if (current) await pollSession(current); } }
     finally { busy = false; updateControls(); }
   } });
   stop.addEventListener("click", async () => { await endSession(); start.focus(); });

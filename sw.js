@@ -1,16 +1,16 @@
 // Corporate navigation ALWAYS reaches the server's existing session gate.
 // No editor HTML, user data, login responses or API results are cached.
-const CACHE_NAME = 'qa-report-corporate-assets-v335';
+const CACHE_NAME = 'qa-report-corporate-assets-v336';
 const SHELL = [
   "/popup-motion.css?v=1",
   "/share-exclusions.js?v=3", "/share-exclusions.css?v=5",
   "/checklist-tags.js?v=17", "/checklist-tags.css?v=21",
   "/history-controls.js?v=4", "/history-controls.css?v=5",
   "/task-context.js?v=1", "/task-context-ui.js?v=8", "/task-context.css?v=13",
-  "/personal-mcp-settings.js?v=3",
-  "/project-mcp-settings.js?v=4",
+  "/personal-mcp-settings.js?v=4",
+  "/project-mcp-settings.js?v=5",
   "/corporate-profile.js?v=1",
-  "/dialog-controls.css?v=2", "/ui-radius.css?v=1", "/ui-kit.css?v=14", "/ui-select.js?v=4", "/mcp-settings.css?v=7", "/mcp-settings.js?v=6", "/shared-mcp-setup.js?v=10",
+  "/dialog-controls.css?v=2", "/ui-radius.css?v=1", "/ui-kit.css?v=14", "/ui-select.js?v=4", "/mcp-settings.css?v=7", "/mcp-settings.js?v=6", "/shared-mcp-setup.js?v=11",
   "/personal-cloud-client.js?v=3",
   "/shared-table-layout.js?v=9", "/retest.js?v=8", "/retest-timeline.css?v=1",
   "/status-palette.css?v=2",
@@ -30,13 +30,13 @@ const SHELL = [
   "/import-options.js?v=8", "/import-wizard.js?v=9",
   "/attachment-limits.js?v=1",
   "/jira-attachment-reuse.js?v=5",
-  "/attachment-import.js?v=6", "/local-import-client.js?v=14",
+  "/attachment-import.js?v=6", "/local-import-client.js?v=15",
   "/checklist-table.js?v=4",
   "/icons/icon-192.png?v=2", "/icons/icon-512.png?v=2",
   "/icons/brand-light.png?v=2", "/icons/brand-dark.png",
   '/report-view.css?v=22', '/report-view.js?v=32', '/styles.css?v=219', '/app.js?v=259', '/pwa.js?v=7',
   '/jira-markup-import.js?v=15', '/checklist-selection.js?v=7',
-  '/checklist-numbering.js?v=4', '/release-notes.js?v=245',
+  '/checklist-numbering.js?v=4', '/release-notes.js?v=246',
   '/favicon.svg?v=2', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',
 ];
 self.addEventListener('install', event => {

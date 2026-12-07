@@ -3,7 +3,7 @@
   const dialog = document.getElementById("mcpSettingsDialog");
   if (!dialog) return;
   const section = document.createElement("section"); section.className = "mcp-settings-connection mcp-developer";
-  section.innerHTML = `<h3>Подключение по ссылке</h3><p class="mcp-note">Вставьте запрос в чат ассистента. После подключения отправляйте ему ссылки на отчёты.</p>
+  section.innerHTML = `<h3>Подключение по ссылке</h3><p class="mcp-note">Отправляйте ассистенту ссылки на отчёты. Он прочитает замечания и результаты ретеста, а в открытой доработке сможет записать статус исправления и комментарий.</p>
     <div class="mcp-inline-actions"><button type="button" class="button button-secondary" data-project-install>Скопировать запрос</button></div>
     <textarea data-project-install-text class="import-textarea mcp-settings-code" hidden readonly aria-label="Запрос установки MCP"></textarea><p data-project-install-state role="status"></p>
     <p data-project-state role="status" aria-live="polite"></p>

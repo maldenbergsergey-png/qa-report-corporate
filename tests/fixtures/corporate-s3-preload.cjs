@@ -3,7 +3,8 @@ const { createHash, createHmac, timingSafeEqual } = require('node:crypto');
 const { appendFileSync } = require('node:fs');
 if (process.env.QA_REPORT_TEST_S3 !== 'enabled') throw new Error('S3 fixture must be explicitly enabled');
 const objects = new Map();
-const failures = new Set();
+const failures = new Map();
+const plannedFailures = new Map([['retry-file', 1], ['resume-file', 2]]);
 const hash = bytes => createHash('sha256').update(bytes).digest('hex');
 const hmac = (key, value) => createHmac('sha256', key).update(value).digest();
 globalThis.fetch = async (input, options = {}) => {
@@ -28,7 +29,13 @@ globalThis.fetch = async (input, options = {}) => {
   appendFileSync(process.env.QA_REPORT_TEST_S3_LOG, JSON.stringify({ method, key, valid, size: bytes.length }) + '\n');
   if (!valid || !key.startsWith('/corporate-fixture-bucket/')) return new Response('AccessDenied', { status: 403 });
   if (method === 'PUT') {
-    if (key.endsWith('/retry-file') && !failures.has(key)) { failures.add(key); return new Response('Unavailable', { status: 503 }); }
+    const file = key.split('/').at(-1);
+    if (file === 'forbidden-file') return new Response('AccessDenied', { status: 403 });
+    const failed = failures.get(key) ?? 0;
+    if (failed < (plannedFailures.get(file) ?? 0)) {
+      failures.set(key, failed + 1);
+      return new Response('Unavailable', { status: 503 });
+    }
     objects.set(key, bytes);
     return new Response(null, { status: 200 });
   }

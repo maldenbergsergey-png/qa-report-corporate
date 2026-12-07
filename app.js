@@ -9069,7 +9069,7 @@ async function exportReportFile() {
   });
 }
 const shareReport = Object.fromEntries([
-  "Modal", "Title", "Hint", "State", "Spinner", "Status", "Stage", "Detail", "Error", "Options", "Images", "Files", "Statuses",
+  "Modal", "Title", "Hint", "State", "Spinner", "Status", "Stage", "Detail", "Error", "UploadError", "Resume", "Options", "Images", "Files", "Statuses",
   "TagSettings", "TagSummary", "AttachmentSettings", "AttachmentSummary",
   "Exclusions", "ExclusionSummary", "ExclusionBadge", "ExclusionReset",
   "Meta", "Manage", "More", "Management", "Preview", "RetryPreview",
@@ -9925,9 +9925,11 @@ function renderSharedLinks() {
   }
 }
 
-function setShareReportError(message = "") {
-  shareReport.Error.hidden = !message;
-  shareReport.Error.textContent = message;
+function setShareReportError(message = "", { upload = false } = {}) {
+  shareReport.Error.textContent = upload ? "" : message;
+  shareReport.Error.hidden = !shareReport.Error.textContent;
+  shareReport.UploadError.textContent = upload ? message : "";
+  shareReport.UploadError.hidden = !shareReport.UploadError.textContent;
 }
 
 function sharedReportErrorMessage(error, fallback) {
@@ -9945,7 +9947,8 @@ function syncShareReportDock() {
   const context = shareReportContext;
   shareReport.Dock.hidden = !context?.minimized;
   if (!shareReport.Dock.hidden) {
-    const stage = shareReport.Stage.textContent || (shareReport.Error.hidden ? "Отчёт опубликован" : "Публикация не завершена");
+    const stage = shareReport.Stage.textContent ||
+      (shareReport.Error.hidden && shareReport.UploadError.hidden ? "Отчёт опубликован" : "Публикация не завершена");
     const detail = shareReport.Detail.textContent;
     shareReport.DockStatus.textContent = detail ? `${stage} · ${detail}` : stage;
     shareReport.DockSpinner.hidden = !shareReportBusy;
@@ -9955,12 +9958,20 @@ function syncShareReportDock() {
   syncOperationDock();
 }
 
+function updateShareReportState() {
+  const stage = shareReportContext?.stage || "";
+  shareReport.Stage.textContent = stage || (shareReport.Resume.hidden ? "" : "Загрузка вложений");
+  shareReport.State.hidden = !shareReport.Stage.textContent;
+}
+
 function setShareReportStatus(stage = "", detail = "", progress = null) {
-  shareReport.Stage.textContent = stage;
+  if (shareReportContext) {
+    shareReportContext.stage = stage;
+    shareReportContext.progress = progress;
+  }
   shareReport.Detail.textContent = detail;
   shareReport.Detail.hidden = !detail;
-  shareReport.State.hidden = !stage;
-  if (shareReportContext) shareReportContext.progress = progress;
+  updateShareReportState();
   syncShareReportDock();
 }
 
@@ -10030,13 +10041,18 @@ function updateShareReportControls() {
     ? "Начать обновление заново" : "Создать новую публикацию";
   shareReport.CancelUpdate.disabled = waiting;
   shareReport.ReplacePending.disabled = waiting;
-  shareReport.Publish.hidden = !hasAction || shareReportBusy;
+  const resumeUpload = context?.paused || (recovering && !context.archivedPending && sharedAttemptScope(context.reportId, pending));
+  shareReport.Resume.hidden = !hasAction || shareReportBusy || !resumeUpload;
+  shareReport.Open.classList.toggle("button-primary", shareReport.Resume.hidden);
+  shareReport.Open.classList.toggle("button-secondary", !shareReport.Resume.hidden);
+  shareReport.Publish.hidden = !hasAction || shareReportBusy || Boolean(resumeUpload);
   shareReport.Publish.setAttribute("aria-busy", String(checkingAvailability));
-  shareReport.AvailabilityStatus.textContent = checkingAvailability && !shareReport.Publish.hidden ? "Проверяем доступность публикации" : "";
-  shareReport.PublishLabel.textContent = context?.paused ? "Продолжить загрузку" : recovering
-    ? sharedAttemptScope(context.reportId, pending) && !context.archivedPending ? "Продолжить загрузку" : "Восстановить ссылку"
+  shareReport.AvailabilityStatus.textContent = checkingAvailability && hasAction ? "Проверяем доступность публикации" : "";
+  shareReport.PublishLabel.textContent = recovering ? "Восстановить ссылку"
     : creatingNew ? "Создать ссылку" : addingRetestPoints ? "Добавить пункты" : nextRound ? "Начать доработку " + nextRound : updating ? "Обновить отчёт" : "Опубликовать отчёт";
   shareReport.Publish.disabled = shareReportBusy || context?.accountBusy || !context?.enabled || (publishing && !addingRetestPoints && context?.tagRowCount === 0) || context.publicationDenied || (context.publicationPaused && !recovering);
+  shareReport.Resume.disabled = shareReport.Publish.disabled;
+  updateShareReportState();
   shareReport.SignOut.hidden = shareReportBusy || !context?.accountSignedIn;
   shareReport.SignOut.disabled = Boolean(context?.accountBusy);
   const signOutInMenu = !shareReport.SignOut.hidden && showLatest && !recovering && !context.publicationAccountMismatch;
@@ -10135,6 +10151,7 @@ function restoreShareReport() {
   syncBodyModalOverflow();
   syncShareReportDock();
   if (shareReportBusy) shareReport.Status.focus();
+  else if (!shareReport.Resume.hidden && !shareReport.Resume.disabled) shareReport.Resume.focus();
   else if (!shareReport.Publish.hidden) shareReport.Publish.focus();
   else if (!shareReport.Latest.hidden) shareReport.Open.focus();
   else shareReport.Close.focus();
@@ -10244,6 +10261,7 @@ async function uploadSharedFiles(publishKey, { files, body }, retrying, operatio
     completed += results.filter(({ status }) => status === 200).length;
     progress();
     const error = results.find(({ status }) => status !== 200 && !(allowMissing && [404, 422].includes(status)));
+    if (error?.status === 502) throw new Error(`Не удалось загрузить «${fileById.get(error.id).name}».`);
     if (error) throw fileError(error.id, error.error);
     return uploads.filter((_, index) => results[index].status !== 200);
   }
@@ -10384,6 +10402,10 @@ async function publishSharedReport({ startNew = false, recoverKey = "" } = {}) {
   let publishedPoints = attemptedScope?.publishedPoints;
   const retry = Boolean(publishKey);
   const recovery = retry && !resumeScope;
+  if (!retry) {
+    context.uploadPublicationId = "";
+    context.uploadProgress = "";
+  }
   const operation = { controller: new AbortController(), canPause: true, confirmingPause: false };
   const { signal } = operation.controller;
   shareReportOperation = operation;
@@ -10525,7 +10547,8 @@ async function publishSharedReport({ startNew = false, recoverKey = "" } = {}) {
     context.publicationAccountMismatch = error.code === "SHARE_PUBLICATION_ACCOUNT_MISMATCH";
     if (error.code === "REPORT_PUBLICATION_PAUSED") context.publicationPaused = true;
     if (error.code === "REPORT_USER_PUBLICATION_DENIED") context.publicationDenied = true;
-    if (context.uploadPublicationId) setShareReportStatus("Загрузка прервана", context.uploadProgress, context.progress);
+    const uploadFailed = Boolean(context.uploadPublicationId || context.uploadProgress);
+    if (uploadFailed) setShareReportStatus("Загрузка прервана", context.uploadProgress, context.progress);
     else setShareReportStatus();
     if (recovery && error.status === 404) {
       if (!recoverKey) context.allowNew = true;
@@ -10549,14 +10572,18 @@ async function publishSharedReport({ startNew = false, recoverKey = "" } = {}) {
       const message = uncertainSharedPublication(error) && publishKey
         ? "Не удалось получить подтверждение от сервера. При повторе сначала проверим, готова ли ссылка."
         : sharedReportErrorMessage(error, "Публикация не удалась. Попробуйте ещё раз.");
-      setShareReportError(message);
+      setShareReportError(message, { upload: uploadFailed });
     }
   } finally {
     shareReportOperation = null;
     setSharedReportBusy(false);
-    if (!shareReport.Modal.hidden && elements.confirmModal.hidden &&
-        !shareReport.Latest.hidden && shareReport.Publish.hidden && shareReport.Error.hidden) {
-      shareReport.Open.focus();
+    if (!shareReport.Modal.hidden && elements.confirmModal.hidden) {
+      if (document.activeElement === shareReport.Status && !shareReport.Resume.hidden && !shareReport.Resume.disabled) {
+        shareReport.Resume.focus();
+      } else if (!shareReport.Latest.hidden && shareReport.Publish.hidden && shareReport.Resume.hidden &&
+          shareReport.Error.hidden && shareReport.UploadError.hidden) {
+        shareReport.Open.focus();
+      }
     }
   }
 }
@@ -10634,10 +10661,12 @@ shareReport.Revoke.addEventListener("click", () => {
   const context = shareReportContext;
   if (context?.latest) revokeSharedPublication(context.latest, context);
 });
-shareReport.Publish.addEventListener("click", () => {
-  const context = shareReportContext;
-  if (context) publishSharedReport({ startNew: ["new", "replacement"].includes(context.editingSnapshot), recoverKey: context.archivedPending });
-});
+for (const button of [shareReport.Publish, shareReport.Resume]) {
+  button.addEventListener("click", () => {
+    const context = shareReportContext;
+    if (context) publishSharedReport({ startNew: ["new", "replacement"].includes(context.editingSnapshot), recoverKey: context.archivedPending });
+  });
+}
 function editSharedSnapshot(mode) {
   const context = shareReportContext;
   if (!context || shareReportBusy) return;

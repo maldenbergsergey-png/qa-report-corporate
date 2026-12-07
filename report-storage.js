@@ -62,6 +62,12 @@ function signRequest(method, pathname, bucket, bytes, date, query = "") {
   return headers;
 }
 
+const transientStorageStatuses = new Set([408, 429, 500, 502, 503, 504]);
+const transientStorageErrors = new Set([
+  "EAI_AGAIN", "ECONNREFUSED", "ECONNRESET", "EHOSTUNREACH", "ENETUNREACH", "EPIPE", "ETIMEDOUT",
+  "UND_ERR_CONNECT_TIMEOUT", "UND_ERR_HEADERS_TIMEOUT", "UND_ERR_SOCKET",
+]);
+
 function createReportStorage(config, { fetchObject = fetch, now = () => new Date() } = {}) {
   if (!config || typeof config.activeBucket !== "string" || !config.buckets ||
       typeof config.buckets !== "object" || Array.isArray(config.buckets)) {
@@ -93,12 +99,21 @@ function createReportStorage(config, { fetchObject = fetch, now = () => new Date
       response = await fetchObject(new URL(query ? `${pathname}?${query}` : pathname, bucket.url), {
         method, headers, body: bytes, redirect: "error", signal: AbortSignal.timeout(30_000),
       });
-    } catch {
-      throw new Error(`S3 ${bucketId}: запрос ${method} не выполнен`);
+    } catch (error) {
+      const code = error?.cause?.code;
+      const timeout = error?.name === "TimeoutError";
+      const transient = transientStorageErrors.has(code);
+      throw Object.assign(new Error(`S3 ${bucketId}: запрос ${method} не выполнен`), {
+        storageFailure: timeout ? "timeout" : transient ? code : "request",
+        storageRetryable: timeout || transient,
+      });
     }
     if (!response.ok) {
-      await response.body?.cancel();
-      throw Object.assign(new Error(`S3 ${bucketId}: ${method} вернул HTTP ${response.status}`), { storageStatus: response.status });
+      await response.body?.cancel().catch(() => {});
+      throw Object.assign(new Error(`S3 ${bucketId}: ${method} вернул HTTP ${response.status}`), {
+        storageStatus: response.status,
+        storageRetryable: transientStorageStatuses.has(response.status),
+      });
     }
     return response;
   }
@@ -147,7 +162,7 @@ function createReportStorage(config, { fetchObject = fetch, now = () => new Date
       if (!Buffer.isBuffer(bytes)) throw new TypeError("Для загрузки S3 ожидается Buffer");
       const reference = { bucketId, key };
       const response = await request("PUT", reference, bytes);
-      await response.body?.cancel();
+      await response.body?.cancel().catch(() => {});
       return reference;
     },
     get: (reference) => request("GET", reference),

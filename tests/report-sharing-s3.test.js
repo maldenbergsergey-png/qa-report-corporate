@@ -137,16 +137,41 @@ test('corporate login publishes, reads, updates and revokes S3 reports and devel
   assert.ok(current.report.sections[0].rows.some(row => row.pointId === point.pointId));
   assert.deepEqual(Buffer.from(await (await call(route + '/files/' + file.id, readOptions)).arrayBuffer()), bytes);
 
-  // Transient S3 failures retain the publication attempt and allow the same upload to resume.
-  const retryFile = { ...file, id: 'retry-file' }, retryInput = { ...input, publishKey: randomBytes(32).toString('base64url'),
-    files: [retryFile], snapshot: { ...input.snapshot, intro: { text: 'Retry', attachments: [retryFile.id] } } };
-  assert.equal((await call('/api/shared-reports/prepare', { body: retryInput })).status, 200);
-  const retryBody = { publishKey: retryInput.publishKey, files: [{ id: retryFile.id, data: bytes.toString('base64') }] };
-  const interrupted = await (await call('/api/shared-reports/upload-batch', { body: retryBody })).json();
-  assert.equal(interrupted.results[0].status, 502);
-  const resumed = await (await call('/api/shared-reports/upload-batch', { body: retryBody })).json();
+  // A transient write is retried once for that file without resending the batch.
+  const candidates = ['already-saved', 'retry-file', 'resume-file'];
+  const retryInput = { ...input, publishKey: randomBytes(32).toString('base64url'),
+    files: candidates.map(id => ({ ...file, id })),
+    snapshot: { ...input.snapshot, intro: { text: 'Retry', attachments: candidates } } };
+  const retryPlan = await (await call('/api/shared-reports/prepare', { body: retryInput })).json();
+  assert.equal(retryPlan.publication.attachmentsPending, true);
+  const sendFiles = files => call('/api/shared-reports/upload-batch', { body: {
+    publishKey: retryInput.publishKey, files: files.map(id => ({ id, data: bytes.toString('base64') })),
+  } });
+  const result = await sendFiles(candidates);
+  assert.equal(result.status, 200);
+  const batchResults = await result.json();
+  assert.equal(batchResults.ok, true);
+  assert.deepEqual(batchResults.results.map(({ status }) => status), [200, 200, 502]);
+  const retryPlanAfterFailure = await (await call('/api/shared-reports/prepare', { body: retryInput })).json();
+  assert.deepEqual(retryPlanAfterFailure.uploads.map(({ id }) => id), ['resume-file']);
+  const resumed = await (await sendFiles(['resume-file'])).json();
   assert.equal(resumed.results[0].status, 200);
-  assert.equal((await call('/api/shared-reports/complete', { body: { publishKey: retryInput.publishKey } })).status, 200);
+  const completed = await (await call('/api/shared-reports/complete', { body: { publishKey: retryInput.publishKey } })).json();
+  assert.equal(completed.publication.id, retryPlan.publication.id);
+  assert.equal(completed.publication.attachmentsPending, undefined);
+
+  const forbiddenId = 'forbidden-file';
+  const forbiddenInput = { ...retryInput, publishKey: randomBytes(32).toString('base64url'),
+    files: [{ ...file, id: forbiddenId }],
+    snapshot: { ...retryInput.snapshot, intro: { text: 'Denied', attachments: [forbiddenId] } } };
+  assert.equal((await call('/api/shared-reports/prepare', { body: forbiddenInput })).status, 200);
+  const denied = await (await call('/api/shared-reports/upload-batch', { body: {
+    publishKey: forbiddenInput.publishKey, files: [{ id: forbiddenId, data: bytes.toString('base64') }],
+  } })).json();
+  assert.equal(denied.results[0].status, 502);
+  const putAttempts = id => readFileSync(logFile, 'utf8').trim().split('\n').map(JSON.parse)
+    .filter(entry => entry.method === 'PUT' && entry.key.endsWith('/' + id)).length;
+  assert.deepEqual([...candidates, forbiddenId].map(putAttempts), [1, 2, 3, 1]);
   assert.equal((await call(route, { token: publication.ownerToken, method: 'DELETE' })).status, 200);
   assert.equal((await call(route, { token: publication.replyToken })).status, 404);
   assert.equal((await call(archiveRoute, replyOptions)).status, 404);

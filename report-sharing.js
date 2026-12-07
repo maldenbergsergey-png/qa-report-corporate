@@ -1,6 +1,7 @@
 const { createHash, createHmac, randomBytes, randomUUID, timingSafeEqual } = require("node:crypto");
 const { Readable } = require("node:stream");
 const { pipeline } = require("node:stream/promises");
+const { setTimeout: delay } = require("node:timers/promises");
 const { loadReportStorage } = require("./report-storage");
 const trackerLinks = require("./tracker-links");
 const textFormat = require("./report-text-format");
@@ -1068,15 +1069,25 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
 
   async function saveVerifiedFile(publicationId, file, bytes, bucket, authorId) {
     if (bytes.length !== file.size || digest(bytes) !== file.sha256) fail(422, "Контрольная сумма вложения не совпала");
-    if (publication(publicationId).revoked_at) fail(410, "Публикация отозвана");
-    requirePublishingAllowed(authorId);
-    requireStorageWrites(authorId);
-    try {
-      await bucket.put(file.key, bytes, { bucketId: file.bucketId });
-    } catch {
-      fail(502, `Не удалось сохранить вложение «${file.name}»`);
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      if (publication(publicationId).revoked_at) fail(410, "Публикация отозвана");
+      requirePublishingAllowed(authorId);
+      requireStorageWrites(authorId);
+      try {
+        await bucket.put(file.key, bytes, { bucketId: file.bucketId });
+      } catch (error) {
+        const retry = attempt === 1 && error?.storageRetryable === true;
+        console.warn("Shared report attachment PUT failed", {
+          publicationId, attempt, retry,
+          reason: error?.storageStatus ?? error?.storageFailure ?? "unknown",
+        });
+        if (!retry) fail(502, "Хранилище не подтвердило сохранение файла.");
+        await delay(400);
+        continue;
+      }
+      markVerified(publicationId, file.id);
+      return;
     }
-    markVerified(publicationId, file.id);
   }
 
   function confirmFile(publicationId, file, verified, bucket, authorId) {

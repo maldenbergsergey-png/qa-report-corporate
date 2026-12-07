@@ -5542,16 +5542,33 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
   line-height: 1.5;
 }
 .share-report-state {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
   padding: 13px 14px;
   border: 1px solid var(--line);
   border-radius: 9px;
 }
-.share-report-state-text { min-width: 0; overflow-wrap: anywhere; }
+.share-report-state-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+.share-report-state-row .share-report-spinner { align-self: flex-start; }
+.share-report-state-text { flex: 1 1 9rem; min-width: 0; overflow-wrap: anywhere; }
 .share-report-state-text p { margin: 0; }
 .share-report-state-detail { padding-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.5; }
+.qa-ui .share-report-resume {
+  min-height: 34px;
+  margin-inline-start: auto;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.share-report-state-error {
+  margin: 8px 0 0;
+  color: var(--ui-error);
+  font-size: 13px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
 .share-report-spinner {
   flex: 0 0 17px;
   height: 17px;

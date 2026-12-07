@@ -3,7 +3,7 @@ function mountTagScope(name, anchor, source, initial, changed = () => {}) {
   let host = document.getElementById(`tagScope-${name}`);
   if (!host) { host = document.createElement("div"); host.id = `tagScope-${name}`; host.className = "qa-tags-filter-host"; anchor.before(host); }
   tagScopes[name] = window.QaReportTags.scope(initial ?? window.QaReportTags.editorScope);
-  host.replaceChildren(window.QaReportTags.createPublicationFilter(source, tagScopes[name], value => { tagScopes[name] = value; changed(); }, { compact: name === "share" }));
+  host.replaceChildren(window.QaReportTags.createPublicationFilter(source, tagScopes[name], value => { tagScopes[name] = value; changed(); }, { compact: name !== "html" }));
 }
 function updateTagToolbar() {
   const button = document.getElementById("tagFilterButton");
@@ -681,6 +681,7 @@ let pointerLinkGesture = null;
 let publishAbortController = null;
 let publishInProgress = false;
 let publishScopeResolver = null;
+let publishExclusionPicker = null;
 let confirmResolver = null;
 let hasUnsavedLocalChanges = false;
 let applyingRemoteDraft = false;
@@ -4338,16 +4339,18 @@ function balanceJiraColorMarkup(value) {
   return output;
 }
 
-function sectionsForPublication(sectionIds = null, sourceDraft = draft, statuses = null, tagFilter = undefined) {
+function sectionsForPublication(sectionIds = null, sourceDraft = draft, statuses = null, tagFilter = undefined, excludedRows = []) {
   const selectedIds = sectionIds == null ? null : new Set(sectionIds);
   const selectedStatuses = statuses == null ? null : new Set(statuses);
   let sections = sourceDraft.sections.filter((section) => !selectedIds || selectedIds.has(section.id));
   if (typeof window !== "undefined" && window.QaReportTags) sections = window.QaReportTags.filter(sections, tagFilter ?? window.QaReportTags.editorScope);
-  if (!selectedStatuses) return sections;
+  const excluded = excludedRows.length ? window.QaReportExclusions.selectedSet(excludedRows) : null;
+  if (!selectedStatuses && !excluded) return sections;
   return sections.map((section) => ({
     ...section,
-    rows: section.rows.filter((row) => selectedStatuses.has(row.status) && hasRowContent(row)),
-  })).filter((section) => section.rows.length > 0);
+    rows: section.rows.filter(row => (!selectedStatuses || (selectedStatuses.has(row.status) && hasRowContent(row)))
+      && !excluded?.has(JSON.stringify([section.id, row.id]))),
+  })).filter(section => section.rows.length > 0);
 }
 
 function jiraReportHeading({ environment, overallStatus }) {
@@ -4377,7 +4380,7 @@ function generateMarkup(options = {}) {
   const intro = htmlToWiki(source.intro, options);
   if (intro) blocks.push(intro);
 
-  sectionsForPublication(sectionIds, source, statuses, options.tagFilter).forEach((section) => {
+  sectionsForPublication(sectionIds, source, statuses, options.tagFilter, options.excludedRows).forEach((section) => {
     const rows = section.rows.filter(hasRowContent);
     if (!rows.length) return;
     const lines = [`h2. ${escapeWikiNotEquals(publicationText(ChecklistNumbering.sectionTitle(source, section)))}`];
@@ -4424,7 +4427,7 @@ function generateVisualPreview(sourceDraft = draft, compareDraft = null, options
     intro.innerHTML = previewEditorHtml(previewDraft.intro);
     wrapper.append(intro);
   }
-  sectionsForPublication(options.sectionIds, previewDraft, options.statuses, options.tagFilter).forEach((section) => {
+  sectionsForPublication(options.sectionIds, previewDraft, options.statuses, options.tagFilter, options.excludedRows).forEach((section) => {
     const oppositeSection = oppositeSections.get(section.id);
     const sectionOnlyHere = Boolean(oppositeDraft && !oppositeSection);
     const oppositeColumns = byId(oppositeSection?.columns || []);
@@ -5102,7 +5105,7 @@ async function uploadPendingImages(settings, issue, options = {}) {
   if (!includeImages && !includeFiles) return [];
   const reuse = window.QaReportJiraReuse;
   const source = options.includeRetestColumns ? draft : window.QaReportRetest.withoutServiceColumns(draft);
-  const publication = { ...source, sections: sectionsForPublication(sectionIds, source, statuses, tagFilter) };
+  const publication = { ...source, sections: sectionsForPublication(sectionIds, source, statuses, tagFilter, options.excludedRows) };
   const assets = reuse.collect(publication).filter((asset) => asset.source.kind === "image" ? includeImages : includeFiles);
   if (!assets.length) return [];
   setPublishProgress({ step: "prepare", percent: 10, status: "Проверяем вложения в Jira…" });
@@ -5234,7 +5237,16 @@ function updatePublishScopeState() {
   const allStatuses = document.getElementById("publishStatusSelectAll");
   allStatuses.checked = selectedStatuses.length === statuses.length;
   allStatuses.indeterminate = selectedStatuses.length > 0 && !allStatuses.checked;
-  const sections = sectionsForPublication(checkboxes.filter((input) => input.checked).map((input) => input.value), draft, selectedStatuses, tagScopes.publish);
+  const excludedRows = publishExclusionPicker?.selected() || [];
+  const exclusionBadge = document.getElementById("publishExclusionBadge");
+  exclusionBadge.textContent = `Исключено: ${excludedRows.length}`;
+  exclusionBadge.hidden = document.getElementById("publishExclusionReset").hidden = !excludedRows.length;
+  document.getElementById("publishTagSummary").textContent = publicationTagSummary(tagScopes.publish);
+  document.getElementById("publishScopeAttachmentSummary").textContent = publicationAttachmentSummary(
+    document.getElementById("publishIncludeImages").checked, document.getElementById("publishIncludeFiles").checked,
+  );
+  const source = document.getElementById("publishIncludeRetest").checked ? draft : window.QaReportRetest.withoutServiceColumns(draft);
+  const sections = sectionsForPublication(checkboxes.filter(input => input.checked).map(input => input.value), source, selectedStatuses, tagScopes.publish, excludedRows);
   const rowCount = sections.reduce((sum, section) => sum + section.rows.length, 0);
   elements.publishScopeSummary.textContent = `К отправке: разделов — ${sections.length}, строк — ${rowCount}`;
   elements.acceptPublishScopeButton.disabled = rowCount === 0;
@@ -5279,9 +5291,12 @@ function askPublishScope(link = null) {
     label.append(checkbox, title);
     elements.publishScopeList.append(label);
   });
+  document.getElementById("publishTagSettings").open = false;
+  document.getElementById("publishAttachmentSettings").open = false;
   mountTagScope("publish", elements.publishScopeList, draft, link?.tagFilter, updatePublishScopeState);
-  elements.publishScopeSelectAll.checked = true;
-  elements.publishScopeSelectAll.indeterminate = false;
+  publishExclusionPicker = createPublicationExclusionPicker(
+    document.getElementById("publishExclusionSummary"), link?.excludedRows, updatePublishScopeState, "publish",
+  );
   updatePublishScopeState();
   elements.publishScopeModal.hidden = false;
   syncBodyModalOverflow();
@@ -5302,12 +5317,16 @@ function resolvePublishScope(accepted) {
           .map((checkbox) => checkbox.dataset.sectionId),
       )
     : null;
+  const excludedRows = publishExclusionPicker.selected();
+  publishExclusionPicker.destroy();
+  publishExclusionPicker = null;
   elements.publishScopeModal.hidden = true;
   syncBodyModalOverflow();
   resolve(accepted ? {
     sectionIds,
     statuses: new Set([...document.querySelectorAll('#publishStatusList input:checked')].map((input) => input.value)),
     tagFilter: window.QaReportTags.scope(tagScopes.publish),
+    excludedRows,
     includeImages: document.getElementById("publishIncludeImages").checked,
     includeFiles: document.getElementById("publishIncludeFiles").checked,
     includeRetestColumns: document.getElementById("publishIncludeRetest").checked,
@@ -5433,7 +5452,7 @@ function trackerPublicationSnapshot(scope, body, source = draft) {
     return template.innerHTML;
   };
   const numbers = ChecklistNumbering.rowNumbers(source);
-  const sections = sectionsForPublication(scope.sectionIds, source, scope.statuses, scope.tagFilter)
+  const sections = sectionsForPublication(scope.sectionIds, source, scope.statuses, scope.tagFilter, scope.excludedRows)
     .map(section => ({ ...section, rows: section.rows.filter(hasRowContent) })).filter(section => section.rows.length);
   return publicationSnapshot({
     body,
@@ -5709,7 +5728,7 @@ async function publishToJira(mode = "auto") {
     const context = { reportId: publicationReportId, issueUrl: issue.issueUrl, format: comment.format,
       contentSnapshot: trackerPublicationSnapshot(scope, comment.body),
       sectionIds: [...(sectionIds || draft.sections.map(section => section.id))],
-      statuses: [...(statuses || Object.keys(STATUS_META))], tagFilter: scope.tagFilter, includeRetestColumns: scope.includeRetestColumns,
+      statuses: [...(statuses || Object.keys(STATUS_META))], tagFilter: scope.tagFilter, excludedRows: scope.excludedRows, includeRetestColumns: scope.includeRetestColumns,
       ...window.QaReportJiraPublication.attachmentOptions(scope), firstPublishedAt: linked?.firstPublishedAt || "" };
     const successfulParts = [];
     const results = linked ? await updateLinkedJiraComments(settings, issue, comment, linked, publishAbortController.signal, context)
@@ -9071,7 +9090,11 @@ let sharedExclusionPicker = null;
 
 function updateSharedAttachmentSummary() {
   const images = shareReport.Images.checked, files = shareReport.Files.checked;
-  shareReport.AttachmentSummary.textContent = images && files ? "Все"
+  shareReport.AttachmentSummary.textContent = publicationAttachmentSummary(images, files);
+}
+
+function publicationAttachmentSummary(images, files) {
+  return images && files ? "Все"
     : images ? "Только изображения" : files ? "Только другие файлы" : "Без вложений";
 }
 
@@ -9115,10 +9138,13 @@ function updateSharedExclusionCount() {
   updateSharedTagCount();
 }
 
+function publicationTagSummary(scope) {
+  return window.QaReportTags.active(scope) ? "Есть отбор" : scope.showTags ? "Без отбора" : "Скрыты";
+}
+
 function updateSharedTagCount() {
-  const tags = window.QaReportTags;
-  const scope = tags.scope(tagScopes.share);
-  shareReport.TagSummary.textContent = tags.active(scope) ? "Есть отбор" : scope.showTags ? "Без отбора" : "Скрыты";
+  const scope = window.QaReportTags.scope(tagScopes.share);
+  shareReport.TagSummary.textContent = publicationTagSummary(scope);
   const excluded = new Set(selectedSharedExclusions().map(row => JSON.stringify([row.sectionId, row.rowId])));
   let total = 0, count = 0;
   for (const section of draft.sections) for (const row of section.rows) {
@@ -9133,11 +9159,17 @@ function updateSharedTagCount() {
 function renderSharedExclusions(excludedRows = []) {
   mountTagScope("share", shareReport.Exclusions, draft, shareReportContext?.latest?.tagFilter, updateSharedTagCount);
   sharedExclusionPicker?.destroy();
+  sharedExclusionPicker = createPublicationExclusionPicker(shareReport.ExclusionSummary, excludedRows, updateSharedExclusionCount, "share");
+  updateSharedExclusionCount();
+}
+
+function createPublicationExclusionPicker(returnFocus, excludedRows, onChange, channel) {
   const reportId = draft.draftId;
   const valid = new Set(draft.sections.flatMap(section => section.rows.map(row => JSON.stringify([section.id, row.id]))));
-  sharedExclusionPicker = window.QaReportExclusions.create({
+  return window.QaReportExclusions.create({
+    channel,
     selected: sharedExcludedRows({ excludedRows }).filter(row => valid.has(JSON.stringify([row.sectionId, row.rowId]))),
-    returnFocus: shareReport.ExclusionSummary, notify: showToast, icon: createUiIcon,
+    returnFocus, notify: showToast, icon: createUiIcon,
     enhanceSelect: select => enhanceReportSelect(select).sync,
     getSource: async cancelled => {
       const source = draft, numbers = ChecklistNumbering.rowNumbers(source), sections = [];
@@ -9160,10 +9192,9 @@ function renderSharedExclusions(excludedRows = []) {
     onApply: () => {
       if (draft.draftId !== reportId) { showToast("Открыт другой чек-лист. Закройте выбор пунктов и откройте его заново."); return false; }
       // The picker commits its staged values immediately after this callback.
-      queueMicrotask(updateSharedExclusionCount);
+      queueMicrotask(onChange);
     },
   });
-  updateSharedExclusionCount();
 }
 
 function sharedReportPrefix(reportId) {
@@ -12876,6 +12907,15 @@ for (const type of ["Status", "Section"]) {
 }
 document.getElementById("closeHtmlCopyScopeButton").addEventListener("click", closeHtmlCopyScope);
 document.getElementById("acceptHtmlCopyScopeButton").addEventListener("click", copyVisualReport);
+for (const id of ["publishIncludeImages", "publishIncludeFiles", "publishIncludeRetest"]) {
+  document.getElementById(id).addEventListener("change", updatePublishScopeState);
+}
+document.getElementById("publishExclusionSummary").addEventListener("click", () => publishExclusionPicker?.open());
+document.getElementById("publishExclusionReset").addEventListener("click", () => {
+  publishExclusionPicker?.clear();
+  document.getElementById("publishExclusionSummary").focus({ preventScroll: true });
+  updatePublishScopeState();
+});
 elements.closePublishScopeButton.addEventListener("click", () => resolvePublishScope(false));
 elements.cancelPublishScopeButton.addEventListener("click", () => resolvePublishScope(false));
 elements.acceptPublishScopeButton.addEventListener("click", () => resolvePublishScope(true));

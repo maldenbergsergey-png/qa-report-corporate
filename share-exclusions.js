@@ -31,16 +31,16 @@
   function button(text, cls, action) {
     const el = node("button", cls, text); el.type = "button"; el.addEventListener("click", action); return el;
   }
-  function create({ getSource, selected = [], onApply, notify = () => {}, returnFocus, icon, enhanceSelect }) {
+  function create({ getSource, selected = [], onApply, notify = () => {}, returnFocus, icon, enhanceSelect, channel = "share" }) {
     let saved = selectedSet(selected), pending = new Set(saved), rows = [], sections = [], page = 0, excludedOnly = false, loading = false, generation = 0;
-    const dialog = node("dialog", "modal exclusion-picker"); dialog.id = "shareExclusionPicker";
-    dialog.setAttribute("aria-labelledby", "exclusionPickerTitle");
-    const heading = node("header", "modal-header"), title = node("h2", "", "Исключить пункты"); title.id = "exclusionPickerTitle";
+    const dialog = node("dialog", "modal exclusion-picker"); dialog.id = `${channel}ExclusionPicker`;
+    dialog.setAttribute("aria-labelledby", `${dialog.id}Title`);
+    const heading = node("header", "modal-header"), title = node("h2", "", "Исключить пункты"); title.id = `${dialog.id}Title`;
     const close = button("", "icon-button", () => dismiss()); close.setAttribute("aria-label", "Закрыть выбор пунктов");
     close.append(icon("x")); heading.append(title, close);
     const controls = node("div", "exclusion-picker-controls");
     const searchField = node("div", "field"), search = node("input");
-    search.id = "shareReportExclusionSearch";
+    search.id = `${channel}ReportExclusionSearch`;
     search.type = "search";
     search.placeholder = "Поиск по чек-листу";
     search.setAttribute("aria-label", "Найти пункт или раздел");
@@ -59,7 +59,7 @@
     bulkActions.append(excludeFound, restoreFound);
     bulk.append(found, bulkActions);
     controls.append(searchField, filters, bulk);
-    const list = node("div", "exclusion-picker-list"); list.id = "shareReportExclusionList"; list.setAttribute("role", "group"); list.setAttribute("aria-label", "Пункты для исключения");
+    const list = node("div", "exclusion-picker-list"); list.id = `${channel}ReportExclusionList`; list.setAttribute("role", "group"); list.setAttribute("aria-label", "Пункты для исключения");
     const footer = node("footer", "modal-footer"), summary = node("span", "exclusion-picker-total"); summary.setAttribute("role", "status");
     const pager = node("div", "exclusion-picker-pager");
     const previous = button("", "icon-button", () => { page--; render(); list.scrollTop = 0; }); previous.setAttribute("aria-label", "Предыдущая страница пунктов");
@@ -70,7 +70,7 @@
       const result = rows.filter(row => pending.has(key(row))).map(({ sectionId, rowId }) => ({ sectionId, rowId }));
       if (onApply(result) === false) return;
       saved = selectedSet(result); dismiss();
-    }); apply.id = "applyShareExclusions";
+    }); apply.id = channel === "share" ? "applyShareExclusions" : "applyPublishExclusions";
     actions.append(cancel, apply); footer.append(summary, pager, actions); dialog.append(heading, controls, list, footer); document.body.append(dialog);
     const syncSectionSelect = enhanceSelect(section);
     function matches() { return matchingRows(rows, pending, { query: search.value, sectionId: section.value, excludedOnly }); }

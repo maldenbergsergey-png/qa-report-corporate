@@ -5636,16 +5636,20 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
 .share-report-attachments { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 4px; }
 .share-report-attachments .publish-scope-option { padding-inline: 4px; }
 .share-report-attachments .publish-scope-option span { font-weight: 500; }
-#tagScope-share .qa-tags-publication { grid-template-columns: minmax(0, 1fr) auto; }
-#tagScope-share .qa-tags-publication > * { grid-column: 1 / -1; }
-#tagScope-share .qa-tags-publication-heading { display: contents; }
-#tagScope-share .qa-tags-publication-heading :is(h3, .ui-icon) { display: none; }
-#tagScope-share .qa-tags-publication-heading .qa-tags-reset { grid-area: 1 / 2; align-self: center; }
-#tagScope-share .qa-tags-publication-modes { grid-area: 1 / 1; max-width: 100%; }
-#tagScope-share .qa-tags-publication-modes button { min-width: 0; padding-inline: 8px; }
+:is(#tagScope-share, #tagScope-publish) .qa-tags-publication { grid-template-columns: minmax(0, 1fr) auto; }
+:is(#tagScope-share, #tagScope-publish) .qa-tags-publication > * { grid-column: 1 / -1; }
+:is(#tagScope-share, #tagScope-publish) .qa-tags-publication-heading { display: contents; }
+:is(#tagScope-share, #tagScope-publish) .qa-tags-publication-heading :is(h3, .ui-icon) { display: none; }
+:is(#tagScope-share, #tagScope-publish) .qa-tags-publication-heading .qa-tags-reset { grid-area: 1 / 2; align-self: center; }
+:is(#tagScope-share, #tagScope-publish) .qa-tags-publication-modes { grid-area: 1 / 1; max-width: 100%; }
+:is(#tagScope-share, #tagScope-publish) .qa-tags-publication-modes button { min-width: 0; padding-inline: 8px; }
 .share-report-exclusion-control { display: flex; align-items: center; }
 .share-report-exclusion-control > .share-report-setting { flex: 1; }
 .share-report-exclusion-control > .share-report-exclusion-reset { flex-shrink: 0; margin-inline-end: 4px; padding-inline: 8px; font-size: 12px; }
+.share-report-exclusion-control > .share-report-exclusion-reset[hidden] { display: none; }
+@media (max-width: 400px) {
+  #publishStatusList .publish-scope-option:has(input[value="ЗАБЛОКИРОВАНО"]) { grid-column: 1 / -1; }
+}
 .share-report-exclusion-list { max-height: 280px; overflow-y: auto; overscroll-behavior: contain; }
 .share-report-exclusion-section + .share-report-exclusion-section { margin-top: 14px; }
 .share-report-exclusion-section h3 { margin: 0 0 6px; font-size: 14px; overflow-wrap: anywhere; }

@@ -75,6 +75,9 @@
     return { ...(contentSnapshot && { contentSnapshot }), reportId, ...issue, format: value.format, split: Boolean(value.split), parts, updateIncomplete: Boolean(value.updateIncomplete),
       sectionIds: Array.isArray(value.sectionIds) ? value.sectionIds.filter(id => typeof id === "string") : [],
       statuses: Array.isArray(value.statuses) ? value.statuses.filter(status => typeof status === "string") : [],
+      ...(Array.isArray(value.excludedRows) && { excludedRows: value.excludedRows
+        .filter(row => typeof row?.sectionId === "string" && typeof row.rowId === "string")
+        .map(({ sectionId, rowId }) => ({ sectionId, rowId })) }),
       ...(value.tagFilter && { tagFilter: { include: (Array.isArray(value.tagFilter.include) ? value.tagFilter.include : []).filter(x => typeof x === "string").slice(0, 100), exclude: (Array.isArray(value.tagFilter.exclude) ? value.tagFilter.exclude : []).filter(x => typeof x === "string").slice(0, 100), untagged: value.tagFilter.untagged !== false, showTags: value.tagFilter.showTags !== false } }),
       ...attachmentOptions(value), ...(value.includeRetestColumns === true && { includeRetestColumns: true }),
       firstPublishedAt: date(value.firstPublishedAt), lastPublishedAt: date(value.lastPublishedAt) };

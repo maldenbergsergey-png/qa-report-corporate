@@ -10,7 +10,7 @@
     <script src="/pwa.js?v=7" defer></script>
     <script src="/usage.js?v=2" defer></script>
     <link rel="icon" href="/favicon.svg?v=2" type="image/svg+xml" />
-    <link rel="stylesheet" href="/styles.css?v=219" />
+    <link rel="stylesheet" href="/styles.css?v=220" />
     <link rel="stylesheet" href="/retest-timeline.css?v=1" />
     <link rel="stylesheet" href="/share-exclusions.css?v=5" />
     <link rel="stylesheet" href="/checklist-tags.css?v=21" />
@@ -919,9 +919,44 @@
             <input id="publishStatusSelectAll" type="checkbox" checked />
             <span>Все статусы</span>
           </label>
-          <div id="publishStatusList" class="publish-status-list"></div>
+          <div class="share-report-options share-report-statuses">
+            <div id="publishStatusList" class="publish-status-list"></div>
+          </div>
           <p class="publish-scope-hint">Разделы без подходящих строк не будут отправлены.</p>
-          <div id="tagScope-publish" class="qa-tags-filter-host"></div>
+          <div class="share-report-composition">
+            <details id="publishTagSettings" name="publish-composition">
+              <summary class="share-report-setting">
+                <svg class="ui-icon" aria-hidden="true"><use href="#icon-tag"></use></svg>
+                <span class="share-report-setting-label">Метки пунктов</span>
+                <span class="share-report-setting-value" id="publishTagSummary"></span>
+                <svg class="ui-icon share-report-setting-arrow" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
+              </summary>
+              <div id="tagScope-publish" class="share-report-setting-body"></div>
+            </details>
+            <details id="publishAttachmentSettings" name="publish-composition">
+              <summary class="share-report-setting">
+                <svg class="ui-icon" aria-hidden="true"><use href="#icon-paperclip"></use></svg>
+                <span class="share-report-setting-label">Вложения</span>
+                <span class="share-report-setting-value" id="publishScopeAttachmentSummary"></span>
+                <svg class="ui-icon share-report-setting-arrow" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
+              </summary>
+              <div class="share-report-setting-body">
+                <fieldset class="share-report-options share-report-attachments" aria-label="Вложения">
+                  <label class="publish-scope-option"><input id="publishIncludeImages" type="checkbox" checked><span>Изображения</span></label>
+                  <label class="publish-scope-option"><input id="publishIncludeFiles" type="checkbox" checked><span>Другие файлы</span></label>
+                </fieldset>
+              </div>
+            </details>
+            <div class="share-report-exclusion-control">
+              <button class="share-report-setting" id="publishExclusionSummary" type="button" aria-haspopup="dialog">
+                <svg class="ui-icon" aria-hidden="true"><use href="#icon-list-filter"></use></svg>
+                <span class="share-report-setting-label">Исключить пункты</span>
+                <span class="share-report-setting-value" id="publishExclusionBadge" hidden></span>
+                <svg class="ui-icon share-report-setting-arrow" aria-hidden="true"><use href="#icon-chevron-down"></use></svg>
+              </button>
+              <button class="button button-ghost share-report-exclusion-reset" id="publishExclusionReset" type="button" aria-label="Сбросить исключения" hidden>Сбросить</button>
+            </div>
+          </div>
           <h3 class="publish-scope-heading">Разделы</h3>
           <label class="publish-scope-option publish-scope-option-all">
             <input id="publishScopeSelectAll" type="checkbox" checked />
@@ -936,16 +971,6 @@
             </label>
             <p id="publishRetestHint" class="publish-scope-hint">История появится в отдельном столбце таблицы с датами, ответами разработчика и результатами ретеста.</p>
           </div>
-          <h3 class="publish-scope-heading">Экспорт вложений</h3>
-          <label class="publish-scope-option">
-            <input id="publishIncludeImages" type="checkbox" checked aria-describedby="publishAttachmentsHint" />
-            <span>Изображения</span>
-          </label>
-          <label class="publish-scope-option">
-            <input id="publishIncludeFiles" type="checkbox" checked aria-describedby="publishAttachmentsHint" />
-            <span>Остальные файлы</span>
-          </label>
-          <p id="publishAttachmentsHint" class="publish-scope-hint">Отключённые вложения не отправляются, включая ссылки на них. В чек-листе они сохраняются. При обновлении используется выбор предыдущей публикации.</p>
         </div>
         <footer class="modal-footer">
           <span id="publishScopeSummary" aria-live="polite"></span>
@@ -1575,13 +1600,13 @@
       </section>
     </template>
 
-    <script src="/share-exclusions.js?v=3"></script>
+    <script src="/share-exclusions.js?v=4"></script>
     <script src="/checklist-tags.js?v=17"></script>
     <script src="/jira-markup-import.js?v=15"></script>
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
     <script src="/checklist-numbering.js?v=4"></script>
-    <script src="/release-notes.js?v=246"></script>
+    <script src="/release-notes.js?v=247"></script>
     <script src="/jira-upload-client.js?v=1"></script>
     <script src="/jira-attachment-reuse.js?v=5"></script>
     <script src="/attachment-limits.js?v=1"></script>
@@ -1596,7 +1621,7 @@
     <script src="/bug-voice-input.js?v=5"></script>
     <script src="/dictation-input.js?v=4"></script>
     <script src="/history-content.js?v=3"></script>
-    <script src="/jira-publication.js?v=7"></script>
+    <script src="/jira-publication.js?v=8"></script>
     <div class="bug-dock-stack" id="bugDockStack" aria-label="Баг-репорты" hidden>
     <section class="bug-report-dock" id="bugReportDock" aria-label="Свёрнутый баг-репорт" hidden>
       <button class="bug-dock-restore" id="restoreBugReport" type="button" aria-label="Развернуть баг-репорт" title="Развернуть баг-репорт">
@@ -1725,7 +1750,7 @@
     <script src="/task-context-ui.js?v=8"></script>
     <script src="/retest.js?v=8"></script>
     <script src="/ui-select.js?v=4"></script>
-    <script src="/app.js?v=259"></script>
+    <script src="/app.js?v=260"></script>
     <script src="/corporate-profile.js?v=1"></script>
     <script src="/shared-mcp-setup.js?v=11"></script>
     <script src="/local-import-client.js?v=15"></script>

@@ -164,6 +164,7 @@ async function main() {
     assert.equal(await page.locator('#publishIncludeImages').isChecked(), previous.includeImages, 'Image choice restores the last publication');
     assert.equal(await page.locator('#publishIncludeFiles').isChecked(), previous.includeFiles, 'File choice restores the last publication');
     if (selection) {
+      await page.locator('#publishAttachmentSettings > summary').click();
       await page.locator('#publishIncludeImages').setChecked(selection.includeImages);
       await page.locator('#publishIncludeFiles').setChecked(selection.includeFiles);
     }
@@ -185,6 +186,8 @@ async function main() {
     await page.setViewportSize({ width, height: width === 390 ? 844 : 1000 });
     await page.evaluate(theme => { document.documentElement.dataset.theme = theme; void askPublishScope(); }, theme);
     const option = page.locator('#publishIncludeFiles');
+    assert.equal(await option.isVisible(), false);
+    await page.locator('#publishAttachmentSettings > summary').click();
     await option.scrollIntoViewIfNeeded();
     assert.equal(await option.isChecked(), true);
     assert.equal(await page.locator('#publishIncludeImages').isChecked(), true);
@@ -224,7 +227,9 @@ async function main() {
   assert.deepEqual({ manifests, uploads, downloads }, beforeTextOnly);
   assert.equal(inventories.get(issueUrl).length, 2, 'Disabling exports does not delete Jira files');
   // Cancelling staged changes preserves the last successfully published choices.
-  await page.click('#publicationMenuButton'); await page.click('#publishScopeAction'); await page.check('#publishIncludeImages'); await page.check('#publishIncludeFiles');
+  await page.click('#publicationMenuButton'); await page.click('#publishScopeAction');
+  await page.locator('#publishAttachmentSettings > summary').click();
+  await page.check('#publishIncludeImages'); await page.check('#publishIncludeFiles');
   await page.click('#cancelPublishScopeButton'); await page.waitForFunction(() => !publishInProgress);
   await page.click('#publicationMenuButton'); await page.click('#publishScopeAction');
   assert.equal(await page.locator('#publishIncludeImages').isChecked(), false);
@@ -232,6 +237,7 @@ async function main() {
   await page.click('#cancelPublishScopeButton'); await page.waitForFunction(() => !publishInProgress);
   // Isolate the user edit from the preceding preference and screenshot checks.
   await page.evaluate(() => { collectDocumentFields(); historyCurrent = serializeDraft(); undoStack = []; redoStack = []; });
+  await page.click('#reportEnvironmentButton');
   await page.fill('#environment', 'STAGE2');
   await page.waitForFunction(() => !hasUnsavedLocalChanges && historyCurrent === serializeDraft() && undoStack.length > 0);
   const writesBeforeReuse = commentWrites;
@@ -280,6 +286,7 @@ async function main() {
   await publish(); assert.equal(uploads, 4, 'Restored file should be reused on the next update');
   // Moving to another task must leave bindings in old-target snapshots intact.
   const firstTargetSources = await sources();
+  await page.click('#reportContextEdit');
   await page.fill('#issueUrl', 'https://jira.example/browse/QA-2');
   await page.waitForFunction(() => !hasUnsavedLocalChanges && historyCurrent === serializeDraft());
   await publish(); assert.equal(uploads, 6, 'A different task needs its own attachments');
@@ -359,6 +366,63 @@ async function main() {
   assert.equal(downloads, beforeRecovery);
   await page.evaluate(() => { draft.jiraAttachmentLinks = window.savedAttachmentLinks; delete window.savedAttachmentLinks; });
   await publish(); assert.equal(uploads, 33); assert.equal(downloads, beforeRecovery);
+  // Exclusions apply before both attachment discovery and comment rendering.
+  await page.evaluate(() => {
+    const file = createFileCardHtml({ id: 'excluded-file', name: 'excluded.json', type: 'application/json',
+      dataUrl: 'data:application/json;base64,eyJleGNsdWRlZCI6dHJ1ZX0=' });
+    draft.sections[0].rows.push({ id: 'excluded-point', status: 'OK', cells: { check: 'Внутренняя проверка' + file } });
+    renderSections();
+  });
+  const openScope = async () => {
+    await page.click('#publicationMenuButton');
+    await page.click('#publishScopeAction');
+  };
+  const openPicker = async () => {
+    await page.click('#publishExclusionSummary');
+    await page.waitForSelector('#publishReportExclusionList input[data-row-id="excluded-point"]');
+  };
+  const excludedPoint = page.locator('#publishReportExclusionList input[data-row-id="excluded-point"]');
+  const commentId = await page.evaluate(() => currentJiraPublication().parts[0].commentId);
+  await openScope();
+  assert.equal(await page.locator('#publishExclusionReset').isVisible(), false);
+  assert.match(await page.locator('#publishScopeSummary').textContent(), /строк — 2/);
+  await openPicker();
+  await page.locator('#publishReportExclusionSearch').fill('Внутренняя');
+  await excludedPoint.check();
+  await page.click('#applyPublishExclusions');
+  assert.match(await page.locator('#publishScopeSummary').textContent(), /строк — 1/);
+  assert.equal(await page.locator('#publishExclusionBadge').textContent(), 'Исключено: 1');
+  await openPicker();
+  await page.locator('#publishReportExclusionList input[data-row-id="reuse-row"]').check();
+  await page.click('#applyPublishExclusions');
+  assert.equal(await page.locator('#acceptPublishScopeButton').isDisabled(), true);
+  await openPicker();
+  await page.locator('#publishReportExclusionList input[data-row-id="reuse-row"]').uncheck();
+  await page.click('#applyPublishExclusions');
+  await page.click('#acceptPublishScopeButton');
+  await page.waitForFunction(() => !publishInProgress);
+  assert.equal(await page.locator('#publishErrorText').isVisible(), false);
+  assert.equal(uploads, 33, 'An excluded file must never reach Jira');
+  assert.doesNotMatch(comments.get(commentId), /Внутренняя проверка|excluded\.json/);
+  assert.match(comments.get(commentId), /legacy-1\.json/);
+  await page.click('#publishCancelButton');
+  await page.reload();
+  await page.waitForSelector('.cell-file[data-attachment-id="excluded-file"]');
+  await setup();
+  await openScope();
+  assert.equal(await page.locator('#publishExclusionBadge').textContent(), 'Исключено: 1');
+  await openPicker();
+  assert.equal(await excludedPoint.isChecked(), true);
+  await page.keyboard.press('Escape');
+  assert.equal(await page.locator('#publishScopeModal').isVisible(), true);
+  await page.click('#publishExclusionReset');
+  assert.match(await page.locator('#publishScopeSummary').textContent(), /строк — 2/);
+  await page.click('#cancelPublishScopeButton');
+  await page.waitForFunction(() => !publishInProgress);
+  await openScope();
+  assert.equal(await page.locator('#publishExclusionBadge').textContent(), 'Исключено: 1');
+  await page.click('#cancelPublishScopeButton');
+  await page.waitForFunction(() => !publishInProgress);
   assert.deepEqual(externalRequests, []); assert.deepEqual(errors, []);
   console.log('PASS: separate image/file exports, enabled defaults, persisted choices, wiki/ADF/HTML conversion, themes/mobile, undo/redo/reload and attachment reuse without duplicate uploads.');
 }

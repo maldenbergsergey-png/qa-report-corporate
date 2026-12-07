@@ -11,7 +11,7 @@ async function main() {
   fs.mkdirSync(artifacts, { recursive: true });
   const fixture = await start(root); server = fixture.server;
   browser = await chromium.launch({ headless: true, ...(process.env.QA_REPORT_CHROMIUM && { executablePath: process.env.QA_REPORT_CHROMIUM }) });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block', reducedMotion: 'reduce' });
   const page = await context.newPage(), errors = [];
   page.on('pageerror', error => errors.push(error.message));
   await page.route('**/*', route => new URL(route.request().url()).origin === fixture.origin ? route.continue() : route.abort());
@@ -287,8 +287,9 @@ async function main() {
     window.tagScopeResult = askPublishScope();
   });
   const publishTags = page.locator('#tagScope-publish');
-  assert.equal(await publishTags.getByRole('heading', { name: 'Метки пунктов', exact: true }).isVisible(), true);
-  assert.equal(await publishTags.locator('details').count(), 0);
+  assert.equal(await publishTags.isVisible(), false);
+  await page.locator('#publishTagSettings > summary').click();
+  assert.equal(await publishTags.isVisible(), true);
   await publishTags.getByRole('button', { name: 'Исключить метки', exact: true }).click();
   await publishTags.getByRole('button', { name: 'Исключить: Backend', exact: true }).click();
   assert.match(await page.locator('#publishScopeSummary').textContent(), /строк — 2/);

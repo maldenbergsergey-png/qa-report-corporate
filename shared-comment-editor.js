@@ -66,7 +66,7 @@
       if (includeAttachments && node.dataset?.answerAttachment) {
         const { answerAttachment: id, align, width } = node.dataset;
         return [{ tag: "attachment", id, ...(align && align !== "left" ? { align } : {}),
-          ...(width && width !== "100" ? { width: Number(width) } : {}) }];
+          ...(width ? { width: Number(width) } : {}) }];
       }
       const original = node.localName;
       if (droppedTags.has(original)) return [];

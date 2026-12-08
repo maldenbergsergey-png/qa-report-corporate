@@ -8,7 +8,7 @@ const { createReportSharing } = require("../../report-sharing");
 const { createMcpDownload } = require("../../mcp-download");
 const { connectMcp } = require("./qa-report-mcp-client.cjs");
 
-async function fixture(t, { legacy = false, intercept, publisherIdentity } = {}) {
+async function fixture(t, { legacy = false, intercept, publisherIdentity, additionalRows = [] } = {}) {
   const db = new DatabaseSync(":memory:"), objects = new Map();
   let origin, concurrentWrite;
   const service = createReportSharing({ getDb: () => db, publisherIdentity, allowLocal: true, configPath: "synthetic.json", requestOrigin: () => origin,
@@ -53,7 +53,7 @@ async function fixture(t, { legacy = false, intercept, publisherIdentity } = {})
   };
   const { data: { publication } } = await json("", { method: "POST", body: { publishKey: randomBytes(32).toString("base64url"),
     snapshot: { title: "Замечания разработчику", sections: [{ id: "section", title: "Вход", columns: [{ id: "check", label: "Проверка" }],
-      rows: [{ id: "row", number: "1.1", status: "NOT_OK", cells: { check: { text: "Форма не открывается" } } }] }] }, files: [] } });
+      rows: [{ id: "row", number: "1.1", status: "NOT_OK", cells: { check: { text: "Форма не открывается" } } }, ...additionalRows] }] }, files: [] } });
   assert.ok(publication?.id, "Synthetic publication must be created");
   const url = token => `${origin}/shared-report/${publication.id}#${token}`;
   async function connect(overrides = {}, script) {

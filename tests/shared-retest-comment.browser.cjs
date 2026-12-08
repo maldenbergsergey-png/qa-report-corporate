@@ -94,6 +94,22 @@ for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || "chromium").split
     await thumbnails.first().waitFor();
     assert.equal(await thumbnails.count(), 1);
 
+    const image = attachment.getByRole("button", { name: "Открыть image.png" }).locator("img");
+    await image.evaluate(node => node.decode());
+    await image.hover();
+    const resizeImage = attachment.getByRole("slider", { name: "Ширина изображения" });
+    const startWidth = (await image.boundingBox()).width;
+    const grip = await resizeImage.boundingBox();
+    const resized = save();
+    await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+    await page.mouse.down();
+    await page.mouse.move(grip.x - 75, grip.y + grip.height / 2, { steps: 4 });
+    await page.mouse.up();
+    const { result: resizedResult } = await (await resized).json();
+    assert.ok((await image.boundingBox()).width < startWidth - 30);
+    const resizedWidth = resizedResult.commentDocument[0].width;
+    assert.ok(resizedWidth >= 25 && resizedWidth < 100);
+
     await status.click();
     await status.press("Escape");
     await toolbar.waitFor({ state: "hidden" });
@@ -107,6 +123,7 @@ for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || "chromium").split
     await chooseAnswerView(page, "side");
     await field.getByText("Комментарий после скриншота").waitFor();
     assert.equal(await attachment.count(), 1);
+    assert.equal(await attachment.getAttribute("data-width"), String(resizedWidth));
     assert.equal(await thumbnails.count(), 1);
 
     await chooseAnswerView(page, "table");
@@ -116,7 +133,9 @@ for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || "chromium").split
     const resize = page.getByRole("separator", { name: "Изменить высоту комментария к пункту 1.1", exact: true });
     assert.equal(await resize.isVisible(), false);
     const before = (await field.boundingBox()).height;
-    await field.fill(Array.from({ length: 40 }, (_, i) => `Строка комментария ${i + 1}`).join("\n"));
+    const longCommentSaved = save();
+    await field.fill(Array.from({ length: 60 }, (_, i) => `Строка комментария ${i + 1}`).join("\n"));
+    await longCommentSaved;
     await toolbar.waitFor();
     const scrollport = page.getByRole("region", { name: "Чек-лист" });
     assert.ok((await field.boundingBox()).height > before + 300, "A long comment expands the row");
@@ -129,6 +148,81 @@ for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || "chromium").split
       await page.screenshot({ path: `${process.env.QA_REPORT_SCREENSHOTS}/retest-comment-${engine}.png` });
     }
     assert.deepEqual(errors, []);
+  });
+
+  test("moving an attachment keeps it in the original point until the destination has saved in " + engine, { timeout: 30000 }, async t => {
+    const f = await fixture(t, {
+      publisherIdentity: () => ({ id: "author" }),
+      additionalRows: [{ id: "other", number: "1.2", status: "NOT_OK", cells: { check: { text: "Вторая проверка" } } }],
+    });
+    const post = async (action, body = {}) => {
+      const result = await f.json(`/${f.publication.id}/${action}`, { method: "POST", body, token: f.publication.replyToken });
+      assert.equal(result.status, 200, JSON.stringify(result.data));
+    };
+    const browser = await browsers[engine].launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1440, height: 950 }, serviceWorkers: "block" });
+    page.setDefaultTimeout(6000);
+    await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "fixture" } }));
+
+    for (const phase of ["corrections", "retest"]) {
+      const retest = phase === "retest";
+      const path = retest ? "retest-files" : "answer-files";
+      const savePath = retest ? "retest-result" : "answers";
+      const id = phase + "-image";
+      const prefix = retest ? "Комментарий ретеста пункта" : "Комментарий к пункту";
+      const source = page.getByRole("textbox", { name: `${prefix} 1.1`, exact: true });
+      const destination = page.getByRole("textbox", { name: `${prefix} 1.2`, exact: true });
+      const openImage = source.getByRole("button", { name: "Открыть пример.png", exact: true });
+      const image = openImage.locator("img");
+      await post(path, { id, sectionId: "section", rowId: "row", name: "пример.png", type: "image/png", data: png });
+      await post(savePath, { sectionId: "section", rowId: "row", revision: 0, status: retest ? "НЕ ОК" : "not_fixed", comment: "",
+        commentDocument: [{ tag: "attachment", id, align: "right", width: 50 }] });
+      if (!retest) await post("answers", { sectionId: "section", rowId: "other", revision: 0, status: "not_fixed", comment: "Другой пункт" });
+      if (retest) await page.reload();
+      else await page.goto(f.url(f.publication.replyToken));
+      await chooseAnswerView(page, "table");
+      await openImage.scrollIntoViewIfNeeded();
+      await image.evaluate(node => node.decode());
+
+      const destinationSaved = Promise.withResolvers();
+      const releaseSave = Promise.withResolvers();
+      const interceptSave = async route => {
+        if (route.request().method() !== "POST" || route.request().postDataJSON().rowId !== "other") return route.continue();
+        destinationSaved.resolve(route.request().postDataJSON());
+        await releaseSave.promise;
+        await route.continue();
+      };
+      await page.route(`**/${savePath}`, interceptSave);
+      const removed = page.waitForResponse(response => response.request().method() === "DELETE" &&
+        response.url().endsWith(`/${path}/${id}`) && response.ok());
+      try {
+        const { width, height } = await image.boundingBox();
+        await image.dragTo(destination, {
+          sourcePosition: { x: width - 8, y: height - 5 },
+          targetPosition: { x: 16, y: 16 },
+        });
+        const { commentDocument } = await Promise.race([
+          removed.then(() => { throw new Error("Source was deleted before the destination was saved"); }),
+          destinationSaved.promise,
+        ]);
+        assert.equal(await source.locator("[data-answer-attachment]").count(), 1);
+        assert.deepEqual(commentDocument.find(node => node.tag === "attachment"), {
+          tag: "attachment", id: await destination.locator("[data-answer-attachment]").getAttribute("data-answer-attachment"), align: "right", width: 50,
+        });
+      } finally {
+        releaseSave.resolve();
+      }
+      await removed;
+      await source.locator("[data-answer-attachment]").waitFor({ state: "detached" });
+      await page.waitForFunction(() => document.querySelector("#saveState").dataset.state === "saved");
+      await page.unroute(`**/${savePath}`, interceptSave);
+      await page.reload();
+      await chooseAnswerView(page, "table");
+      await destination.getByRole("button", { name: "Открыть пример.png", exact: true }).waitFor();
+      assert.equal(await source.locator("[data-answer-attachment]").count(), 0);
+      if (!retest) for (const action of ["close-corrections", "start-retest"]) await post(action);
+    }
   });
 
   test("the developer can edit across the current correction column in " + engine, { timeout: 30000 }, async t => {

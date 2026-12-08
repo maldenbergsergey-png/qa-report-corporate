@@ -97,7 +97,7 @@ function commentDocumentJson(value, resolveAttachment) {
             fail(400, "Некорректное положение вложения");
           }
           if (node.align && node.align !== "left") attachment.align = node.align;
-          if (node.width && node.width !== 100) attachment.width = node.width;
+          if (node.width != null) attachment.width = node.width;
         }
         return attachment;
       }

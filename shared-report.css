@@ -456,12 +456,20 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 .answer-attachment-compact .file-type-badge { display: none; }
 .answer-attachment-compact button.file-card:hover .file-name { text-decoration: underline; }
 .answer-attachment-editor { display: block; max-width: 100%; white-space: normal; }
+.answer-attachment-editor > .image-object {
+  width: var(--answer-image-width, min(100%, 520px));
+  min-width: min(80px, 100%);
+}
 .answer-attachment-editor[data-align="center"] > .image-object { margin-inline: auto; }
 .answer-attachment-editor[data-align="right"] > .image-object { margin-inline-start: auto; }
 .answer-attachment-editor .file-preview { min-height: 0; border: 0; border-radius: 5px; }
 .answer-attachment-editor .file-preview:not(:has(img)) { min-height: 80px; }
 .answer-attachment-editor button.file-card { cursor: pointer; }
 .answer-attachment-editor .file-card .file-name { font-weight: 700; }
+.answer-comment-input.attachment-drop-target {
+  box-shadow: inset 0 0 0 3px var(--primary);
+  background: color-mix(in srgb, var(--primary) 8%, transparent);
+}
 .answer-attachment-editor > .image-object:is(:hover, :focus-within),
 .answer-attachment-editor > .file-object:is(:hover, :focus-within) > .file-card {
   border-color: color-mix(in srgb, var(--primary) 62%, var(--line));
@@ -479,6 +487,87 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
   height: 30px;
   border-radius: 6px;
 }
+.answer-attachment-editable .object-action-button:hover:not(:disabled) {
+  background: color-mix(in srgb, currentColor 10%, transparent);
+}
+.answer-attachment-editable .object-action-panel:has([aria-expanded="true"]) { opacity: 1; pointer-events: auto; }
+.answer-attachment-editable[data-load-failed] .answer-image-resize { display: none; }
+.answer-attachment-editable .file-error { font-size: .8rem; }
+.answer-image-resize {
+  position: absolute;
+  right: -1px;
+  bottom: -1px;
+  display: grid;
+  width: 24px;
+  height: 24px;
+  place-items: center;
+  border: 1px solid color-mix(in srgb, var(--surface) 70%, var(--line));
+  border-radius: 8px 0 5px 0;
+  color: white;
+  background: color-mix(in srgb, #253041 88%, transparent);
+  box-shadow: 0 6px 16px rgba(9, 30, 66, 0.16);
+  cursor: nwse-resize;
+  touch-action: none;
+  opacity: 0;
+  transform: translate(2px, 2px) scale(.92);
+  transition: opacity 140ms ease, transform 140ms ease, background-color 140ms ease;
+}
+.answer-attachment-editable[data-align="right"] .answer-image-resize {
+  inset-inline: -1px auto;
+  border-radius: 0 8px 0 5px;
+  cursor: nesw-resize;
+}
+.answer-attachment-editable[data-align="right"] .answer-image-resize svg { scale: -1 1; }
+.answer-image-resize svg, .answer-attachment-menu svg {
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.image-object:is(:hover, :focus-within) .answer-image-resize {
+  opacity: 1;
+  transform: none;
+}
+.answer-image-resize:focus { background: var(--primary); }
+@media (hover: none) {
+  .answer-image-resize { opacity: 1; transform: none; }
+}
+.answer-attachment-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  width: max-content;
+  min-width: 190px;
+  max-width: calc(100vw - 16px);
+  max-height: calc(100dvh - 16px);
+  overflow: auto;
+  padding: 5px;
+  border: 1px solid var(--line);
+  border-radius: 7px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 5px 14px rgba(9, 30, 66, 0.2);
+  --popup-origin: top right;
+}
+.answer-attachment-menu[data-popup-side="above"] { --popup-origin: bottom right; }
+.answer-attachment-menu button {
+  display: flex;
+  width: 100%;
+  min-height: 38px;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  font-weight: 600;
+  text-align: start;
+}
+.answer-attachment-menu button:is(:hover, :focus-visible) { background: var(--surface-subtle); }
+.answer-attachment-menu svg { flex: 0 0 16px; }
 .answer-attachment-editor .file-unavailable { padding-inline-end: 84px; }
 .answer-attachment-editor .answer-upload-preview {
   display: grid;

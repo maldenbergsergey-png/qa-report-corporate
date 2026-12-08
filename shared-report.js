@@ -134,7 +134,23 @@
   const retestFiles = new Map();
   const pointBindings = new Map();
   const pointStates = new Map();
+  const attachmentMoves = new WeakMap();
   let draggedAnswerAttachment;
+
+  function finishAttachmentMoves(editor, savedDocument) {
+    const moves = attachmentMoves.get(editor);
+    if (!moves?.size || !savedDocument) return;
+    for (const node of savedDocument) {
+      const move = node.tag === "attachment" && moves.get(node.id);
+      if (move && editor.querySelector(`[data-answer-attachment="${CSS.escape(node.id)}"]`)) {
+        moves.delete(node.id);
+        // Keep the source in place until the new comment has saved the attachment.
+        move.removeSource().catch(() => {
+          move.notice.textContent = "Файл добавлен в новый пункт. Удалите исходное вложение вручную.";
+        });
+      } else if (node.children) finishAttachmentMoves(editor, node.children);
+    }
+  }
   const maxAnswerFileSize = 10 * 1024 * 1024;
   const maxAnswerFilesPerPoint = 10;
   const files = new Map();
@@ -1041,10 +1057,172 @@
 
   function fileCardContents(file, extension, detail) {
     const body = element("span", "file-card-body");
-    const name = element("strong", "file-name", file.name);
+    const name = element("strong", "file-name file-card-name", file.name);
     name.title = file.name;
-    body.append(name, element("span", "file-size", detail));
+    body.append(name, element("span", "file-size file-card-meta", detail));
     return [element("span", "file-type-badge", extension), body];
+  }
+
+  const attachmentMenu = element("div", "answer-attachment-menu");
+  attachmentMenu.id = "answer-attachment-menu";
+  attachmentMenu.setAttribute("popover", "auto");
+  attachmentMenu.setAttribute("role", "group");
+  attachmentMenu.setAttribute("aria-label", "Действия с вложением");
+  document.body.append(attachmentMenu);
+  let attachmentMenuTrigger;
+  attachmentMenu.addEventListener("beforetoggle", event => {
+    if (event.newState === "closed") attachmentMenuTrigger?.setAttribute("aria-expanded", "false");
+  });
+
+  function showAttachmentMenu(trigger, items) {
+    const wasOpen = attachmentMenuTrigger === trigger && attachmentMenu.matches(":popover-open");
+    attachmentMenu.hidePopover();
+    if (wasOpen) return;
+    attachmentMenuTrigger = trigger;
+    attachmentMenu.replaceChildren(...items.map(([icon, label, action]) => {
+      const control = button(label);
+      control.prepend(objectIcon(icon));
+      control.addEventListener("click", () => {
+        attachmentMenu.hidePopover();
+        trigger.focus({ preventScroll: true });
+        action();
+      });
+      return control;
+    }));
+    attachmentMenu.showPopover();
+    trigger.setAttribute("aria-expanded", "true");
+    const anchor = trigger.getBoundingClientRect();
+    const { clientWidth, clientHeight } = document.documentElement;
+    const left = Math.max(8, Math.min(anchor.right - attachmentMenu.offsetWidth, clientWidth - attachmentMenu.offsetWidth - 8));
+    const below = anchor.bottom + 6;
+    const placeAbove = below + attachmentMenu.offsetHeight > clientHeight - 8;
+    attachmentMenu.dataset.popupSide = placeAbove ? "above" : "below";
+    attachmentMenu.style.left = `${left}px`;
+    attachmentMenu.style.top = `${placeAbove ? Math.max(8, anchor.top - attachmentMenu.offsetHeight - 6) : below}px`;
+    attachmentMenu.firstElementChild.focus({ preventScroll: true });
+  }
+
+  window.addEventListener("scroll", event => {
+    if (event.target !== attachmentMenu) attachmentMenu.hidePopover();
+  }, { capture: true, passive: true });
+  window.addEventListener("resize", () => attachmentMenu.hidePopover());
+
+  function applyAnswerImageLayout(item, { align = "left", width } = {}) {
+    item.dataset.align = align;
+    if (width === undefined) {
+      delete item.dataset.width;
+      item.style.removeProperty("--answer-image-width");
+    } else {
+      item.dataset.width = width;
+      item.style.setProperty("--answer-image-width", `${width}%`);
+    }
+  }
+
+  function addAnswerImageResize(item, object, changed) {
+    const handle = element("span", "answer-image-resize");
+    handle.tabIndex = 0;
+    handle.title = "Потяните угол, чтобы изменить размер";
+    handle.setAttribute("role", "slider");
+    handle.setAttribute("aria-label", "Ширина изображения");
+    handle.setAttribute("aria-valuemin", "25");
+    handle.setAttribute("aria-valuemax", "100");
+    handle.append(objectIcon("resize"));
+    object.append(handle);
+    let drag;
+
+    function measuredWidth() {
+      return Math.min(100, Math.max(25, Math.round(object.getBoundingClientRect().width * 100 / item.clientWidth) || 100));
+    }
+
+    function layout(width) {
+      applyAnswerImageLayout(item, { align: item.dataset.align, width });
+      handle.setAttribute("aria-valuenow", String(width ?? measuredWidth()));
+    }
+
+    function resize(width) {
+      layout(Math.min(100, Math.max(25, Math.round(width))));
+    }
+
+    handle.setAttribute("aria-valuenow", item.dataset.width || "100");
+    handle.addEventListener("focus", () => handle.setAttribute("aria-valuenow", String(item.dataset.width ?? measuredWidth())));
+    handle.addEventListener("pointerdown", event => {
+      if (event.button !== 0 || drag || !item.clientWidth) return;
+      event.preventDefault();
+      attachmentMenu.hidePopover();
+      const direction = item.dataset.align === "right" ? -1 : item.dataset.align === "center" ? 2 : 1;
+      const width = measuredWidth();
+      drag = { id: event.pointerId, start: event.clientX, width, previous: item.dataset.width, scale: direction * 100 / item.clientWidth };
+      item.draggable = false;
+      handle.focus({ preventScroll: true });
+      handle.setPointerCapture(event.pointerId);
+    });
+    handle.addEventListener("pointermove", event => {
+      if (drag?.id !== event.pointerId) return;
+      resize(drag.width + (event.clientX - drag.start) * drag.scale);
+    });
+    function stopResize(event) {
+      if (drag?.id !== event.pointerId) return;
+      const { width, previous } = drag;
+      drag = undefined;
+      item.draggable = true;
+      if (event.type !== "pointerup" || Number(item.dataset.width) === width) layout(previous);
+      else if (item.dataset.width !== previous) changed();
+    }
+    for (const type of ["pointerup", "pointercancel", "lostpointercapture"]) handle.addEventListener(type, stopResize);
+    handle.addEventListener("keydown", event => {
+      const width = Number(item.dataset.width ?? measuredWidth());
+      const next = { ArrowLeft: width - 5, ArrowDown: width - 5, ArrowRight: width + 5, ArrowUp: width + 5,
+        Home: 25, End: 100 }[event.key];
+      if (next === undefined) return;
+      event.preventDefault();
+      resize(next);
+      changed();
+    });
+    return () => { resize(100); changed(); };
+  }
+
+  async function answerImageClipboardBlob(file, path) {
+    const bytes = await rasterPreview(await (await request(path)).blob(), file.type);
+    if (bytes.type === "image/png") return bytes;
+    const bitmap = await createImageBitmap(bytes);
+    const canvas = element("canvas");
+    try {
+      canvas.width = bitmap.width;
+      canvas.height = bitmap.height;
+      canvas.getContext("2d").drawImage(bitmap, 0, 0);
+    } finally { bitmap.close(); }
+    const png = await new Promise(resolve => canvas.toBlob(resolve, "image/png"));
+    if (!png) throw new Error("Не удалось скопировать изображение.");
+    return png;
+  }
+
+  async function answerFileClipboardBlob(file, path) {
+    const bytes = await (await request(path)).blob();
+    const extension = fileExtension(file);
+    const card = element("figure", "cell-file");
+    card.contentEditable = "false";
+    card.dataset.attachmentId = crypto.randomUUID();
+    card.dataset.fileName = file.name;
+    card.dataset.fileExtension = extension;
+    card.dataset.fileSize = file.size;
+    card.dataset.mimeType = file.type;
+    card.dataset.dataUrl = `data:${file.type};base64,${await readFileData(bytes)}`;
+    card.append(...fileCardContents(file, extension, formatSize(file.size)));
+    return new Blob([card.outerHTML], { type: "text/html" });
+  }
+
+  async function copyAnswerAttachment(file, path, imageFile, trigger) {
+    if (navigator.clipboard?.write && typeof ClipboardItem !== "undefined") {
+      try {
+        const clipboard = imageFile
+          ? { "image/png": answerImageClipboardBlob(file, path) }
+          : { "text/html": answerFileClipboardBlob(file, path), "text/plain": new Blob([file.name], { type: "text/plain" }) };
+        await navigator.clipboard.write([new ClipboardItem(clipboard)]);
+        return imageFile ? "Изображение скопировано." : "Файл скопирован.";
+      } catch { /* The clipboard may only accept plain text. */ }
+    }
+    await copyText(file.name, document.body, trigger);
+    return "Имя файла скопировано.";
   }
 
   function fileItem(file, path = `/files/${encodeURIComponent(file.id)}`, { attachment, editor, compact } = {}) {
@@ -1068,6 +1246,7 @@
     unavailable.append(unavailableName, unavailableMessage, retry);
     unavailable.hidden = true;
     let card;
+    let openPreview;
     let retryLoad;
     let loading = false;
     let removeAttachment;
@@ -1109,9 +1288,11 @@
       if (item.isConnected) onReady?.(content);
     }
 
-    const downloadButton = objectAction("download", `Скачать ${file.name}`, async () => {
+    let downloading = false;
+    const download = async () => {
       if (!attachment) return loadAttachment(() => downloadAttachment(file, path), downloadButton);
-      if (downloadButton.hasAttribute("aria-busy")) return;
+      if (downloading) return;
+      downloading = true;
       downloadButton.setAttribute("aria-busy", "true");
       message.textContent = "";
       try {
@@ -1119,9 +1300,11 @@
       } catch {
         message.textContent = "Не удалось скачать вложение. Попробуйте ещё раз.";
       } finally {
+        downloading = false;
         downloadButton.removeAttribute("aria-busy");
       }
-    });
+    };
+    const downloadButton = objectAction("download", `Скачать ${file.name}`, download);
     downloadButton.classList.add(attachment ? "answer-attachment-download" : "attachment-content-action");
 
     if (imageFile) {
@@ -1138,6 +1321,7 @@
           const image = element("img");
           image.src = url;
           image.alt = "";
+          image.draggable = false;
           preview.replaceChildren(image);
           if (compact) {
             const expand = element("span", "answer-image-expand");
@@ -1158,7 +1342,8 @@
           fileActions: attachmentFileActions(file, path, removeAttachment),
         });
       });
-      preview.addEventListener("click", () => { openWhenReady = true; loadThumbnail(); });
+      openPreview = () => { openWhenReady = true; loadThumbnail(); };
+      preview.addEventListener("click", openPreview);
       const loadVisibleThumbnail = async () => {
         if (unavailable.hidden && !preview.querySelector("img")) await loadThumbnail();
       };
@@ -1177,7 +1362,7 @@
         card.setAttribute("aria-haspopup", "dialog");
         const open = (kind, content) => openSharedViewer({ title: file.name, kind, detail: `${extension} · ${detail}`,
           trigger: card, content, fileActions: attachmentFileActions(file, path, removeAttachment) });
-        card.addEventListener("click", () => {
+        openPreview = () => {
           if (sharedViewer.open) return;
           if (textFile) loadAttachment(() => readTextAttachment(file, path), card, content => open("file", content));
           else if (videoFile) loadAttachment(async () => {
@@ -1186,25 +1371,27 @@
             URL.revokeObjectURL(url);
           }, card, url => { if (url) open("video", { url }); });
           else open("attachment");
-        });
+        };
+        card.addEventListener("click", openPreview);
       }
     }
-    actions.append(downloadButton);
+    if (!editor) actions.append(downloadButton);
     if (attachment) {
       item.classList.add("answer-attachment", compact ? "answer-attachment-compact" : "answer-attachment-editor");
       item.dataset.answerAttachment = file.id;
       item.contentEditable = "false";
-      if (imageFile) {
-        // Keep the saved layout metadata when a comment with an older image is edited.
-        item.dataset.align = attachment.align || "left";
-        item.dataset.width = attachment.width || 100;
-      }
+      if (imageFile) applyAnswerImageLayout(item, attachment);
       if (editor) {
-        removeAttachment = addAnswerAttachmentActions({ item, file, path, editor, actions, message });
+        item.classList.add("answer-attachment-editable");
+        removeAttachment = addAnswerAttachmentActions({
+          item, object, file, path, editor, actions, message, imageFile, openPreview,
+          download,
+        });
         attachmentRemovers.set(item, removeAttachment);
       }
     }
-    object.append(card, unavailable, actions);
+    object.prepend(card, unavailable);
+    object.append(actions);
     if (compact && imageFile) {
       const name = element("span", "file-name answer-image-name", file.name);
       name.title = file.name;
@@ -1214,7 +1401,8 @@
     return item;
   }
 
-  function addAnswerAttachmentActions({ item, file, path, editor, actions, message }) {
+  function addAnswerAttachmentActions({ item, object, file, path, editor, actions, message, imageFile, openPreview, download }) {
+    const changed = () => editor.dispatchEvent(new Event("answer-attachment-change"));
     async function removeAttachment() {
       if (remove.disabled) return;
       remove.disabled = true;
@@ -1227,11 +1415,12 @@
         const key = answerKey(file.sectionId, file.rowId);
         const attachments = file.retestRound ? retestFiles : answerFiles;
         attachments.set(key, (attachments.get(key) || []).filter(entry => entry.id !== file.id));
+        attachmentMoves.get(editor)?.delete(file.id);
         // The answer may have rerendered while the request was in flight.
         for (const card of editor.querySelectorAll("[data-answer-attachment]")) {
           if (card.dataset.answerAttachment === file.id) card.remove();
         }
-        editor.dispatchEvent(new Event("answer-attachment-change"));
+        changed();
         setAnswerSaveState(stateKey, "saved");
         if (!document.activeElement || document.activeElement === document.body) editor.focus({ preventScroll: true });
       } catch (error) {
@@ -1244,7 +1433,29 @@
     }
     const remove = objectAction("trash", `Удалить ${file.name}`, () => removeAttachment().catch(() => {}));
     remove.classList.add("object-action-danger", "answer-attachment-remove");
-    actions.prepend(remove);
+    const copy = objectAction("copy", imageFile ? "Копировать изображение" : "Копировать файл", async () => {
+      if (copy.hasAttribute("aria-busy")) return;
+      copy.setAttribute("aria-busy", "true");
+      try { message.textContent = await copyAnswerAttachment(file, path, imageFile, copy); }
+      catch { message.textContent = "Не удалось скопировать вложение."; }
+      finally { copy.removeAttribute("aria-busy"); }
+    });
+    const fullWidth = imageFile && addAnswerImageResize(item, object, changed);
+    const more = objectAction("more", "Ещё действия", () => {
+      const items = imageFile ? [
+        ["download", "Скачать изображение", download],
+        ...[["left", "слева"], ["center", "по центру"], ["right", "справа"]].map(([align, label]) =>
+          [`align-${align}`, `Выровнять ${label}`, () => {
+            applyAnswerImageLayout(item, { align, width: item.dataset.width });
+            changed();
+          }]),
+        ["stretch", "По ширине ячейки", fullWidth],
+      ] : [["eye", "Просмотреть файл", openPreview], ["download", "Скачать файл", download]];
+      showAttachmentMenu(more, items);
+    });
+    more.setAttribute("aria-controls", attachmentMenu.id);
+    more.setAttribute("aria-expanded", "false");
+    actions.append(copy, remove, more);
     item.addEventListener("keydown", event => {
       if (["Backspace", "Delete"].includes(event.key) && !event.target.matches("input, select")) {
         event.preventDefault();
@@ -1253,8 +1464,8 @@
     });
     item.draggable = true;
     item.addEventListener("dragstart", event => {
-      if (actions.contains(event.target)) { event.preventDefault(); return; }
-      draggedAnswerAttachment = item;
+      if (event.target.closest(".object-action-panel, .answer-image-resize")) { event.preventDefault(); return; }
+      draggedAnswerAttachment = { item, file, path, removeAttachment };
       event.dataTransfer.setData("application/x-qa-report-answer-attachment", file.id);
       event.dataTransfer.effectAllowed = "move";
     });
@@ -1480,6 +1691,8 @@
     notice.setAttribute("role", "status");
     editor.append(notice);
     const pending = new Map();
+    const moves = new Map();
+    attachmentMoves.set(comment, moves);
     const key = answerKey(sectionId, rowId);
     const uploadPath = retest ? "/retest-files" : "/answer-files";
     let uploading = false;
@@ -1552,11 +1765,12 @@
             }
             rememberAnswerFile(file);
             if (![...comment.querySelectorAll("[data-answer-attachment]")].some(card => card.dataset.answerAttachment === file.id)) {
-              const card = answerAttachment(file, null, { editor: comment });
+              const card = answerAttachment(file, entry.layout, { editor: comment });
               if (comment.contains(entry.item)) entry.item.replaceWith(card);
               else commentTools.insertAttachment(comment, card);
             }
             pending.delete(entry.id);
+            if (entry.removeSource) moves.set(entry.id, { removeSource: entry.removeSource, notice });
             entry.item.remove();
             entry.cleanupRetry.remove();
             comment.dispatchEvent(new Event("answer-attachment-change"));
@@ -1581,7 +1795,7 @@
       }
     }
 
-    function queueFiles(selected, position) {
+    function queueFiles(selected, position, move) {
       const rejected = [];
       for (const file of selected) {
         if (((retest ? retestFiles : answerFiles).get(key)?.length || 0) + pending.size >= maxAnswerFilesPerPoint) {
@@ -1613,6 +1827,10 @@
         const preview = imageFile ? createImagePreview(file, file.type).catch(() => undefined) : undefined;
         const message = element("span", "file-error");
         const entry = { id, stateKey, file, item, spinner, retry, message, preview, cleanupRetry, queued: true };
+        if (move) {
+          entry.layout = { align: move.item.dataset.align, width: move.item.dataset.width };
+          entry.removeSource = move.removeAttachment;
+        }
         const remove = objectAction("close", `Удалить ${file.name}`, () => {
           entry.cancelled = true;
           pending.delete(id);
@@ -1699,15 +1917,36 @@
       range.setStart(position.offsetNode, position.offset);
       return range;
     }
+    const attachmentDrag = event => event.dataTransfer?.types.includes("Files") ||
+      (draggedAnswerAttachment && event.dataTransfer?.types.includes("application/x-qa-report-answer-attachment"));
     comment.addEventListener("dragover", event => {
-      if (event.dataTransfer?.types.includes("Files") || (draggedAnswerAttachment && comment.contains(draggedAnswerAttachment))) event.preventDefault();
+      if (!attachmentDrag(event)) return;
+      event.preventDefault();
+      comment.classList.add("attachment-drop-target");
+      event.dataTransfer.dropEffect = draggedAnswerAttachment ? "move" : "copy";
+    });
+    comment.addEventListener("dragleave", event => {
+      if (!comment.contains(event.relatedTarget)) comment.classList.remove("attachment-drop-target");
     });
     comment.addEventListener("drop", event => {
       event.preventDefault();
+      comment.classList.remove("attachment-drop-target");
       if (event.dataTransfer?.files.length) queueFiles([...event.dataTransfer.files], dropPosition(event));
-      else if (draggedAnswerAttachment && comment.contains(draggedAnswerAttachment)) {
-        commentTools.insertAttachment(comment, draggedAnswerAttachment, dropPosition(event));
-        comment.dispatchEvent(new Event("input", { bubbles: true }));
+      else if (attachmentDrag(event) && draggedAnswerAttachment) {
+        const move = draggedAnswerAttachment;
+        const position = dropPosition(event);
+        if (comment.contains(move.item)) {
+          commentTools.insertAttachment(comment, move.item, position);
+          comment.dispatchEvent(new Event("answer-attachment-change"));
+          return;
+        }
+        const { file, path } = move;
+        notice.textContent = "Переносим вложение…";
+        request(path).then(response => response.blob()).then(blob => {
+          if (comment.isConnected) queueFiles([new File([blob], file.name, { type: file.type })], position, move);
+        }).catch(() => {
+          notice.textContent = "Не удалось перенести вложение. Попробуйте ещё раз.";
+        });
       }
       else if (event.dataTransfer?.types.includes("text/plain")) {
         comment.focus();
@@ -2260,6 +2499,7 @@
         if (accepted) {
           saved = accepted;
           answers.set(key, saved);
+          finishAttachmentMoves(comment, saved.commentDocument);
           conflict.hidden = true;
           latest = undefined;
           // An earlier request can finish while the user is still editing the row.
@@ -2929,6 +3169,7 @@
         const previousStatus = saved?.status || "";
         saved = result;
         retests.set(key, saved);
+        finishAttachmentMoves(comment, saved.commentDocument);
         statusCell.dataset.tone = statusMeta(saved.status).tone;
         queue();
         if (saved.status !== previousStatus) {

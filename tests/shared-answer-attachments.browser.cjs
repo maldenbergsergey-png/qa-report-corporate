@@ -15,6 +15,7 @@ async function main() {
   browser = await chromium.launch({ headless: true });
   const context = await browser.newContext({
     serviceWorkers: "block", viewport: { width: 1280, height: 900 }, colorScheme: "dark", reducedMotion: "reduce",
+    permissions: ["clipboard-read", "clipboard-write"],
   });
   await context.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "synthetic-fixture-csrf" } }));
   const page = await context.newPage();
@@ -87,8 +88,8 @@ async function main() {
   assert.ok(width > 150 && width <= 520);
   assert.ok(Math.abs(width / 2 - height) <= 1);
   const imageCard = saved.filter({ has: page.getByRole("button", { name: "Открыть проверка.png", exact: true }) });
-  assert.equal(await imageCard.getByRole("button").count(), 3);
-  assert.equal(await imageCard.getByRole("slider").count(), 0);
+  assert.equal(await imageCard.getByRole("button").count(), 4);
+  assert.equal(await imageCard.getByRole("slider").count(), 1);
   await openImage.click();
   const viewer = page.getByRole("dialog", { name: "Просмотр изображения" });
   await viewer.waitFor();
@@ -98,7 +99,9 @@ async function main() {
   await viewer.waitFor({ state: "hidden" });
   await openImage.waitFor();
   assert.equal(await openImage.evaluate(node => document.activeElement === node), true);
-  await field.getByRole("button", { name: "Скачать проверка.png", exact: true }).waitFor();
+  await imageCard.getByRole("button", { name: "Копировать изображение" }).click();
+  await imageCard.getByText("Изображение скопировано.").waitFor();
+  assert.ok(await page.evaluate(async () => (await navigator.clipboard.read())[0].types.includes("image/png")));
   const openFile = field.getByRole("button", { name: "Открыть результат.txt", exact: true });
   await openFile.waitFor();
   assert.equal(await openFile.locator(".file-type-badge").textContent(), "TXT");
@@ -111,8 +114,27 @@ async function main() {
     await chooseAnswerView(page, "table");
   }
   await openFile.hover();
+  const fileCard = saved.filter({ has: page.getByRole("button", { name: "Открыть результат.txt", exact: true }) });
+  await fileCard.getByRole("button", { name: "Копировать файл" }).click();
+  await fileCard.getByText("Файл скопирован.").waitFor();
+  const clipboardFile = await page.evaluate(async () => {
+    const [item] = await navigator.clipboard.read();
+    const template = document.createElement("template");
+    template.innerHTML = await (await item.getType("text/html")).text();
+    const { fileName, dataUrl } = template.content.querySelector(".cell-file").dataset;
+    return { fileName, dataUrl };
+  });
+  assert.equal(clipboardFile.fileName, "результат.txt");
+  assert.equal(clipboardFile.dataUrl, `data:text/plain;base64,${Buffer.from("Результат проверки").toString("base64")}`);
+  await fileCard.getByRole("button", { name: "Ещё действия" }).click();
+  const actions = page.getByRole("group", { name: "Действия с вложением" });
+  await actions.getByRole("button", { name: "Просмотреть файл" }).click();
+  const fileViewer = page.getByRole("dialog", { name: "результат.txt" });
+  await fileViewer.getByText("Результат проверки").waitFor();
+  await page.keyboard.press("Escape");
+  await fileCard.getByRole("button", { name: "Ещё действия" }).click();
   const download = page.waitForEvent("download");
-  await field.getByRole("button", { name: "Скачать результат.txt", exact: true }).click();
+  await actions.getByRole("button", { name: "Скачать файл" }).click();
   assert.equal((await download).suggestedFilename(), "результат.txt");
   const deleted = page.waitForResponse(response =>
     response.request().method() === "DELETE" && response.url().includes("/answer-files/") && response.ok());
@@ -137,11 +159,26 @@ async function main() {
   await chooseAnswerView(page, "table");
   await openImage.locator("img").evaluate(img => img.decode());
   assert.equal(await imageCard.getAttribute("data-width"), "25");
-  assert.equal((await openImage.boundingBox()).width, width);
+  assert.ok((await openImage.boundingBox()).width < width / 2);
   await chooseAnswerView(page, "side");
-  const side = await openImage.boundingBox();
-  assert.ok(side.width > 150);
+  let side = await openImage.boundingBox();
   assert.ok(Math.abs(side.width / 2 - side.height) <= 1);
+  await imageCard.locator(".image-object").hover();
+  await imageCard.getByRole("button", { name: "Ещё действия" }).click();
+  let savedLayout = page.waitForResponse(response => response.url().endsWith("/answers") && response.ok());
+  await actions.getByRole("button", { name: "Выровнять по центру" }).click();
+  assert.equal((await (await savedLayout).json()).answer.commentDocument.at(-1).align, "center");
+  await imageCard.getByRole("button", { name: "Ещё действия" }).click();
+  savedLayout = page.waitForResponse(response => response.url().endsWith("/answers") && response.ok());
+  await actions.getByRole("button", { name: "По ширине ячейки" }).click();
+  assert.equal((await (await savedLayout).json()).answer.commentDocument.at(-1).width, 100);
+  await page.reload();
+  await chooseAnswerView(page, "side");
+  await openImage.locator("img").evaluate(img => img.decode());
+  assert.equal(await imageCard.getAttribute("data-width"), "100");
+  assert.equal(await imageCard.getAttribute("data-align"), "center");
+  side = await openImage.boundingBox();
+  assert.ok(side.width > 150);
   assert.match(await field.textContent(), /Комментарий к проверке/);
   const history = page.getByRole("dialog", { name: "История ответа", exact: true });
   await page.getByRole("button", { name: "История ответа", exact: true }).click();

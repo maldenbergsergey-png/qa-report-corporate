@@ -6225,14 +6225,55 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
 :root:has(.intro-quick-panel:not([hidden])) { overflow-anchor: none; }
 
 /* Retest history in the editor. */
-.section-header-table .retest-history-header { padding: 10px 14px; }
-.retest-history-header > svg {
-  width: 16px;
-  height: 16px;
-  margin-inline-end: 8px;
-  vertical-align: -3px;
+.section-header-table .retest-history-header { position: relative; padding: 6px 14px; }
+.retest-history-heading { display: flex; align-items: center; gap: 6px; }
+.retest-history-heading > span { min-width: 0; overflow-wrap: anywhere; }
+.retest-history-heading .ui-icon { flex: none; width: 16px; height: 16px; }
+.qa-ui .retest-history-heading .retest-history-sort {
+  display: inline-grid;
+  grid-template-columns: 1fr;
+  place-items: center;
+  flex: 0 0 24px;
+  width: 24px;
+  height: 24px;
+  min-height: 0;
+  margin-inline-start: auto;
+  padding: 3px;
+  border: 0;
+  background: transparent;
+  color: var(--muted);
 }
+.retest-history-sort :is(.ui-select-label, .ui-select-chevron) { display: none; }
+.retest-history-sort[data-order="oldest"] > .ui-icon { transform: scaleY(-1); }
+.retest-history-header .column-resizer:focus-visible::after { background: var(--primary); }
 .check-table .retest-history-cell { padding: 10px 14px; }
+.retest-history-cell .cell-image {
+  width: max-content;
+  max-width: min(100%, 240px);
+  cursor: zoom-in;
+}
+.retest-history-cell .cell-image img {
+  width: auto;
+  max-height: 160px;
+}
+.retest-history-cell .image-controls {
+  position: static;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 2px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  opacity: 1;
+  transform: none;
+  pointer-events: auto;
+}
+.retest-history-cell .image-controls .object-action-button {
+  width: 24px;
+  max-width: 100%;
+  height: 24px;
+}
 .check-section.retest-history-revealed { scroll-margin-top: var(--section-sticky-top, 160px); }
 .retest-history-revealed :is(.retest-history-cell, .retest-history-header) {
   background: color-mix(in srgb, #82b0ea 10%, var(--surface));

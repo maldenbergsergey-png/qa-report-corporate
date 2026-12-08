@@ -14,7 +14,13 @@ async function main() {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     const id = "a".repeat(32), token = "b".repeat(43);
-    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/X1sAAAAASUVORK5CYII=", "base64");
+    const png = Buffer.from(await page.evaluate(() => {
+      const canvas = document.createElement("canvas");
+      canvas.width = 960;
+      canvas.height = 600;
+      canvas.getContext("2d").fillRect(0, 0, 960, 600);
+      return canvas.toDataURL().split(",")[1];
+    }), "base64");
     const log = Buffer.from("developer log");
     let unavailable = false;
     const downloads = [];
@@ -145,6 +151,52 @@ async function main() {
     await page.reload();
     assert.equal(await proof.count(), 1);
     assert.equal(await devLog.count(), 1);
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    const editorSort = page.getByRole("combobox", { name: /Сортировка истории проверки/ });
+    const sortOptions = page.locator("#reportSelectList");
+    const roundLabels = rowHistory.locator(".retest-round-label");
+    assert.deepEqual(await roundLabels.allTextContents(), ["Доработка 2", "Доработка 1"]);
+    assert.match(await roundLabels.first().locator("..").innerText(), /Повторная проверка[\s\S]*Ответ разработчика/);
+    await editorSort.click();
+    await sortOptions.getByRole("option", { name: "Новые снизу" }).click();
+    assert.deepEqual(await roundLabels.allTextContents(), ["Доработка 1", "Доработка 2"]);
+    assert.match(await roundLabels.last().locator("..").innerText(), /Ответ разработчика[\s\S]*Повторная проверка/);
+
+    const header = page.locator(".retest-history-header");
+    const resize = header.getByRole("separator", { name: "Изменить ширину столбца «История проверки»" });
+    const previousWidth = (await header.boundingBox()).width;
+    const previousImage = await proof.boundingBox();
+    assert.ok(previousImage.height <= 160);
+    await resize.scrollIntoViewIfNeeded();
+    const handle = await resize.boundingBox();
+    const x = handle.x + handle.width / 2 - 2;
+    const y = handle.y + handle.height / 2;
+    await page.mouse.move(x, y);
+    await page.mouse.down();
+    await page.mouse.move(x - 200, y, { steps: 5 });
+    await page.mouse.up();
+    const resizedWidth = (await header.boundingBox()).width;
+    const resizedImage = await proof.boundingBox();
+    assert.ok(resizedWidth < previousWidth - 180);
+    assert.ok(resizedImage.width < previousImage.width - 75);
+    assert.ok(Math.abs(resizedImage.width / resizedImage.height - 960 / 600) < 0.05);
+    await resize.press("ArrowRight");
+    assert.ok((await header.boundingBox()).width > resizedWidth + 8);
+    await page.waitForFunction(() => !hasUnsavedLocalChanges);
+    await page.reload();
+    assert.deepEqual(await roundLabels.allTextContents(), ["Доработка 1", "Доработка 2"]);
+    assert.ok((await header.boundingBox()).width < previousWidth - 170);
+    await editorSort.click();
+    await sortOptions.getByRole("option", { name: "Новые сверху" }).click();
+    assert.deepEqual(await roundLabels.allTextContents(), ["Доработка 2", "Доработка 1"]);
+    await proof.evaluate(image => image.scrollIntoView({ block: "center", inline: "center" }));
+    await proof.click();
+    const viewer = page.getByRole("dialog", { name: "Просмотр изображения" });
+    await viewer.waitFor();
+    assert.equal(await viewer.getByRole("img").getAttribute("src"), "data:image/png;base64," + png.toString("base64"));
+    await viewer.getByRole("button", { name: "Закрыть просмотр" }).click();
+    await page.setViewportSize({ width: 390, height: 780 });
 
     // Simulate an existing transfer from an editor that saved only attachment names.
     const archived = await page.evaluate(async ({ report, point }) => {

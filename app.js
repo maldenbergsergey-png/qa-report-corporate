@@ -610,6 +610,8 @@ let toastTimer;
 let activeEditor = elements.introEditor;
 let savedEditorRange = null;
 let floatingMenu = null;
+let retestHistoryOrder = "newest";
+const retestHistorySorts = [];
 const reportSelect = window.QaReportSelect.create({
   id: "reportSelectList",
   position: (trigger, panel, dialog) => positionEditorPopover(trigger, panel, { fitBeside: true, dialog }),
@@ -2583,6 +2585,12 @@ function restoreChecklistViewport(viewport) {
 }
 
 function renderSections() {
+  retestHistorySorts.length = 0;
+  try {
+    retestHistoryOrder = sessionStorage.getItem(retestHistoryOrderKey()) === "oldest" ? "oldest" : "newest";
+  } catch {
+    retestHistoryOrder = "newest";
+  }
   if (reportSelect.trigger && elements.sections.contains(reportSelect.trigger)) reportSelect.close();
   const preserveViewport = selectionDraftId === draft.draftId;
   const viewport = preserveViewport ? captureChecklistViewport() : null;
@@ -2735,15 +2743,11 @@ function renderTable(fragment, section, rowNumbers) {
   });
 
   if (history) {
-    const width = Number(history.width) || 420;
-    bodyColgroup.append(createColumnElement("retest-history-col", width));
-    headerColgroup.append(createColumnElement("retest-history-col", width));
-    const th = createHeader(retest.historyLabel);
-    th.className = "retest-history-header";
-    th.dataset.columnId = history.id;
-    th.prepend(createUiIcon("history"));
-    header.append(th);
-    totalWidth += width;
+    history.width = Math.max(140, Math.min(1000, Number(history.width) || 420));
+    bodyColgroup.append(createColumnElement("retest-history-col", history.width));
+    headerColgroup.append(createColumnElement("retest-history-col", history.width));
+    header.append(createRetestHistoryHeader(section, history));
+    totalWidth += history.width;
   }
   bodyColgroup.append(createColumnElement("status-col"));
   headerColgroup.append(createColumnElement("status-col"));
@@ -2944,6 +2948,67 @@ function createHeader(content, html = false) {
   if (html) th.innerHTML = content;
   else th.textContent = content;
   return th;
+}
+
+function retestHistoryOrderKey() {
+  return "qa-report:editor-history-order:" + draft.reportId;
+}
+
+function reverseRetestHistory(timeline) {
+  const rounds = [...timeline.querySelectorAll(":scope > .retest-round")].reverse();
+  for (const round of rounds) {
+    round.append(...[...round.querySelectorAll(":scope > .retest-event")].reverse());
+    timeline.append(round);
+  }
+}
+
+function createRetestHistoryHeader(section, column) {
+  const label = window.QaReportRetest.historyLabel;
+  const header = createHeader("");
+  header.scope = "col";
+  header.className = "retest-history-header";
+  header.dataset.columnId = column.id;
+  const heading = document.createElement("div");
+  heading.className = "retest-history-heading";
+  const title = document.createElement("span");
+  title.textContent = label;
+  const select = document.createElement("select");
+  select.add(new Option("Новые сверху", "newest"));
+  select.add(new Option("Новые снизу", "oldest"));
+  select.value = retestHistoryOrder;
+  heading.append(createUiIcon("history"), title, select);
+  header.append(heading);
+  const { trigger, sync } = reportSelect.enhance(select, {
+    variant: "retest-history-sort",
+    minWidth: 185,
+    syncTrigger(button) {
+      button.title = `Сортировка истории проверки. ${select.selectedOptions[0].label}`;
+      button.setAttribute("aria-label", button.title);
+      button.dataset.order = select.value;
+    },
+  });
+  trigger.append(createUiIcon("history-sort"));
+  retestHistorySorts.push(() => {
+    select.value = retestHistoryOrder;
+    sync();
+  });
+  select.addEventListener("change", () => {
+    if (select.value === retestHistoryOrder) return;
+    retestHistoryOrder = select.value;
+    try { sessionStorage.setItem(retestHistoryOrderKey(), retestHistoryOrder); } catch {}
+    retestHistorySorts.forEach(update => update());
+    elements.sections.querySelectorAll(".retest-history-cell > .retest-timeline").forEach(reverseRetestHistory);
+  });
+
+  const resizer = window.QaReportView.createColumnResizer(header, width => {
+    const next = Math.max(140, Math.min(1000, Math.round(width)));
+    if (next === column.width) return;
+    column.width = next;
+    updateSectionColumnLayout(header.closest(".check-section"), header.cellIndex, next, getSectionTableWidth(section));
+    scheduleSave({ collect: false });
+  }, { label });
+  resizer.classList.add("column-resizer");
+  return header;
 }
 
 function hasDragType(event, type) {
@@ -3363,6 +3428,7 @@ function createRowElement(section, row, number) {
     const timeline = document.createElement("div");
     timeline.className = "retest-timeline";
     timeline.innerHTML = row.cells[history.id] || "";
+    if (retestHistoryOrder === "newest") reverseRetestHistory(timeline);
     cell.append(timeline);
     tr.append(cell);
   }

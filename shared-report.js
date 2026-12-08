@@ -1995,7 +1995,9 @@
     conflict.hidden = true;
     statusCell.append(select);
     const statusControl = answerStatusSelect.enhance(select, { variant: "field-select-trigger", minWidth: 240 });
-    commentEditor.append(commentField, createCommentResizer(comment, number), commentLimit, retry, conflict);
+    commentEditor.append(commentField);
+    if (!currentCell) commentEditor.append(createCommentResizer(comment, number));
+    commentEditor.append(commentLimit, retry, conflict);
     const chooseFiles = uploadsPaused ? undefined : addAnswerFilePicker(comment, commentEditor, sectionId, rowId);
     if (uploadsPaused) {
       comment.addEventListener("paste", event => {
@@ -3388,7 +3390,7 @@
           resizeRetestColumn(historyHeading.parentElement, "history", Retest.historyLabel);
         }
         const currentHeader = head.querySelector(".retest-current-column");
-        if (isRetest()) resizeRetestColumn(currentHeader, "current", currentHeader.textContent);
+        if (showCurrentWork()) resizeRetestColumn(currentHeader, "current", currentHeader.textContent);
       }
       const frame = table.parentElement;
       if (workflow) {

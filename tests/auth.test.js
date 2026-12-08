@@ -42,21 +42,23 @@ function ldapFixture() {
   };
 }
 
-function fakeClient({ entry, bindError } = {}) {
+function fakeClient({ entry, searchResults = [entry ? [entry] : []], bindError } = {}) {
   return {
     binds: [],
+    searches: [],
     closed: false,
     bind(dn, password, callback) {
       this.binds.push({ dn, password });
       queueMicrotask(() => callback(bindError || null));
     },
     search(base, options, callback) {
-      this.searchArgs = { base, options };
+      const entries = searchResults[this.searches.length] || [];
+      this.searches.push({ base, options });
       const result = new EventEmitter();
       queueMicrotask(() => {
         callback(null, result);
         queueMicrotask(() => {
-          if (entry) result.emit("searchEntry", { pojo: entry });
+          for (const match of entries) result.emit("searchEntry", { pojo: match });
           result.emit("end", { status: 0 });
         });
       });
@@ -122,7 +124,12 @@ test("two-step LDAP bind uses TLS verification, escaped filter, UPN, and closes 
   assert.equal(service.binds[0].dn, fixture.env.LDAP_BIND_DN);
   assert.equal(user.binds[0].dn, "user@example.com");
   assert.equal(user.binds[0].password, "user-password");
-  assert.match(service.searchArgs.options.filter, /^\(&\(mail=user@example\.com\)/);
+  assert.equal(service.searches.length, 1);
+  assert.deepEqual(service.searches[0].options, {
+    scope: "sub", sizeLimit: 2,
+    filter: "(&(mail=user@example.com)(!(userAccountControl:1.2.840.113556.1.4.803:=2)))",
+    attributes: ["mail", "userAccountControl"],
+  });
   assert.equal(options[0].url.startsWith("ldaps://"), true);
   assert.equal(options[0].tlsOptions.rejectUnauthorized, true);
   assert.equal(options[0].tlsOptions.minVersion, "TLSv1.2");
@@ -140,6 +147,59 @@ test("disabled AD account is rejected and clients are closed", async () => {
   assert.equal(result.category, "account_disabled");
   assert.equal(service.closed, true);
   fs.rmSync(fixture.dir, { recursive: true, force: true });
+});
+
+const EXTERNAL_EMAIL = "person@external.example.test";
+const EXTERNAL_DN = "CN=External User,DC=example,DC=test";
+const EXTERNAL_UPN = "different.ad.login@corp.example.test";
+const EXTERNAL_GROUP = "CN=External (QA),DC=example,DC=test";
+const externalEntry = { objectName: EXTERNAL_DN };
+
+function externalMember({ mail = EXTERNAL_EMAIL, upn = EXTERNAL_UPN, objectName = EXTERNAL_DN } = {}) {
+  return { objectName, attributes: [
+    { type: "Mail", values: [mail] },
+    { type: "userPrincipalName", values: upn ? [upn] : [] },
+  ] };
+}
+
+test("external email authenticates the same AD account by its UPN and keeps the email in the session", async (t) => {
+  const fixture = ldapFixture();
+  t.after(() => fs.rmSync(fixture.dir, { recursive: true, force: true }));
+  const service = fakeClient({ searchResults: [[externalEntry], [externalMember()]] });
+  const user = fakeClient();
+  const clients = [service, user];
+  const result = await authenticateLdap(EXTERNAL_EMAIL.toUpperCase(), "user-password", {
+    env: fixture.env, externalGroupDn: EXTERNAL_GROUP, createClient: () => clients.shift(),
+  });
+  assert.deepEqual(result, { ok: true, email: EXTERNAL_EMAIL });
+  assert.deepEqual(user.binds, [{ dn: EXTERNAL_UPN, password: "user-password" }]);
+  assert.equal(service.searches.length, 2);
+  assert.equal(service.searches[1].base, EXTERNAL_DN);
+  assert.equal(service.searches[1].options.scope, "base");
+  assert.ok(service.searches[1].options.filter.includes(`(memberOf=${escapeLdapFilter(EXTERNAL_GROUP)})`));
+  assert.equal(service.closed, true);
+  assert.equal(user.closed, true);
+});
+
+test("external sign-in requires unique mail, membership on that entry and a directory UPN before binding", async (t) => {
+  const fixture = ldapFixture();
+  t.after(() => fs.rmSync(fixture.dir, { recursive: true, force: true }));
+  const cases = [
+    { searchResults: [[externalEntry, { objectName: "CN=Other,DC=example,DC=test" }]], category: "user_not_found" },
+    { searchResults: [[externalEntry], []], category: "external_group_required" },
+    { searchResults: [[externalEntry], [externalMember({ objectName: "CN=Other,DC=example,DC=test" })]], category: "external_group_required" },
+    { searchResults: [[externalEntry], [externalMember({ mail: "different@example.test" })]], category: "external_mail_unconfirmed" },
+    { searchResults: [[externalEntry], [externalMember({ upn: "" })]], category: "external_upn_missing" },
+  ];
+  for (const { searchResults, category } of cases) {
+    const service = fakeClient({ searchResults });
+    const result = await authenticateLdap(EXTERNAL_EMAIL, "user-password", {
+      env: fixture.env, externalGroupDn: EXTERNAL_GROUP, createClient: () => service,
+    });
+    assert.equal(result.category, category);
+    assert.equal(service.binds.length, 1);
+    assert.equal(service.closed, true);
+  }
 });
 
 test("session is finite, contains no password, expires, and secret rotation revokes it", () => {

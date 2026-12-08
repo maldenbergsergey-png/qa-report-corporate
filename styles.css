@@ -3790,6 +3790,22 @@ body.resizing-code * {
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--primary) 18%, transparent);
 }
 
+.login-external-submit {
+  grid-column: 1 / -1;
+  justify-self: start;
+  padding: 6px 0;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font: inherit;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.login-external-submit:disabled {
+  color: var(--muted);
+}
+
 .login-action {
   width: 38px;
   height: 38px;

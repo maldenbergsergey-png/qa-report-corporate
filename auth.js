@@ -210,8 +210,8 @@ function unbind(client) {
   });
 }
 
-function searchOne(client, base, filter) {
-  return new Promise((resolve, reject) => client.search(base, { scope: "sub", sizeLimit: 2, filter, attributes: ["mail", "userAccountControl"] }, (error, result) => {
+function searchOne(client, base, filter, { scope = "sub", attributes = ["mail", "userAccountControl"] } = {}) {
+  return new Promise((resolve, reject) => client.search(base, { scope, sizeLimit: 2, filter, attributes }, (error, result) => {
     if (error) return reject(error);
     const entries = [];
     result.on("searchEntry", (entry) => entries.push(entry.pojo || entry.object || {}));
@@ -220,7 +220,13 @@ function searchOne(client, base, filter) {
   }));
 }
 
-async function authenticateLdap(email, password, { env = process.env, createClient } = {}) {
+function singleLdapValue(entry, name) {
+  if (!Array.isArray(entry.attributes)) return "";
+  const values = entry.attributes.find(({ type }) => type.toLowerCase() === name)?.values;
+  return values?.length === 1 && typeof values[0] === "string" ? values[0] : "";
+}
+
+async function authenticateLdap(email, password, { env = process.env, createClient, externalGroupDn = "" } = {}) {
   const normalized = normalizeEmail(email);
   if (!normalized || !String(password || "")) return { ok: false, category: "invalid_input" };
   const config = ldapConfig(env);
@@ -242,16 +248,34 @@ async function authenticateLdap(email, password, { env = process.env, createClie
     try { await bind(serviceClient, config.bindDn, config.bindPassword); }
     catch (error) { return { ok: false, ...ldapErrorCategory(error, "service_bind_failed") }; }
     let entry;
+    const filter = `(&(mail=${escapeLdapFilter(normalized)})(!(userAccountControl:1.2.840.113556.1.4.803:=2)))`;
     try {
-      const filter = `(&(mail=${escapeLdapFilter(normalized)})(!(userAccountControl:1.2.840.113556.1.4.803:=2)))`;
       entry = await searchOne(serviceClient, config.searchBase, filter);
     } catch (error) { return { ok: false, ...ldapErrorCategory(error, "search_failed") }; }
     if (!entry) return { ok: false, category: "user_not_found", subcode: "" };
     const attributes = entry.attributes || entry;
     const uac = Number(attributes.userAccountControl || attributes.useraccountcontrol || 0);
     if (uac & 2) return { ok: false, category: "account_disabled", subcode: "533" };
+    let bindName = normalized;
+    if (externalGroupDn) {
+      if (!entry.objectName) return { ok: false, category: "external_entry_missing" };
+      let member;
+      try {
+        // Confirm membership on the unique mail match to protect existing email-keyed profiles.
+        const memberFilter = `(&${filter}(memberOf=${escapeLdapFilter(externalGroupDn)}))`;
+        member = await searchOne(serviceClient, entry.objectName, memberFilter, { scope: "base", attributes: ["mail", "userPrincipalName"] });
+      } catch (error) { return { ok: false, ...ldapErrorCategory(error, "external_search_failed") }; }
+      if (member?.objectName !== entry.objectName) return { ok: false, category: "external_group_required" };
+      if (normalizeEmail(singleLdapValue(member, "mail")) !== normalized) {
+        return { ok: false, category: "external_mail_unconfirmed" };
+      }
+      bindName = singleLdapValue(member, "userprincipalname");
+      if (!/^[^@\s\u0000-\u001f\u007f]+@[^@\s\u0000-\u001f\u007f]+$/.test(bindName)) {
+        return { ok: false, category: "external_upn_missing" };
+      }
+    }
     userClient = factory(clientOptions);
-    try { await bind(userClient, normalized, String(password)); }
+    try { await bind(userClient, bindName, String(password)); }
     catch (error) { return { ok: false, ...ldapErrorCategory(error, "user_bind_failed") }; }
     return { ok: true, email: normalized };
   } finally {

@@ -72,6 +72,7 @@ const HOST = process.env.HOST || "127.0.0.1";
 const PUBLIC_ORIGIN =
   process.env.QA_REPORT_PUBLIC_URL || process.env.APP_PUBLIC_URL || process.env.PUBLIC_URL || "";
 const TRUST_PROXY = process.env.QA_REPORT_TRUST_PROXY === "true";
+const EXTERNAL_LOGIN_GROUP_DN = String(process.env.LDAP_EXTERNAL_LOGIN_GROUP_DN || "").trim();
 const JIRA_ALLOWED_ORIGINS = new Set(
   String(process.env.QA_JIRA_ALLOWED_ORIGINS || "")
     .split(",")
@@ -266,9 +267,14 @@ async function handleLogin(request, response) {
   }
   let result;
   try {
-    result =
-      authenticateDevelopmentAccount(email, password, { host: HOST }) ||
-      await authenticateLdap(email, password);
+    if (body.external === true) {
+      result = EXTERNAL_LOGIN_GROUP_DN
+        ? await authenticateLdap(email, password, { externalGroupDn: EXTERNAL_LOGIN_GROUP_DN })
+        : { ok: false, category: "external_login_disabled" };
+    } else {
+      result = authenticateDevelopmentAccount(email, password, { host: HOST }) ||
+        await authenticateLdap(email, password);
+    }
   } catch (error) {
     audit(request, response, "login_failed", { email, category: "configuration_error" });
     console.error(`Ошибка конфигурации корпоративного входа: ${error.message}`);
@@ -1484,7 +1490,10 @@ function serveStatic(request, response) {
       "Cache-Control": requestPath.startsWith("/cloud-report/") ? "no-store" : "no-cache",
       ...(requestPath.startsWith("/cloud-report/") ? { "X-Robots-Tag": "noindex, nofollow", "Referrer-Policy": "no-referrer" } : {}),
     });
-    response.end(data);
+    const content = requestPath === "/login" && EXTERNAL_LOGIN_GROUP_DN
+      ? data.toString("utf8").replace('id="loginExternalSubmit" hidden', 'id="loginExternalSubmit"')
+      : data;
+    response.end(content);
   });
 }
 

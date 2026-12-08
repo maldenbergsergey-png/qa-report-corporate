@@ -2,6 +2,7 @@ const form = document.querySelector("#loginForm");
 const email = document.querySelector("#loginEmail");
 const password = document.querySelector("#loginPassword");
 const submit = document.querySelector("#loginSubmit");
+const externalSubmit = document.querySelector("#loginExternalSubmit");
 const errorBox = document.querySelector("#loginError");
 const toggle = document.querySelector("#togglePassword");
 
@@ -24,9 +25,12 @@ email.addEventListener("keydown", (event) => {
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
+  if (submit.disabled) return;
+  const external = Boolean(externalSubmit && event.submitter === externalSubmit);
   errorBox.hidden = true;
   if (!email.value.trim() || !password.value) { errorBox.textContent = "Введите email и пароль"; errorBox.hidden = false; return; }
   submit.disabled = true;
+  if (externalSubmit) externalSubmit.disabled = true;
   submit.classList.add("is-loading");
   submit.setAttribute("aria-label", "Выполняется вход");
   try {
@@ -36,7 +40,7 @@ form.addEventListener("submit", async (event) => {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email: email.value, password: password.value, csrfToken, callbackUrl: callbackUrl() }),
+      body: JSON.stringify({ email: email.value, password: password.value, csrfToken, callbackUrl: callbackUrl(), ...(external ? { external: true } : {}) }),
     });
     const result = await response.json().catch(() => ({}));
     password.value = "";
@@ -52,6 +56,7 @@ form.addEventListener("submit", async (event) => {
     password.focus();
   } finally {
     submit.disabled = false;
+    if (externalSubmit) externalSubmit.disabled = false;
     submit.classList.remove("is-loading");
     submit.setAttribute("aria-label", "Войти");
   }

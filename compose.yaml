@@ -20,6 +20,7 @@ services:
       LDAP_BIND_DN: ${LDAP_BIND_DN:?LDAP_BIND_DN is required}
       LDAP_BIND_PASSWORD_FILE: /run/secrets/ldap_bind_password
       LDAP_SEARCH_BASE: ${LDAP_SEARCH_BASE:?LDAP_SEARCH_BASE is required}
+      LDAP_EXTERNAL_LOGIN_GROUP_DN: ${LDAP_EXTERNAL_LOGIN_GROUP_DN:-}
       LDAP_TLS_SERVERNAME: ${LDAP_TLS_SERVERNAME:?LDAP_TLS_SERVERNAME is required}
       LDAP_CA_FILE: /run/secrets/ldap_ca
       LDAP_CA_SHA256: ${LDAP_CA_SHA256:?LDAP_CA_SHA256 is required}

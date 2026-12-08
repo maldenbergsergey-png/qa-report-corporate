@@ -9,6 +9,30 @@
   const aliases = { strong: "b", em: "i", strike: "s", del: "s", font: "span" };
   const droppedTags = new Set("script style iframe object embed svg math template img audio video".split(" "));
   const plainTags = new Set(["p", "div", "br"]);
+  const attachmentSelector = "[data-answer-attachment], [data-answer-upload]";
+  const caretLineSelector = "[data-answer-caret-line]";
+
+  function isEmptyCaretLine(node) {
+    return node.matches?.(caretLineSelector) && !node.textContent &&
+      Array.from(node.children).every(child => child.localName === "br");
+  }
+
+  function ensureAttachmentCaret(editor) {
+    // A non-editable card at the end needs an editable line for native caret placement.
+    let tail = editor;
+    while (tail?.nodeType === Node.ELEMENT_NODE) {
+      if (isEmptyCaretLine(tail)) return tail;
+      if (tail.matches(attachmentSelector)) {
+        const line = document.createElement("div");
+        line.dataset.answerCaretLine = "";
+        line.append(document.createElement("br"));
+        editor.append(line);
+        return line;
+      }
+      tail = Array.from(tail.childNodes).findLast(node => node.nodeType === Node.ELEMENT_NODE || node.textContent);
+    }
+    return null;
+  }
 
   function safeUrl(value) {
     try {
@@ -38,7 +62,7 @@
         return node.data ? [node.data] : [];
       }
       if (node.nodeType !== Node.ELEMENT_NODE) return [];
-      if (node.hasAttribute("data-answer-upload")) return [];
+      if (node.hasAttribute("data-answer-upload") || isEmptyCaretLine(node)) return [];
       if (includeAttachments && node.dataset?.answerAttachment) {
         const { answerAttachment: id, align, width } = node.dataset;
         return [{ tag: "attachment", id, ...(align && align !== "left" ? { align } : {}),
@@ -93,7 +117,7 @@
     let started = false;
     for (const child of root.childNodes) {
       const tag = child.localName;
-      if (droppedTags.has(tag) || child.dataset?.answerAttachment || child.hasAttribute?.("data-answer-upload")) continue;
+      if (droppedTags.has(tag) || child.matches?.(attachmentSelector) || isEmptyCaretLine(child)) continue;
       const block = !preformatted && blockTags.has(tag);
       let value;
       if (child.nodeType === Node.TEXT_NODE) value = child.data;
@@ -166,6 +190,14 @@
     return range && editor.contains(range.startContainer) && editor.contains(range.endContainer) ? range.cloneRange() : null;
   }
 
+  function restoreAttachmentCaret(editor) {
+    if (selectionRange(editor)) return;
+    const line = ensureAttachmentCaret(editor);
+    if (!line) return;
+    editor.focus({ preventScroll: true });
+    window.getSelection()?.collapse(line, 0);
+  }
+
   function insertAttachment(editor, card, position) {
     const range = position && editor.contains(position.startContainer) ? position.cloneRange() : document.createRange();
     if (!editor.contains(range.startContainer)) {
@@ -174,7 +206,9 @@
     }
     const start = range.startContainer;
     const parent = start.nodeType === Node.ELEMENT_NODE ? start : start.parentElement;
-    const object = parent?.closest("[data-answer-attachment], [data-answer-upload], a");
+    const emptyLine = parent?.closest(caretLineSelector);
+    if (emptyLine && isEmptyCaretLine(emptyLine)) range.setStartBefore(emptyLine);
+    const object = parent?.closest(attachmentSelector + ", a");
     if (object && editor.contains(object)) {
       if (object === card) return range;
       range.setStartAfter(object);
@@ -183,6 +217,8 @@
     range.insertNode(card);
     range.setStartAfter(card);
     range.collapse(true);
+    const caretLine = ensureAttachmentCaret(editor);
+    if (caretLine && caretLine === card.nextSibling) range.setStart(caretLine, 0);
     return range;
   }
 
@@ -432,5 +468,7 @@
     };
   }
 
-  window.QaReportSharedComment = { read, render, bind, paste, selectionRange, insertAttachment };
+  window.QaReportSharedComment = {
+    read, render, bind, paste, selectionRange, insertAttachment, ensureAttachmentCaret, restoreAttachmentCaret,
+  };
 })();

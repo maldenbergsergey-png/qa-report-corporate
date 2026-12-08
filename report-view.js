@@ -207,6 +207,46 @@
     return { state, attach, reset() { state.qa = true; state.point = false; render(); } };
   }
 
+  function createColumnResizer(header, resize, { label = header.textContent, fromStart = () => false } = {}) {
+    const handle = element("span", "report-column-resizer");
+    handle.tabIndex = 0;
+    handle.setAttribute("role", "separator");
+    handle.setAttribute("aria-orientation", "vertical");
+    handle.setAttribute("aria-label", `Изменить ширину столбца «${label}»`);
+    handle.title = "Изменить ширину столбца";
+    handle.addEventListener("pointerdown", event => {
+      if (event.button !== 0) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const startX = event.clientX;
+      const direction = fromStart() ? -1 : 1;
+      const startWidth = header.getBoundingClientRect().width;
+      const pointerId = event.pointerId;
+      handle.setPointerCapture(pointerId);
+      const move = event => { if (event.pointerId === pointerId) resize(startWidth + direction * (event.clientX - startX)); };
+      const stop = event => {
+        if (event.pointerId !== pointerId) return;
+        handle.removeEventListener("pointermove", move);
+        handle.removeEventListener("pointerup", stop);
+        handle.removeEventListener("pointercancel", stop);
+        handle.removeEventListener("lostpointercapture", stop);
+      };
+      handle.addEventListener("pointermove", move);
+      handle.addEventListener("pointerup", stop);
+      handle.addEventListener("pointercancel", stop);
+      handle.addEventListener("lostpointercapture", stop);
+    });
+    handle.addEventListener("keydown", event => {
+      if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
+      event.preventDefault();
+      event.stopPropagation();
+      const step = event.key === "ArrowRight" ? 10 : -10;
+      resize(header.getBoundingClientRect().width + (fromStart() ? -step : step));
+    });
+    header.append(handle);
+    return handle;
+  }
+
   // Widths belong to this open view; they never change the report itself.
   function createColumnResizers(table, count, changed) {
     const widths = [];
@@ -231,42 +271,7 @@
       widths[index] = Math.max(140, Math.min(1000, next));
       changed();
     }
-    headers.forEach((header, index) => {
-      const handle = element("span", "report-column-resizer");
-      handle.tabIndex = 0;
-      handle.setAttribute("role", "separator");
-      handle.setAttribute("aria-orientation", "vertical");
-      handle.setAttribute("aria-label", `Изменить ширину столбца «${header.textContent}»`);
-      handle.title = "Изменить ширину столбца";
-      handle.addEventListener("pointerdown", event => {
-        if (event.button !== 0) return;
-        event.preventDefault();
-        event.stopPropagation();
-        const startX = event.clientX;
-        const startWidth = header.getBoundingClientRect().width;
-        const pointerId = event.pointerId;
-        handle.setPointerCapture(pointerId);
-        const move = event => { if (event.pointerId === pointerId) resize(index, startWidth + event.clientX - startX); };
-        const stop = event => {
-          if (event.pointerId !== pointerId) return;
-          handle.removeEventListener("pointermove", move);
-          handle.removeEventListener("pointerup", stop);
-          handle.removeEventListener("pointercancel", stop);
-          handle.removeEventListener("lostpointercapture", stop);
-        };
-        handle.addEventListener("pointermove", move);
-        handle.addEventListener("pointerup", stop);
-        handle.addEventListener("pointercancel", stop);
-        handle.addEventListener("lostpointercapture", stop);
-      });
-      handle.addEventListener("keydown", event => {
-        if (!["ArrowLeft", "ArrowRight"].includes(event.key)) return;
-        event.preventDefault();
-        event.stopPropagation();
-        resize(index, header.getBoundingClientRect().width + (event.key === "ArrowRight" ? 10 : -10));
-      });
-      header.append(handle);
-    });
+    headers.forEach((header, index) => createColumnResizer(header, width => resize(index, width)));
     return { widths, measureHeadings };
   }
 
@@ -1034,6 +1039,6 @@
   }
 
   root.QaReportView = { statuses, statusKey, statusMeta, statusTag, externalLink, renderOverview, createSection, createSectionHeadingObserver, syncSectionHeadings, appendStatusOptions, createEmptyState,
-    lineCountLabel, formatReportCode, createCodePreview, createPreview, createColumnPins, createColumnResizers, arrangeTableColumns, createOverviewControl,
+    lineCountLabel, formatReportCode, createCodePreview, createPreview, createColumnPins, createColumnResizer, createColumnResizers, arrangeTableColumns, createOverviewControl,
     statusFilterLabel, createOrderControl, openReportPage, followReportPage };
 })(window);

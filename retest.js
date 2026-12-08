@@ -127,7 +127,20 @@
           comment: "Разработчик не указал статус и не оставил комментарий." }, "stage");
       }
     }
-    for (const result of recorded) add(result, "tester", result.commentDocument?.length && testerFiles.get(key(result.sectionId, result.rowId)));
+    for (const result of recorded) {
+      const files = new Map(testerFiles.get(key(result.sectionId, result.rowId))?.map(file => [file.id, file]));
+      const attachments = [];
+      function collect(nodes) {
+        for (const node of nodes || []) {
+          if (node?.tag === "attachment" && files.has(node.id)) {
+            attachments.push(files.get(node.id));
+            files.delete(node.id);
+          } else if (node?.children) collect(node.children);
+        }
+      }
+      if (files.size) collect(result.commentDocument);
+      add(result, "tester", attachments);
+    }
     return points;
   }
 

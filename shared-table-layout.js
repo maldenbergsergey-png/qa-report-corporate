@@ -64,26 +64,28 @@
     return { order, widths: order.flatMap(part => widths[part]) };
   }
 
-  function retestColumns({ viewportWidth, pointPinned, qaPinned, historyPinned, showHistory, showCurrent }) {
+  function retestColumns({ viewportWidth, pointPinned, qaPinned, historyPinned, showHistory, showCurrent, historyWidth, currentWidth }) {
     const compact = viewportWidth < 620;
     const pointWidth = compact ? 48 : 64;
     const qaWidth = compact ? 106 : 126;
     // Leave room to read the scrolling columns even in the narrow table view.
     const dataSpace = Math.min(170, Math.round(viewportWidth * 0.30));
     const pinSpace = Math.max(0, viewportWidth - dataSpace - (pointPinned ? pointWidth : 0));
-    const currentWidth = showCurrent ? Math.min(310, Math.max(245, Math.round(viewportWidth * 0.19)), pinSpace) : 0;
-    const qa = { key: "qa", width: qaWidth, canPin: pinSpace - currentWidth >= qaWidth };
+    const defaultCurrentWidth = Math.min(310, Math.round(viewportWidth * 0.19));
+    const current = showCurrent ? Math.min(1000, Math.max(245, currentWidth ?? defaultCurrentWidth), pinSpace) : 0;
+    const qa = { key: "qa", width: qaWidth, canPin: pinSpace - current >= qaWidth };
     qa.pinned = qaPinned && qa.canPin;
-    const historySpace = pinSpace - currentWidth - (qa.pinned ? qaWidth : 0);
+    const historySpace = pinSpace - current - (qa.pinned ? qaWidth : 0);
     const history = { key: "previousRetest", canPin: showHistory && historySpace >= 230 };
     history.pinned = historyPinned && history.canPin;
-    const historyWidth = Math.min(280, Math.max(230, Math.round(viewportWidth * 0.18)));
-    history.width = !showHistory ? 0 : history.pinned ? Math.min(historyWidth, historySpace) : historyWidth;
+    const defaultHistoryWidth = Math.min(280, Math.round(viewportWidth * 0.18));
+    const preferredHistoryWidth = Math.min(1000, Math.max(230, historyWidth ?? defaultHistoryWidth));
+    history.width = !showHistory ? 0 : history.pinned ? Math.min(preferredHistoryWidth, historySpace) : preferredHistoryWidth;
 
     // Sticky columns form a continuous suffix. An unpinned column stays reachable through scrolling.
     const optional = [qa, history];
     const trailing = optional.filter(column => !column.pinned).concat(optional.filter(column => column.pinned),
-      { key: "current", width: currentWidth, pinned: currentWidth > 0 });
+      { key: "current", width: current, pinned: current > 0 });
     let offset = 0;
     for (const column of trailing.slice().reverse()) {
       if (!column.pinned) continue;

@@ -1,0 +1,108 @@
+const assert = require("node:assert/strict");
+const test = require("node:test");
+const browsers = require(process.env.QA_REPORT_PLAYWRIGHT || "playwright");
+const { fixture, chooseAnswerView } = require("./helpers/shared-report-server.cjs");
+
+const png = "iVBORw0KGgoAAAANSUhEUgAAAGAAAAAwCAIAAABhdOiYAAAAv0lEQVR42u3bsQqCUACFYd9CHMIhEGxqanFsrN3HcO0Fau6RaxIRCaHrRb0f/IsgF/nhnHsWs7w44AcZBQQFElSdzughiKAIgi7NNQIEEZSsIB1EEEEBBcVpnK0wIag81j3fN4aPaybUp47O2bOg+7ubQ0hB3eMZB4J2KkjElDRB/wuyfewgEXPNE+Sat4OUtB0EOyjpiL1u7RzSveYJWp8gEVPSBNlBdpCI2UF2kB0kYkqaIDtooR0E/2oQtAAfsovV0JiwXRwAAAAASUVORK5CYII=";
+
+for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || "chromium").split(",")) {
+  test("a shared retest comment with an image stays editable in " + engine, { timeout: 30000 }, async t => {
+    const f = await fixture(t, { publisherIdentity: () => ({ id: "author" }) });
+    const post = (action, body = {}) => f.json(`/${f.publication.id}/${action}`,
+      { method: "POST", body, token: f.publication.replyToken });
+    const developerComment = Array.from({ length: 21 }, (_, i) => `Шаг доработки ${i + 1}`).join("\n");
+    assert.equal((await post("answers", {
+      sectionId: "section", rowId: "row", status: "fixed", comment: developerComment, revision: 0,
+    })).status, 200);
+    for (const action of ["close-corrections", "start-retest"]) assert.equal((await post(action)).status, 200);
+    const stale = { id: "unused", sectionId: "section", rowId: "row", name: "image.png", type: "image/png", data: png };
+    assert.equal((await post("retest-files", stale)).status, 200);
+
+    const browser = await browsers[engine].launch();
+    t.after(() => browser.close());
+    const page = await browser.newPage({ viewport: { width: 1280, height: 800 }, serviceWorkers: "block" });
+    page.setDefaultTimeout(5000);
+    await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "fixture" } }));
+    const errors = [];
+    page.on("pageerror", error => errors.push(error.message));
+    const field = page.getByRole("textbox", { name: "Комментарий ретеста пункта 1.1", exact: true });
+    const status = page.getByRole("combobox", { name: "Результат ретеста пункта 1.1", exact: true });
+    const toolbar = page.getByRole("toolbar", { name: "Форматирование комментария" });
+    const attachment = field.locator("[data-answer-attachment]");
+    const thumbnails = page.locator(".retest-attachment-thumb:visible");
+    const save = () => page.waitForResponse(response => response.url().endsWith("/retest-result") && response.ok());
+    const assertFillsCell = async () => {
+      const bounds = await field.boundingBox();
+      const cell = await page.locator("td.retest-current-column").boundingBox();
+      assert.ok(Math.abs(bounds.width - cell.width) < 2, "The comment fills the column width");
+      assert.ok(Math.abs(bounds.y + bounds.height - cell.y - cell.height) < 2, "The comment reaches the bottom of the cell");
+    };
+
+    await page.goto(f.url(f.publication.replyToken));
+    await chooseAnswerView(page, "table");
+    assert.ok((await field.boundingBox()).height > 250, "A short comment fills the extra space beside a long history");
+    await assertFillsCell();
+    await field.click({ position: { x: 4, y: 4 } });
+    const imageSaved = save();
+    await field.evaluate((node, data) => {
+      const clipboardData = new DataTransfer();
+      const bytes = Uint8Array.from(atob(data), char => char.charCodeAt(0));
+      clipboardData.items.add(new File([bytes], "image.png", { type: "image/png" }));
+      node.dispatchEvent(new ClipboardEvent("paste", { clipboardData, bubbles: true, cancelable: true }));
+    }, png);
+    const { result } = await (await imageSaved).json();
+    const id = await attachment.getAttribute("data-answer-attachment");
+    assert.deepEqual(result.commentDocument, [{ tag: "attachment", id }]);
+    assert.equal(result.comment, "");
+    await thumbnails.first().waitFor();
+    assert.equal(await thumbnails.count(), 1);
+
+    await status.click();
+    await status.press("Escape");
+    await toolbar.waitFor({ state: "hidden" });
+    await field.click({ position: { x: 4, y: 4 } });
+    const textSaved = save();
+    await page.keyboard.insertText("Комментарий после скриншота");
+    assert.equal((await (await textSaved).json()).result.comment, "Комментарий после скриншота");
+    assert.equal(await attachment.count(), 1);
+
+    await page.reload();
+    await chooseAnswerView(page, "side");
+    await field.getByText("Комментарий после скриншота").waitFor();
+    assert.equal(await attachment.count(), 1);
+    assert.equal(await thumbnails.count(), 1);
+
+    await chooseAnswerView(page, "table");
+    const column = name => page.getByRole("columnheader").filter({ has: widthHandle(name) });
+    const widthHandle = name => page.getByRole("separator", { name: `Изменить ширину столбца «${name}»`, exact: true });
+    for (const name of ["История проверки", "Текущий ретест"]) {
+      const width = (await column(name).boundingBox()).width;
+      const grip = await widthHandle(name).boundingBox();
+      await page.mouse.move(grip.x + grip.width / 2, grip.y + grip.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(grip.x + grip.width / 2 - 65, grip.y + grip.height / 2, { steps: 4 });
+      await page.mouse.up();
+      assert.ok((await column(name).boundingBox()).width >= width + 64, `Drag to widen ${name}`);
+      await widthHandle(name).press("ArrowRight");
+      assert.ok((await column(name).boundingBox()).width <= width + 56, `Use the keyboard to narrow ${name}`);
+    }
+
+    await page.setViewportSize({ width: 860, height: 560 });
+    const resize = page.getByRole("separator", { name: "Изменить высоту комментария к пункту 1.1", exact: true });
+    assert.equal(await resize.isVisible(), false);
+    const before = (await field.boundingBox()).height;
+    await field.fill(Array.from({ length: 40 }, (_, i) => `Строка комментария ${i + 1}`).join("\n"));
+    await toolbar.waitFor();
+    const scrollport = page.getByRole("region", { name: "Чек-лист" });
+    assert.ok((await field.boundingBox()).height > before + 300, "A long comment expands the row");
+    assert.equal(await field.evaluate(node => node.scrollHeight <= node.clientHeight), true);
+    await scrollport.evaluate(node => { node.scrollTop = node.scrollHeight; });
+    const fieldBounds = await field.boundingBox();
+    assert.ok(fieldBounds.y + fieldBounds.height < (await toolbar.boundingBox()).y, "The bottom edge must clear the formatting toolbar");
+    await assertFillsCell();
+    if (process.env.QA_REPORT_SCREENSHOTS) {
+      await page.screenshot({ path: `${process.env.QA_REPORT_SCREENSHOTS}/retest-comment-${engine}.png` });
+    }
+    assert.deepEqual(errors, []);
+  });
+}

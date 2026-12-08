@@ -73,7 +73,7 @@
   const view = document.getElementById("report");
   const {
     statuses, statusKey, statusMeta, statusTag, externalLink, renderOverview, createSection, createSectionHeadingObserver, syncSectionHeadings,
-    lineCountLabel, formatReportCode, createCodePreview, createColumnPins, createColumnResizers, arrangeTableColumns, createOverviewControl, statusFilterLabel,
+    lineCountLabel, formatReportCode, createCodePreview, createColumnPins, createColumnResizer, createColumnResizers, arrangeTableColumns, createOverviewControl, statusFilterLabel,
   } = window.QaReportView;
   const order = window.QaReportView.createOrderControl(document.getElementById("report-order"), updateVisibility);
   const saveIndicator = document.getElementById("saveState");
@@ -114,6 +114,9 @@
   }
   document.addEventListener("focusout", event => endCommentEditOutside(event.relatedTarget));
   document.addEventListener("pointerdown", event => endCommentEditOutside(event.target));
+  view.addEventListener("click", event => {
+    if (event.target.matches(".answer-comment-input")) commentTools.restoreAttachmentCaret(event.target);
+  });
   document.addEventListener("visibilitychange", () => {
     if (document.hidden) finishActiveComment?.();
   });
@@ -263,10 +266,12 @@
   const overlayObserver = new ResizeObserver(() => {
     const margin = parseFloat(getComputedStyle(toolbar).marginTop) || 0;
     view.style.setProperty("--toolbar-overlap", `${toolbar.offsetHeight + margin}px`);
+    view.style.setProperty("--comment-toolbar-height", `${commentToolbar.offsetHeight}px`);
     const overviewHeight = document.getElementById("report-overview").offsetHeight;
     if (overviewHeight) view.style.setProperty("--overview-overlap", `${overviewHeight}px`);
   });
   overlayObserver.observe(toolbar);
+  overlayObserver.observe(commentToolbar);
   overlayObserver.observe(document.getElementById("report-overview"));
   const contentViewport = document.querySelector(".report-content");
   const answerStatusControl = "select:not([hidden]), .field-select-trigger";
@@ -426,17 +431,20 @@
   });
   let reportLayoutKey;
   let sectionLayouts = [];
+  const retestColumnWidths = {};
   const pins = createColumnPins(view, syncReportLayout, {
     previousRetest: [".retest-history-column", Retest.historyLabel],
   });
   function layoutRetestTables(viewportWidth) {
-    const key = JSON.stringify([viewportWidth, answerView, pins.state, sections.map(section => [section.element.hidden || section.frame.hidden, section.columnSizing.widths])]);
+    const key = JSON.stringify([viewportWidth, answerView, pins.state, retestColumnWidths,
+      sections.map(section => [section.element.hidden || section.frame.hidden, section.columnSizing.widths])]);
     if (key === reportLayoutKey) return;
     reportLayoutKey = key;
     const { pointWidth, dataMinWidth, trailing } = window.QaReportSharedTableLayout.retestColumns({
       viewportWidth, pointPinned: pins.state.point, qaPinned: pins.state.qa, historyPinned: pins.state.previousRetest,
       showHistory: answerView === "table" && hasWorkflowHistory(),
       showCurrent: answerView === "table" && showCurrentWork(),
+      historyWidth: retestColumnWidths.history, currentWidth: retestColumnWidths.current,
     });
     const firstPinned = trailing.find(column => column.pinned);
     view.style.setProperty("--retest-pinned-width", `${firstPinned ? firstPinned.width + firstPinned.offset : 0}px`);
@@ -500,6 +508,14 @@
         button.setAttribute("aria-label", button.title);
       }
     }
+  }
+
+  function resizeRetestColumn(header, key, label) {
+    const handle = createColumnResizer(header, width => {
+      retestColumnWidths[key] = width;
+      syncReportLayout();
+    }, { label, fromStart: () => header.hasAttribute("data-retest-pin-end") });
+    handle.classList.add("retest-column-resizer");
   }
 
   function syncReportLayout() {
@@ -1430,6 +1446,7 @@
       for (const file of unplaced.values()) target.append(answerAttachment(file, null, { editor }));
     }
     target.append(...uploading);
+    if (editor) commentTools.ensureAttachmentCaret(editor);
   }
 
   function readFileData(file) {
@@ -1537,7 +1554,7 @@
             if (![...comment.querySelectorAll("[data-answer-attachment]")].some(card => card.dataset.answerAttachment === file.id)) {
               const card = answerAttachment(file, null, { editor: comment });
               if (comment.contains(entry.item)) entry.item.replaceWith(card);
-              else comment.append(card);
+              else commentTools.insertAttachment(comment, card);
             }
             pending.delete(entry.id);
             entry.item.remove();
@@ -3366,7 +3383,12 @@
           header.append(heading);
         }
         const historyHeading = head.querySelector(".retest-history-column .report-column-heading");
-        if (historyHeading) addTimelineSort(historyHeading);
+        if (historyHeading) {
+          addTimelineSort(historyHeading);
+          resizeRetestColumn(historyHeading.parentElement, "history", Retest.historyLabel);
+        }
+        const currentHeader = head.querySelector(".retest-current-column");
+        if (isRetest()) resizeRetestColumn(currentHeader, "current", currentHeader.textContent);
       }
       const frame = table.parentElement;
       if (workflow) {

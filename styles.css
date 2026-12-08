@@ -1741,6 +1741,10 @@ body.focus-mode-active .floating-help-button {
   z-index: 140;
 }
 
+#publishProgressModal:not([hidden]) ~ #confirmModal {
+  z-index: 141;
+}
+
 .publish-progress-modal {
   grid-template-rows: auto minmax(0, 1fr) auto;
   width: min(560px, 94vw);

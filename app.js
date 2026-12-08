@@ -5131,6 +5131,10 @@ async function uploadPendingImages(settings, issue, options = {}) {
     clearPending(draft);
     const changes = reuse.bindings(entries);
     reuse.apply(draft, changes); reuse.applyRoot(elements.introEditor, changes); reuse.applyRoot(elements.sections, changes);
+    // Keep confirmed Jira metadata out of the published point edit comparison.
+    if (publishedEditGuard?.before && publishedEditGuard.reportId === publication.reportId) {
+      reuse.apply({ sections: publishedEditGuard.before.sections }, changes);
+    }
     // Confirmed uploads are external facts, not an undoable edit. Only patch
     // matching bytes/source keys in snapshots for this report and target task.
     const preserve = serialized => {

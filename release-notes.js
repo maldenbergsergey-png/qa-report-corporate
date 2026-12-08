@@ -1,5 +1,15 @@
 window.QaReportReleases = [
   {
+    version: "0.47.1", date: "2026-12-08",
+    changes: {
+      new: [],
+      improvements: [],
+      fixes: [
+        "Публикация в Jira больше не зависает на «Проверяем вложения…», если отчёт повторно использует файл из задачи.",
+      ],
+    }
+  },
+  {
     version: "0.47.0", date: "2026-12-07",
     changes: {
       new: [],

@@ -322,6 +322,12 @@ async function main() {
   assert.equal((await sources()).length, 27);
   assert.equal((await sources()).every(asset => asset.id && !asset.hash && !asset.issueUrl), true);
   assert.equal(await page.evaluate(() => Boolean(currentJiraPublication())), true);
+  const sharedPublicationId = 'a'.repeat(32);
+  await page.evaluate(id => {
+    rememberSharedPublication(draft.reportId, { id, replyToken: 'r'.repeat(43), ownerToken: 'o'.repeat(43),
+      createdAt: new Date().toISOString(), publishedPoints: [JSON.stringify(['reuse-section', 'reuse-row'])] });
+  }, sharedPublicationId);
+  assert.ok(await page.evaluate(() => publishedEditGuard.before && publishedEditGuard.points.size));
   const beforeRecovery = downloads; const beforeManifest = manifests;
   await publish();
   assert.equal(uploads, 33, 'All 27 previously published files must be recovered without new uploads');
@@ -329,6 +335,18 @@ async function main() {
   assert.equal(downloads, beforeRecovery, 'Legacy recovery must not download any Jira files');
   assert.equal(manifests - beforeManifest, 1, '27 files need only one metadata request');
   assert.equal(await page.locator('#publishAttachmentSummary').textContent(), 'Используем повторно: 27 · Загрузим: 0');
+  const publishedCell = page.locator('tr[data-row-id="reuse-row"] .cell-editor[data-column-id="check"]');
+  await publishedCell.fill('Правка опубликованного пункта');
+  await page.locator('#confirmModal').waitFor();
+  await page.evaluate(() => openPublishProgress());
+  await page.locator('#cancelConfirmButton').click();
+  await page.evaluate(() => closePublishProgress());
+  assert.match(await publishedCell.innerText(), /Вложения/);
+  assert.equal((await sources()).length, 27, 'Cancelling a real edit preserves the confirmed bindings');
+  await page.evaluate(id => {
+    localStorage.removeItem(sharedReportPrefix(draft.reportId) + id);
+    resetPublishedEditGuard();
+  }, sharedPublicationId);
   // Removing every HTML source attribute still recovers from the small saved index.
   await page.evaluate(async () => {
     for (const node of document.querySelectorAll('.cell-file[data-attachment-id]')) {

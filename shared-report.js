@@ -2753,12 +2753,15 @@
         finally { trigger.removeAttribute("aria-busy"); }
         if (document.activeElement !== trigger || !trigger.getClientRects().length) return;
       }
-      const open = () => {
-        if (editorPath?.startsWith("/cloud-report/")) window.QaReportView.openReportPage(location.origin + editorPath);
-        else openInEditor(editorPath);
-      };
-      const item = available ? ["eye", "Открыть чек-лист", open] : ["copy", "Скопировать в редактор", open];
-      showActionMenu(trigger, [item], "Действия с чек-листом");
+      const items = [];
+      if (available) {
+        items.push(["eye", "Открыть чек-лист", () => {
+          if (editorPath.startsWith("/cloud-report/")) window.QaReportView.openReportPage(location.origin + editorPath);
+          else openInEditor(editorPath);
+        }]);
+      }
+      items.push(["copy", "Скопировать в редактор", () => openInEditor(available ? undefined : editorPath)]);
+      showActionMenu(trigger, items, "Действия с чек-листом");
     });
     return trigger;
   }

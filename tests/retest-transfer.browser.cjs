@@ -75,7 +75,7 @@ async function main() {
     await editorMenu.press("Enter");
     await openChecklistItem.waitFor();
     assert.equal(await editorMenu.getAttribute("aria-expanded"), "true");
-    assert.equal(await copyButton.count(), 0);
+    assert.ok(await copyButton.isVisible());
     await page.keyboard.press("Escape");
     assert.equal(await editorMenu.getAttribute("aria-expanded"), "false");
     assert.equal(await editorMenu.evaluate(trigger => trigger === document.activeElement), true);
@@ -429,21 +429,29 @@ async function main() {
     await openChecklistItem.click();
     await page.waitForURL(recoveredUrl);
 
-    // The copy action uses the published checklist even without an author account or an original editor path.
-    const originalStatus = verified.status;
-    report.workflow = undefined;
-    await page.goto(sharedUrl);
-    await editorMenu.click();
-    await copyButton.waitFor();
-    const openingCopy = page.waitForRequest(request => new URL(request.url()).pathname === "/report/from-link");
-    await copyButton.click();
-    assert.equal((await openingCopy).url(), `${origin}/report/from-link?sharedCopy=${id}`);
-    await confirmation.getByRole("button", { name: "Создать копию" }).click();
-    await page.getByText("Копия чек-листа открыта в редакторе.", { exact: true }).waitFor();
-    assert.notEqual(page.url(), recoveredUrl);
-    assert.equal(await status(verified).inputValue(), originalStatus);
-    assert.equal(await rowHistory.count(), 0);
-    assert.equal(await page.evaluate(async () => (await getAllReports()).length), 3);
+    // Both a linked report and an older report without an editor path can create independent copies.
+    const openedUrls = new Set([recoveredUrl]);
+    for (const linked of [true, false]) {
+      if (!linked) report.workflow = undefined;
+      await page.goto(sharedUrl);
+      await editorMenu.click();
+      await copyButton.waitFor();
+      assert.equal(await openChecklistItem.count(), Number(linked));
+      const openingCopy = page.waitForRequest(request => new URL(request.url()).pathname === "/report/from-link");
+      await copyButton.click();
+      assert.equal((await openingCopy).url(), `${origin}/report/from-link?sharedCopy=${id}`);
+      await confirmation.getByRole("button", { name: "Создать копию" }).click();
+      await page.getByText("Копия чек-листа открыта в редакторе.", { exact: true }).waitFor();
+      assert.ok(!openedUrls.has(page.url()));
+      openedUrls.add(page.url());
+      assert.equal(await status(verified).inputValue(), verified.status);
+      assert.equal(await rowHistory.count(), 0);
+    }
+    assert.equal(await page.evaluate(async () => (await getAllReports()).length), 4);
+    await page.goto(recoveredUrl);
+    const historyComment = rowHistory.getByText("Восстановленный ретест");
+    await historyComment.waitFor();
+    assert.equal(await status(verified).inputValue(), "OK");
     assert.ok(downloads.every(value => value === "Bearer " + token));
 
     assert.deepEqual(errors, []);

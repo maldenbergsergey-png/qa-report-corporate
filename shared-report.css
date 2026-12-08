@@ -145,8 +145,35 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 
 .access-label { color: var(--muted); font-size: .79rem; }
 #shared-mcp-open { white-space: nowrap; font-size: .8rem; }
-#report .report-copy-button { font-size: .8rem; }
-#report .report-source-link + .report-copy-button { margin-block-start: 5px; }
+#report .report-editor-trigger {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 24px;
+  padding: 0 2px;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--accent);
+  font: inherit;
+  white-space: nowrap;
+  text-decoration: underline;
+  text-underline-offset: .15em;
+}
+#report .report-editor-trigger:hover { background: var(--surface-subtle); }
+#report .report-editor-trigger:active { background: var(--ui-pressed); }
+#report .report-editor-trigger svg {
+  width: 14px;
+  height: 14px;
+  flex: none;
+  color: var(--muted);
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 2;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+#report .report-editor-trigger[aria-expanded="true"] svg { transform: rotate(180deg); }
 .toolbar .save-state { position: relative; display: grid; flex: 0 0 20px; height: 20px; place-items: center; border-radius: 50%; }
 .toolbar .save-dot {
   width: 12px;
@@ -569,6 +596,7 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
   text-align: start;
 }
 .answer-attachment-menu button:is(:hover, :focus-visible) { background: var(--surface-subtle); }
+.report-editor-menu button { min-height: 34px; padding: 6px 9px; font-size: .85rem; }
 .answer-attachment-menu svg { flex: 0 0 16px; }
 .answer-attachment-editor .file-unavailable { padding-inline-end: 84px; }
 .answer-attachment-editor .answer-upload-preview {

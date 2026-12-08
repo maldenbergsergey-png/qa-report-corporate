@@ -68,7 +68,17 @@ async function main() {
       report.workflow.phase = "finished";
       return route.fulfill({ json: { ok: true } });
     });
+    const editorMenu = page.getByRole("button", { name: "В редактор", exact: true });
+    const openChecklistItem = page.getByRole("button", { name: "Открыть чек-лист", exact: true });
+    const copyButton = page.getByRole("button", { name: "Скопировать в редактор", exact: true });
     await page.goto(`${origin}/shared-report/${id}#${token}`);
+    await editorMenu.press("Enter");
+    await openChecklistItem.waitFor();
+    assert.equal(await editorMenu.getAttribute("aria-expanded"), "true");
+    assert.equal(await copyButton.count(), 0);
+    await page.keyboard.press("Escape");
+    assert.equal(await editorMenu.getAttribute("aria-expanded"), "false");
+    assert.equal(await editorMenu.evaluate(trigger => trigger === document.activeElement), true);
     await page.locator("#workflow-action").click();
     await page.locator('#decision input[value="success"]').check();
     await page.locator('#decision button[value="accept"]').click();
@@ -361,7 +371,23 @@ async function main() {
     const sharedUrl = `${origin}/shared-report/${id}#${token}`;
     const transfer = page.getByRole("button", { name: "Перенести результаты", exact: true });
     const restore = confirmation.getByRole("button", { name: "Восстановить и перенести" });
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(sharedUrl);
+    await editorMenu.waitFor();
+    assert.equal(await copyButton.count(), 0);
+    await editorMenu.click();
+    await copyButton.waitFor();
+    assert.equal(await openChecklistItem.count(), 0);
+    assert.ok(await copyButton.evaluate(node => {
+      const item = node.getBoundingClientRect();
+      return node.contains(document.elementFromPoint(item.left + item.width / 2, item.top + item.height / 2));
+    }), "The dropdown must be visible outside the overview's scroll frame");
+    await editorMenu.click();
+    await copyButton.waitFor({ state: "hidden" });
+    await editorMenu.click();
+    await copyButton.click();
+    await confirmation.getByRole("heading", { name: "Восстановить чек-лист?" }).waitFor();
+    await confirmation.getByRole("button", { name: "Отмена", exact: true }).click();
     await transfer.click();
     await restore.waitFor();
     await confirmation.getByRole("button", { name: "Отмена", exact: true }).click();
@@ -399,15 +425,16 @@ async function main() {
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.goto(sharedUrl);
-    await page.getByRole("link", { name: "В редактор", exact: true }).click();
+    await editorMenu.click();
+    await openChecklistItem.click();
     await page.waitForURL(recoveredUrl);
 
     // The copy action uses the published checklist even without an author account or an original editor path.
     const originalStatus = verified.status;
     report.workflow = undefined;
     await page.goto(sharedUrl);
-    const copyButton = page.getByRole("button", { name: "Скопировать в редактор" });
-    if (!await copyButton.isVisible()) await page.locator("#report-overview-toggle").click();
+    await editorMenu.click();
+    await copyButton.waitFor();
     const openingCopy = page.waitForRequest(request => new URL(request.url()).pathname === "/report/from-link");
     await copyButton.click();
     assert.equal((await openingCopy).url(), `${origin}/report/from-link?sharedCopy=${id}`);

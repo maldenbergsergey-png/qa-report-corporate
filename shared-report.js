@@ -1063,49 +1063,58 @@
     return [element("span", "file-type-badge", extension), body];
   }
 
-  const attachmentMenu = element("div", "answer-attachment-menu");
-  attachmentMenu.id = "answer-attachment-menu";
-  attachmentMenu.setAttribute("popover", "auto");
-  attachmentMenu.setAttribute("role", "group");
-  attachmentMenu.setAttribute("aria-label", "Действия с вложением");
-  document.body.append(attachmentMenu);
-  let attachmentMenuTrigger;
-  attachmentMenu.addEventListener("beforetoggle", event => {
-    if (event.newState === "closed") attachmentMenuTrigger?.setAttribute("aria-expanded", "false");
+  const actionMenu = element("div", "answer-attachment-menu");
+  actionMenu.id = "answer-attachment-menu";
+  actionMenu.setAttribute("popover", "auto");
+  actionMenu.setAttribute("role", "group");
+  actionMenu.setAttribute("aria-label", "Действия с вложением");
+  document.body.append(actionMenu);
+  let actionMenuTrigger;
+  actionMenu.addEventListener("beforetoggle", event => {
+    if (event.newState === "closed") actionMenuTrigger?.setAttribute("aria-expanded", "false");
   });
 
-  function showAttachmentMenu(trigger, items) {
-    const wasOpen = attachmentMenuTrigger === trigger && attachmentMenu.matches(":popover-open");
-    attachmentMenu.hidePopover();
+  actionMenu.addEventListener("keydown", event => {
+    if (event.key !== "Escape") return;
+    event.preventDefault();
+    actionMenu.hidePopover();
+    actionMenuTrigger?.focus({ preventScroll: true });
+  });
+
+  function showActionMenu(trigger, items, label = "Действия с вложением") {
+    const wasOpen = actionMenuTrigger === trigger && actionMenu.matches(":popover-open");
+    actionMenu.hidePopover();
     if (wasOpen) return;
-    attachmentMenuTrigger = trigger;
-    attachmentMenu.replaceChildren(...items.map(([icon, label, action]) => {
+    actionMenuTrigger = trigger;
+    actionMenu.setAttribute("aria-label", label);
+    actionMenu.classList.toggle("report-editor-menu", trigger.classList.contains("report-editor-trigger"));
+    actionMenu.replaceChildren(...items.map(([icon, label, action]) => {
       const control = button(label);
       control.prepend(objectIcon(icon));
       control.addEventListener("click", () => {
-        attachmentMenu.hidePopover();
+        actionMenu.hidePopover();
         trigger.focus({ preventScroll: true });
         action();
       });
       return control;
     }));
-    attachmentMenu.showPopover();
+    actionMenu.showPopover();
     trigger.setAttribute("aria-expanded", "true");
     const anchor = trigger.getBoundingClientRect();
     const { clientWidth, clientHeight } = document.documentElement;
-    const left = Math.max(8, Math.min(anchor.right - attachmentMenu.offsetWidth, clientWidth - attachmentMenu.offsetWidth - 8));
+    const left = Math.max(8, Math.min(anchor.right - actionMenu.offsetWidth, clientWidth - actionMenu.offsetWidth - 8));
     const below = anchor.bottom + 6;
-    const placeAbove = below + attachmentMenu.offsetHeight > clientHeight - 8;
-    attachmentMenu.dataset.popupSide = placeAbove ? "above" : "below";
-    attachmentMenu.style.left = `${left}px`;
-    attachmentMenu.style.top = `${placeAbove ? Math.max(8, anchor.top - attachmentMenu.offsetHeight - 6) : below}px`;
-    attachmentMenu.firstElementChild.focus({ preventScroll: true });
+    const placeAbove = below + actionMenu.offsetHeight > clientHeight - 8;
+    actionMenu.dataset.popupSide = placeAbove ? "above" : "below";
+    actionMenu.style.left = `${left}px`;
+    actionMenu.style.top = `${placeAbove ? Math.max(8, anchor.top - actionMenu.offsetHeight - 6) : below}px`;
+    actionMenu.firstElementChild.focus({ preventScroll: true });
   }
 
   window.addEventListener("scroll", event => {
-    if (event.target !== attachmentMenu) attachmentMenu.hidePopover();
+    if (event.target !== actionMenu) actionMenu.hidePopover();
   }, { capture: true, passive: true });
-  window.addEventListener("resize", () => attachmentMenu.hidePopover());
+  window.addEventListener("resize", () => actionMenu.hidePopover());
 
   function applyAnswerImageLayout(item, { align = "left", width } = {}) {
     item.dataset.align = align;
@@ -1148,7 +1157,7 @@
     handle.addEventListener("pointerdown", event => {
       if (event.button !== 0 || drag || !item.clientWidth) return;
       event.preventDefault();
-      attachmentMenu.hidePopover();
+      actionMenu.hidePopover();
       const direction = item.dataset.align === "right" ? -1 : item.dataset.align === "center" ? 2 : 1;
       const width = measuredWidth();
       drag = { id: event.pointerId, start: event.clientX, width, previous: item.dataset.width, scale: direction * 100 / item.clientWidth };
@@ -1451,9 +1460,9 @@
           }]),
         ["stretch", "По ширине ячейки", fullWidth],
       ] : [["eye", "Просмотреть файл", openPreview], ["download", "Скачать файл", download]];
-      showAttachmentMenu(more, items);
+      showActionMenu(more, items);
     });
-    more.setAttribute("aria-controls", attachmentMenu.id);
+    more.setAttribute("aria-controls", actionMenu.id);
     more.setAttribute("aria-expanded", "false");
     actions.append(copy, remove, more);
     item.addEventListener("keydown", event => {
@@ -2683,6 +2692,77 @@
     }
   }
 
+  function hasLocalChecklist(publicId) {
+    let recoveredId;
+    try {
+      const current = JSON.parse(localStorage.getItem("qa-report-editor-draft-v2") || "null");
+      if (current?.publicId === publicId) return Promise.resolve(true);
+      if (!workflow?.archived) recoveredId = localStorage.getItem("qa-shared-recovery:" + reportId);
+    } catch {}
+
+    // Inspect the editor's existing store without creating or migrating it.
+    return new Promise((resolve, reject) => {
+      const request = indexedDB.open("qa-report-editor");
+      request.onupgradeneeded = () => {
+        request.transaction.abort();
+        resolve(false);
+      };
+      request.onerror = () => reject(request.error);
+      request.onblocked = () => reject(new Error("Checklist storage unavailable"));
+      request.onsuccess = () => {
+        const database = request.result;
+        if (!database.objectStoreNames.contains("reports")) {
+          database.close();
+          resolve(false);
+          return;
+        }
+        const transaction = database.transaction("reports");
+        const cursorRequest = transaction.objectStore("reports").openCursor();
+        transaction.oncomplete = () => database.close();
+        transaction.onabort = () => { database.close(); reject(transaction.error); };
+        cursorRequest.onsuccess = () => {
+          const cursor = cursorRequest.result;
+          if (!cursor) { resolve(false); return; }
+          const record = cursor.value;
+          if (record.document && (record.id === recoveredId || (record.publicId || record.document.publicId) === publicId)) {
+            resolve(true);
+          } else cursor.continue();
+        };
+      };
+    });
+  }
+
+  function checklistEditorAction(editorPath) {
+    const trigger = button("В редактор", "report-editor-trigger");
+    trigger.setAttribute("aria-controls", actionMenu.id);
+    trigger.setAttribute("aria-expanded", "false");
+    const chevron = objectIcon("chevron-down");
+    trigger.append(chevron);
+    const publicId = /^\/report\/([a-f0-9]{7,8})$/.exec(editorPath)?.[1];
+    const menuIsOpen = () => actionMenuTrigger === trigger && actionMenu.matches(":popover-open");
+    let closeOnClick = false;
+    trigger.addEventListener("pointerdown", () => { closeOnClick = menuIsOpen(); });
+    trigger.addEventListener("click", async event => {
+      if (menuIsOpen() || (event.detail && closeOnClick)) { actionMenu.hidePopover(); return; }
+      if (trigger.hasAttribute("aria-busy")) return;
+      let available = Boolean(editorPath);
+      if (publicId) {
+        trigger.focus({ preventScroll: true });
+        trigger.setAttribute("aria-busy", "true");
+        try { available = await hasLocalChecklist(publicId); } catch {}
+        finally { trigger.removeAttribute("aria-busy"); }
+        if (document.activeElement !== trigger || !trigger.getClientRects().length) return;
+      }
+      const open = () => {
+        if (editorPath?.startsWith("/cloud-report/")) window.QaReportView.openReportPage(location.origin + editorPath);
+        else openInEditor(editorPath);
+      };
+      const item = available ? ["eye", "Открыть чек-лист", open] : ["copy", "Скопировать в редактор", open];
+      showActionMenu(trigger, [item], "Действия с чек-листом");
+    });
+    return trigger;
+  }
+
   function confirmStage(title, text, action, cancelText = action ? "Отмена" : "Закрыть") {
     const dialog = document.getElementById("workflow-dialog");
     dialog.querySelector("h2").textContent = title;
@@ -3604,17 +3684,10 @@
     for (const file of report.files || []) files.set(file.id, file);
     for (const answer of report.answers || []) answers.set(answerKey(answer.sectionId, answer.rowId), answer);
     for (const file of report.answerFiles || []) rememberAnswerFile(file);
-    const editorPath = report.workflow?.editorPath;
     renderOverview(document.getElementById("report-overview"), {
       ...report, published: report.createdAt && formatDate(report.createdAt),
       updated: formatDate(report.updatedAt || "") || "—",
-      sourceReportUrl: editorPath && location.origin + editorPath,
-      openSourceReport: /^\/report\/[a-f0-9]{7,8}$/.test(editorPath) ? event => {
-        if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-        event.preventDefault();
-        openInEditor(editorPath);
-      } : undefined,
-      copyReport: () => openInEditor(),
+      checklistAction: checklistEditorAction(report.workflow?.editorPath),
     }, target => {
       const content = report.intro;
       const hasText = content?.text?.trim() || content?.fragments?.some(fragment => fragment.text?.trim() || fragment.type === "link");

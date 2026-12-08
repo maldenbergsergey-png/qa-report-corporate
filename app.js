@@ -1480,7 +1480,8 @@ async function getAllReports() {
 function routeChecklistPublicId() {
   const pathMatch = window.location.pathname.match(/^\/report\/([a-f0-9]{7,8})$/i);
   const hashMatch = window.location.hash.match(/^#\/checklists\/([a-f0-9]{7,8})$/i);
-  return normalizePublicId(pathMatch?.[1] || hashMatch?.[1] || "");
+  const source = window.location.pathname === "/report/from-link" ? new URLSearchParams(window.location.search).get("source") : "";
+  return normalizePublicId(pathMatch?.[1] || hashMatch?.[1] || (/^[a-f0-9]{7,8}$/.test(source) ? source : ""));
 }
 
 function updateChecklistUrl(publicId = draft.publicId, { replace = true } = {}) {
@@ -1494,11 +1495,11 @@ function updateChecklistUrl(publicId = draft.publicId, { replace = true } = {}) 
 }
 
 async function findLocalReportByPublicId(publicId) {
-  const reports = await getAllReports().catch(() => []);
+  const reports = await getAllReports();
   return reports.find((report) => normalizePublicId(report.publicId || report.document?.publicId) === publicId) || null;
 }
 
-async function openReportFromRoute() {
+async function openReportFromRoute({ sharedHandoff = false } = {}) {
   if (window.QaReportCloud.routeId()) return;
   const location = readDraftLocation();
   const publicId = routeChecklistPublicId() || (isNewerDraft(location) ? location?.publicId : "");
@@ -1509,16 +1510,24 @@ async function openReportFromRoute() {
   // Черновик из localStorage загружается синхронно до IndexedDB. При быстром
   // обновлении страницы запись истории могла ещё не успеть сохраниться, но
   // совпадающий publicId уже однозначно указывает на открытый чек-лист.
-  if (normalizePublicId(draft.publicId) === publicId && !isNewerDraft(location)) return;
-  try {
-    const localReport = location?.publicId === publicId
-      ? await getReportRecord(location.reportId) : await findLocalReportByPublicId(publicId);
-    const fullReport = localReport;
-    if (!fullReport?.document) throw new Error("not-found");
-    applyDraftLocally(fullReport.document, { status: "Сохранено" });
-  } catch {
-    if (!new URLSearchParams(window.location.search).has("retest")) showToast("Чек-лист по ссылке не найден. Можно создать новый.");
+  if (normalizePublicId(draft.publicId) === publicId && !isNewerDraft(location)) {
+    if (sharedHandoff) updateChecklistUrl(draft.publicId);
+    return true;
   }
+  try {
+    const recent = location?.publicId === publicId && await getReportRecord(location.reportId);
+    const saved = recent || await findLocalReportByPublicId(publicId);
+    const cached = sharedHandoff && readStoredDraft({ normalize: false });
+    const snapshot = saved?.document || (normalizePublicId(cached?.publicId) === publicId && cached);
+    if (snapshot) {
+      applyDraftLocally(snapshot, { status: "Сохранено" });
+      return true;
+    }
+  } catch (error) {
+    if (sharedHandoff) throw error;
+  }
+  if (!sharedHandoff) showToast("Чек-лист по ссылке не найден. Можно создать новый.");
+  return false;
 }
 
 function historyTimestamp(report, field) {
@@ -9704,8 +9713,200 @@ function retestFingerprint(row, columns) {
   return QaReportHistory.contentFingerprint({ cells: columns.map(column => [column.id, htmlToSpreadsheetText(row.cells[column.id] || "")]) });
 }
 
-// Keep the link credential out of editor URLs, history entries and exported documents.
-const incomingRetestId = new URL(location.href).searchParams.get("retest");
+// Keep link credentials in the current tab, out of editor URLs and local documents.
+const editorHandoff = new URLSearchParams(location.search);
+const incomingRetestId = editorHandoff.get("retest") || "";
+const incomingSharedCopyId = editorHandoff.get("sharedCopy") || "";
+const incomingLocalSource = routeChecklistPublicId();
+
+function takeSharedHandoff(key, id) {
+  const raw = sessionStorage.getItem(key);
+  if (!raw) return null;
+  sessionStorage.removeItem(key);
+  const handoff = JSON.parse(raw);
+  return handoff?.id === id && typeof handoff.token === "string" && /^[A-Za-z0-9_-]{43}$/.test(handoff.token) ? handoff : null;
+}
+
+function sharedCopyContent(content, files) {
+  const container = document.createElement("div");
+  const remaining = new Set(content?.attachments || []);
+  const appendFile = (target, id) => {
+    if (!files.has(id)) return;
+    remaining.delete(id);
+    target.insertAdjacentHTML("beforeend", files.get(id));
+  };
+  const format = window.QaReportTextFormat;
+  const appendFragments = (target, fragments, rich = false) => {
+    for (const { type, text, tag, children, href, styles, language, id } of fragments) {
+      if (type === "text") {
+        if (rich) target.append(text);
+        else target.insertAdjacentHTML("beforeend", textToEditorHtml(text));
+      } else if (type === "attachment") appendFile(target, id);
+      else if (type === "code") target.insertAdjacentHTML("beforeend", codeSnippetHtml(language, text));
+      else if (type === "rich-text") appendFragments(target, children, true);
+      else if (type === "link") target.append(window.QaReportView.externalLink(href, text) || text);
+      else if (type === "inline-code") {
+        const code = document.createElement("code");
+        code.textContent = text;
+        target.append(code);
+      } else if (type === "element" && format.tags.has(tag)) {
+        const node = tag === "a" ? window.QaReportView.externalLink(href, "") : document.createElement(tag);
+        if (node) {
+          format.applyStyles(node, format.normalizeStyles(styles));
+          appendFragments(node, children, true);
+          target.append(node);
+        } else appendFragments(target, children, true);
+      }
+    }
+  };
+  if (content?.fragments?.length) appendFragments(container, content.fragments);
+  else container.innerHTML = textToEditorHtml(content?.text);
+  for (const id of remaining) appendFile(container, id);
+  for (const paragraph of container.querySelectorAll("p:has(figure)")) {
+    const block = document.createElement("div");
+    block.style.cssText = paragraph.style.cssText;
+    block.append(...paragraph.childNodes);
+    paragraph.replaceWith(block);
+  }
+  return container.innerHTML;
+}
+
+async function buildSharedChecklist(report, handoff) {
+  const attachments = report.files || [];
+  const pending = attachments.find(file => file.pending);
+  if (pending) throw new Error(`«${pending.name}» ещё загружается в публикацию. Повторите после завершения загрузки.`);
+  const files = new Map();
+  if (attachments.length) showToast("Копируем вложения отчёта…", 60000);
+  const round = handoff.round && report.workflow?.archived ? "?round=" + handoff.round : "";
+  for (const file of attachments) {
+    try {
+      const blob = await requestSharedReport(`/${handoff.id}/files/${encodeURIComponent(file.id)}${round}`, {
+        method: "GET", token: handoff.token, binary: true, timeout: 60000,
+      });
+      if (blob.size !== file.size) throw new Error("Размер вложения изменился.");
+      const type = file.type || "application/octet-stream";
+      const url = await window.QaReportAttachments.dataUrl(blob.slice(0, blob.size, type));
+      files.set(file.id, window.QaReportAttachments.render({ ...file, id: crypto.randomUUID(), type, dataUrl: url }));
+    } catch {
+      throw new Error(`Не удалось загрузить «${file.name}». Повторите копирование из отчёта по ссылке.`);
+    }
+  }
+  const snapshotStatus = (value, fallback) => {
+    const status = window.QaReportView.statusKey(value);
+    return Object.hasOwn(STATUS_META, status) ? status : fallback;
+  };
+  const sections = report.sections.map(section => {
+    const numberedTitle = /^(\d+(?:\.\d+)*)\. (.+)$/.exec(section.title);
+    const columns = section.columns.map(({ id, label, type }) => ({ id, title: label, ...(type === "tags" && { type }) }));
+    return {
+      id: section.id, title: numberedTitle?.[2] ?? section.title, manualNumber: numberedTitle?.[1] ?? "", columns,
+      rows: section.rows.map(row => ({
+        id: row.id, manualNumber: row.number, status: snapshotStatus(row.status, "НЕ ПРОВЕРЕНО"),
+        cells: Object.fromEntries(columns.map(({ id }) => [id, sharedCopyContent(row.cells[id], files)])),
+        bugs: (row.bugs || []).flatMap(bug => {
+          const link = window.QaReportTrackerLinks.parse(bug.issueUrl);
+          return link ? [{ key: bug.key || link.key, issueUrl: link.issueUrl, provider: link.provider }] : [];
+        }),
+      })),
+    };
+  });
+  return createBlankChecklist({
+    issueUrl: report.issueUrl, taskInfo: report.taskInfo, reportTitle: report.title, environment: report.environment,
+    overallStatus: snapshotStatus(report.overallStatus, ""), intro: sharedCopyContent(report.intro, files),
+    numberingMode: "manual", sectionNumberingMode: "manual", sections,
+    revision: 1, updatedAt: new Date().toISOString(), lastSavedBy: tabId, lastSavedClientId: reportClientId,
+  });
+}
+
+function sharedRecoveryKey(id) {
+  return "qa-shared-recovery:" + id;
+}
+
+async function openRecoveredChecklist(id) {
+  let reportId;
+  try { reportId = localStorage.getItem(sharedRecoveryKey(id)); } catch {}
+  if (!reportId) return null;
+  const saved = await getReportRecord(reportId);
+  if (!saved?.document) return null;
+  applyDraftLocally(saved.document);
+  return reportId;
+}
+
+async function recoverSharedChecklist(report, handoff, options) {
+  const openOrRestore = async () => {
+    const restoredId = !report.workflow?.archived && await openRecoveredChecklist(handoff.id);
+    if (restoredId) return restoredId;
+    await saveSharedChecklist(report, handoff, { ...options, missingSource: true });
+    return null;
+  };
+  return navigator.locks ? navigator.locks.request(sharedRecoveryKey(handoff.id), openOrRestore) : openOrRestore();
+}
+
+async function saveSharedChecklist(report, handoff, { missingSource = false, retest = false } = {}) {
+  const returnToReport = () => {
+    if (report.workflow?.archived) sessionStorage.setItem("qa-retest-view:" + handoff.id, String(handoff.round));
+    location.replace(sharedReportUrl(handoff.id, handoff.token));
+  };
+  const title = missingSource ? "Восстановить чек-лист?" : "Скопировать чек-лист?";
+  const detail = missingSource ? "Исходный чек-лист в этом браузере не найден. " : "";
+  const results = retest ? " Результаты и история ретеста тоже перенесутся." : "";
+  const confirmText = retest ? "Восстановить и перенести" : missingSource ? "Восстановить" : "Создать копию";
+  if (!await askConfirmation(detail + "В редакторе появится новая локальная копия с пунктами и вложениями из публикации." + results,
+    { title, confirmText })) {
+    returnToReport();
+    return;
+  }
+  pwaPendingOperations++;
+  try {
+    const openedReportId = draft.reportId;
+    const copy = await buildSharedChecklist(report, handoff);
+    let affectedSections;
+    if (retest) {
+      const plan = window.QaReportRetest.planMerge(copy, report);
+      const renderComment = await prepareRetestComments(plan.changes, handoff);
+      window.QaReportRetest.applyMerge(plan, report, textToEditorHtml, sharedPublicationDate, renderComment);
+      affectedSections = new Set(plan.changes.map(change => change.section.id));
+    }
+    if (draft.reportId !== openedReportId) throw new Error("Открыт другой чек-лист. Повторите копирование из отчёта по ссылке.");
+    if (hasUnsavedLocalChanges && !await saveDraft()) throw new Error("Не удалось сохранить открытый чек-лист.");
+    if (draft.reportId !== openedReportId) throw new Error("Открыт другой чек-лист. Повторите копирование из отчёта по ссылке.");
+    copy.updatedAt = new Date().toISOString();
+    const editGeneration = localEditGeneration;
+    await saveReportSnapshot("shared-report-copy", copy);
+    if (missingSource && !report.workflow?.archived) {
+      try { localStorage.setItem(sharedRecoveryKey(handoff.id), copy.reportId); } catch {}
+    }
+    if (draft.reportId !== openedReportId || localEditGeneration !== editGeneration) {
+      showToast("Копия сохранена в истории отчётов.");
+      return;
+    }
+    applyDraftLocally(copy);
+    try { localStorage.setItem(DRAFT_LOCATION_KEY, JSON.stringify(draftSaveMetadata(copy))); } catch {}
+    if (affectedSections?.size) revealRetestHistory(affectedSections);
+    showToast(retest ? "Чек-лист восстановлен. Результаты ретеста перенесены." :
+      missingSource ? "Чек-лист восстановлен из публикации." : "Копия чек-листа открыта в редакторе.");
+  } catch (error) {
+    if (await askConfirmation(error.message || "Повторите копирование из отчёта по ссылке.",
+      { title: "Не удалось перенести чек-лист", confirmText: "Вернуться к отчёту", cancelText: "Закрыть" })) {
+      returnToReport();
+    }
+  } finally { pwaPendingOperations--; }
+}
+
+async function importSharedChecklist(localSourceOpened) {
+  if (!/^[a-f0-9]{32}$/.test(incomingSharedCopyId)) return;
+  try {
+    const handoff = takeSharedHandoff("qa-shared-copy", incomingSharedCopyId);
+    if (!handoff || (localSourceOpened && incomingLocalSource)) return;
+    const suffix = Number.isSafeInteger(handoff.round) && handoff.round > 0 ? "?round=" + handoff.round : "";
+    const { report } = await requestSharedReport("/" + handoff.id + suffix, { method: "GET", token: handoff.token });
+    if (incomingLocalSource) await recoverSharedChecklist(report, handoff);
+    else await saveSharedChecklist(report, handoff);
+  } catch (error) {
+    showToast(error.message || "Не удалось открыть опубликованный чек-лист.", 9000);
+  }
+}
+
 function revealRetestHistory(sectionIds) {
   const revision = renderSectionsRevision;
   requestAnimationFrame(() => {
@@ -9840,7 +10041,7 @@ function buildRetestTransferSummary(preview, statusCount) {
   return summary;
 }
 
-async function importCompletedRetest() {
+async function importCompletedRetest(localSourceOpened = false) {
   if (!/^[a-f0-9]{32}$/.test(incomingRetestId)) return;
   let transfer;
   const returnToReport = async (title, message) => {
@@ -9848,27 +10049,30 @@ async function importCompletedRetest() {
     location.assign(`/shared-report/${transfer.id}#${transfer.token}`);
   };
   try {
-    transfer = JSON.parse(sessionStorage.getItem("qa-retest-transfer") || "null");
-    if (transfer?.id !== incomingRetestId || typeof transfer.token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(transfer.token)) return;
     const cloud = window.QaReportCloud.routeId();
     if (cloud && document.documentElement.dataset.cloudAccess !== "granted") return;
-    sessionStorage.removeItem("qa-retest-transfer");
+    transfer = takeSharedHandoff("qa-retest-transfer", incomingRetestId);
+    if (!transfer) return;
     const { report } = await requestSharedReport("/" + transfer.id, { method: "GET", token: transfer.token, forRetest: true });
-    const sourceMatches = () => report.workflow?.author && report.workflow.phase === "finished" && report.workflow.round === transfer.round &&
+    const validRetest = report.workflow?.phase === "finished" && !report.workflow.archived && report.workflow.round === transfer.round;
+    let recoveredReportId;
+    const sourceMatches = () => validRetest &&
       (cloud ? report.workflow.editorPath === "/cloud-report/" + window.QaReportCloud.routeId() &&
-          document.documentElement.dataset.cloudAccess === "granted" : report.workflow.publicId === draft.publicId);
+          document.documentElement.dataset.cloudAccess === "granted"
+        : (localSourceOpened && report.workflow.publicId === draft.publicId) || recoveredReportId === draft.reportId);
     if (!report.workflow?.author) {
       await returnToReport("Войдите как автор", "Откройте отчёт под аккаунтом, из которого он был опубликован.");
       return;
     }
     if (!sourceMatches()) {
-      if (!cloud && report.workflow.publicId && draft.publicId !== report.workflow.publicId) {
-        await returnToReport("Чек-лист не найден в этом браузере",
-          "Локальный чек-лист хранится в профиле браузера, где вы его создавали или открывали. Для доступа с другого устройства нужна облачная копия.");
+      const expectedLocalSource = incomingLocalSource ? report.workflow.editorPath === "/report/" + incomingLocalSource : !report.workflow.editorPath;
+      if (!cloud && validRetest && !localSourceOpened && expectedLocalSource) {
+        recoveredReportId = await recoverSharedChecklist(report, transfer, { retest: true });
+        if (!recoveredReportId) return;
       } else {
         await returnToReport("Перенос недоступен", "Откройте актуальный этап отчёта и начните перенос снова.");
+        return;
       }
-      return;
     }
     await checkStoredDraftFreshness();
     flushDraftFromDom();
@@ -13454,9 +13658,17 @@ async function loadInitialReport() {
   if (!window.QaReportCloud.routeId() && new URL(window.location.href).searchParams.has("importToken")) {
     await handleInboundChecklistImport();
   } else {
-    await openReportFromRoute().catch(() => {});
-    await checkStoredDraftFreshness();
-    if (!window.QaReportCloud.routeId()) await importCompletedRetest();
+    try {
+      const sharedHandoff = Boolean(incomingRetestId || incomingSharedCopyId);
+      const localSourceOpened = incomingLocalSource || !sharedHandoff ? await openReportFromRoute({ sharedHandoff }) : false;
+      await checkStoredDraftFreshness();
+      if (!window.QaReportCloud.routeId()) {
+        if (incomingSharedCopyId) await importSharedChecklist(localSourceOpened);
+        else await importCompletedRetest(localSourceOpened);
+      }
+    } catch (error) {
+      showToast(error.message || "Не удалось открыть чек-лист.", 9000);
+    }
   }
   restorePwaViewport();
   editorReadyForPwaUpdate = true;

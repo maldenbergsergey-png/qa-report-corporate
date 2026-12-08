@@ -2666,9 +2666,21 @@
 
   }
 
-  function openOriginal() {
-    sessionStorage.setItem("qa-retest-transfer", JSON.stringify({ id: reportId, token, round: workflow.round }));
-    location.assign(workflow.editorPath + "?retest=" + reportId);
+  function openInEditor(path, transferResults = false) {
+    try {
+      const key = transferResults ? "qa-retest-transfer" : "qa-shared-copy";
+      const query = transferResults ? "retest" : "sharedCopy";
+      const round = transferResults || workflow?.archived ? workflow.round : undefined;
+      sessionStorage.setItem(key, JSON.stringify({ id: reportId, token, round }));
+      // Older service workers may still serve a cached editor on ordinary local routes.
+      const url = new URL(path?.startsWith("/cloud-report/") ? path : "/report/from-link", location.origin);
+      const source = /^\/report\/([a-f0-9]{7,8})$/.exec(path)?.[1];
+      if (source) url.searchParams.set("source", source);
+      url.searchParams.set(query, reportId);
+      location.assign(url);
+    } catch {
+      void confirmStage("Не удалось открыть чек-лист", "Проверьте, разрешено ли в браузере сохранять данные сайта, и попробуйте ещё раз.");
+    }
   }
 
   function confirmStage(title, text, action, cancelText = action ? "Отмена" : "Закрыть") {
@@ -2770,13 +2782,12 @@
       document.getElementById("answer-panel-comment-label").textContent = "Комментарий ретеста";
     }
     const finished = workflow.phase === "finished" && !workflow.archived;
-    const transfer = finished && workflow.author && Boolean(workflow.editorPath);
+    const transfer = finished && workflow.author;
     const signInToTransfer = finished && !workflow.author && Boolean(signInForRetest);
     const sourceHelp = document.getElementById("workflow-source-help");
     if (finished && !transfer) {
       sourceHelp.hidden = false;
-      sourceHelp.textContent = workflow.author ? "У этой публикации нет ссылки на исходный чек-лист." :
-        "Исходный чек-лист доступен автору публикации.";
+      sourceHelp.textContent = "Перенос результатов ретеста доступен автору публикации.";
     }
     const ready = workflow.author && workflow.phase === "ready";
     const primary = ready ? "Начать ретест" : workflow.canClose ? "Завершить доработку" : canRetest() ? "Завершить ретест" :
@@ -2798,8 +2809,8 @@
         rememberReportView();
         await request("/" + action, { method: "POST", accountToken: await getSessionToken(), body: {
           edition: report.edition?.version, ...details } });
-        if (action === "finish-retest" && workflow.editorPath && await confirmStage("Ретест завершён",
-          "В редакторе можно перенести результаты в основной чек-лист.", transferResultsLabel, "Позже")) openOriginal();
+        if (action === "finish-retest" && await confirmStage("Ретест завершён",
+          "В редакторе можно перенести результаты ретеста.", transferResultsLabel, "Позже")) openInEditor(workflow.editorPath, true);
         else location.reload();
       } catch (error) {
         trigger.disabled = false;
@@ -2825,8 +2836,7 @@
         return;
       }
       if (transfer) {
-        try { openOriginal(); }
-        catch { await confirmStage("Не удалось открыть чек-лист", "Проверьте, разрешено ли в браузере сохранять данные сайта, и попробуйте ещё раз."); }
+        openInEditor(workflow.editorPath, true);
         return;
       }
       const closing = workflow.phase === "corrections";
@@ -3599,6 +3609,12 @@
       ...report, published: report.createdAt && formatDate(report.createdAt),
       updated: formatDate(report.updatedAt || "") || "—",
       sourceReportUrl: editorPath && location.origin + editorPath,
+      openSourceReport: /^\/report\/[a-f0-9]{7,8}$/.test(editorPath) ? event => {
+        if (event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        event.preventDefault();
+        openInEditor(editorPath);
+      } : undefined,
+      copyReport: () => openInEditor(),
     }, target => {
       const content = report.intro;
       const hasText = content?.text?.trim() || content?.fragments?.some(fragment => fragment.text?.trim() || fragment.type === "link");

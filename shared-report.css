@@ -145,6 +145,8 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 
 .access-label { color: var(--muted); font-size: .79rem; }
 #shared-mcp-open { white-space: nowrap; font-size: .8rem; }
+#report .report-copy-button { font-size: .8rem; }
+#report .report-source-link + .report-copy-button { margin-block-start: 5px; }
 .toolbar .save-state { position: relative; display: grid; flex: 0 0 20px; height: 20px; place-items: center; border-radius: 50%; }
 .toolbar .save-dot {
   width: 12px;

@@ -1460,7 +1460,7 @@ async function handleObjectStorageGet(request, response, reportId, kind, storedN
 
 function serveStatic(request, response) {
   const requestPath = new URL(request.url, "http://localhost").pathname;
-  const isReportRoute = /^\/report\/[a-f0-9]{7,8}$/i.test(requestPath) || /^\/cloud-report\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(requestPath);
+  const isReportRoute = requestPath === "/report/from-link" || /^\/report\/[a-f0-9]{7,8}$/i.test(requestPath) || /^\/cloud-report\/[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(requestPath);
   const relative = requestPath === "/login" ? "login.html" : requestPath === "/" || isReportRoute ? "index.html" : decodeURIComponent(requestPath.slice(1));
   const filePath = path.resolve(ROOT, relative);
   if (adminService.isPrivateFile(filePath)) {

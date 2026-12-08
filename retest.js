@@ -241,7 +241,7 @@
       const priorRound = report.workflow.round > 1 ? `-${report.workflow.round}` : "";
       const wasApplied = Boolean(row.cells[`retest-${report.id}${priorRound}`]);
       const changedStatus = row.status !== original.row.status && row.status !== result?.status;
-      const changedContent = !wasApplied && original.row.sourceHash && fingerprint(row, original.section.columns) !== original.row.sourceHash;
+      const changedContent = !wasApplied && fingerprint && original.row.sourceHash && fingerprint(row, original.section.columns) !== original.row.sourceHash;
       if (!wasApplied && (changedContent || (changedStatus &&
           row.status !== previousTransferStatus(row.cells, report.id, report.workflow.round, rounds.get(id))))) {
         plan.changed.push(label);

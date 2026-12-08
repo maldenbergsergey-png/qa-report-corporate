@@ -31,6 +31,13 @@ test('corporate report links keep sessions, CSRF, author ownership, revisions an
   });
   assert.equal((await call('/api/shared-reports/availability')).status, 401);
   assert.equal((await call('/shared-report/' + '1'.repeat(32))).status, 302);
+  const copyRoute = '/report/from-link?sharedCopy=' + '1'.repeat(32);
+  const signedOutCopy = await call(copyRoute);
+  assert.equal(signedOutCopy.status, 302);
+  assert.equal(new URL(signedOutCopy.headers.get('location'), origin).searchParams.get('callbackUrl'), copyRoute);
+  const signedInCopy = await call(copyRoute, { cookie: reader });
+  assert.equal(signedInCopy.status, 200);
+  assert.match(await signedInCopy.text(), /<script src="\/app\.js\?v=\d+"/);
   const csrfResponse = await call('/api/auth/csrf', { cookie: author });
   const { csrfToken } = await csrfResponse.json();
   const csrfCookie = csrfResponse.headers.get('set-cookie').split(';')[0];

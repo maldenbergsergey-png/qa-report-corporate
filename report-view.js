@@ -74,7 +74,7 @@
     return tag;
   }
 
-  function renderOverview(overview, { issueUrl, taskInfo, environment, overallStatus, published, updated, sourceReportUrl }, renderIntro) {
+  function renderOverview(overview, { issueUrl, taskInfo, environment, overallStatus, published, updated, sourceReportUrl, openSourceReport, copyReport }, renderIntro) {
     const meta = overview.querySelector(".metadata");
     const intro = overview.querySelector(".intro");
     const introContent = intro.querySelector(".intro-content");
@@ -83,7 +83,15 @@
     const sourceReportLink = sourceReportUrl && externalLink(sourceReportUrl, "В редактор");
     if (sourceReportLink) {
       sourceReportLink.classList.add("report-source-link");
-      sourceReportLink.addEventListener("click", followReportPage);
+      sourceReportLink.addEventListener("click", openSourceReport || followReportPage);
+    }
+    const sourceActions = document.createDocumentFragment();
+    if (sourceReportLink) sourceActions.append(sourceReportLink);
+    if (copyReport) {
+      const button = element("button", "button button-secondary report-copy-button", "Скопировать в редактор");
+      button.type = "button";
+      button.addEventListener("click", copyReport);
+      sourceActions.append(button);
     }
     const fields = [
       ["Задача", externalLink(issueUrl, root.QaReportTaskContext?.label(info) || issueKey || "Открыть задачу"), "metadata-task"],
@@ -92,7 +100,7 @@
       ["Итог проверки", overallStatus && statusTag(overallStatus), "metadata-result"],
       ["Опубликовано", published, "metadata-date"],
       ["Обновлено", updated, "metadata-date"],
-      ["Связанный отчёт", sourceReportLink, "metadata-source"],
+      ["Чек-лист", sourceActions.hasChildNodes() && sourceActions, "metadata-source"],
     ];
     meta.replaceChildren();
     for (const [label, content, className] of fields) {

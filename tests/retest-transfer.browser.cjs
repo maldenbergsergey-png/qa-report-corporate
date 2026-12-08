@@ -326,8 +326,101 @@ async function main() {
     assert.ok(await confirmation.isHidden());
     assert.equal(await page.locator(".retest-round-label").getByText("Доработка 4", { exact: true }).count(), 0);
 
+    const unrelated = await page.evaluate(async () => {
+      const originalId = draft.reportId;
+      const next = createBlankChecklist({ reportTitle: "Другой локальный чек-лист" });
+      applyDraftLocally(next);
+      await saveDraft();
+      await deleteReportRecord(originalId);
+      return next.reportId;
+    });
+    const section = report.sections[0];
+    const column = section.columns[0].id;
+    section.title = "3. Авторизация";
+    section.rows = [verified, pending];
+    section.columns.push({ id: "tags", label: "Метки", type: "tags" });
+    verified.cells.tags = { text: "Смоук\nUI" };
+    report.issueUrl = "https://jira.example.test/browse/APP-42";
+    report.environment = "Стенд";
+    report.intro = { text: "Описание", attachments: ["snapshot-log"] };
+    report.files = [{ id: "snapshot-log", name: "Опубликованный лог.txt", size: log.length, type: "text/plain" }];
+    verified.cells[column] = {
+      text: "Проверить вход",
+      fragments: [{ type: "rich-text", children: [
+        { type: "element", tag: "strong", children: [{ type: "text", text: "Проверить вход" }] },
+        { type: "element", tag: "a", href: "https://example.test/details", children: [{ type: "text", text: "Инструкция" }] },
+      ] }, { type: "code", language: "js", text: "check();" }],
+    };
+    report.workflow.results = [{ ...point, status: "OK", comment: "Восстановленный ретест" }];
+    let missingFile = true;
+    await page.route(`**/api/shared-reports/${id}/files/snapshot-log`, route => {
+      downloads.push(route.request().headers().authorization);
+      return missingFile ? route.fulfill({ status: 502 }) : route.fulfill({ body: log, contentType: "application/octet-stream" });
+    });
+
+    const sharedUrl = `${origin}/shared-report/${id}#${token}`;
+    const transfer = page.getByRole("button", { name: "Перенести результаты", exact: true });
+    const restore = confirmation.getByRole("button", { name: "Восстановить и перенести" });
+    await page.goto(sharedUrl);
+    await transfer.click();
+    await restore.waitFor();
+    await confirmation.getByRole("button", { name: "Отмена", exact: true }).click();
+    await transfer.waitFor();
+
+    await transfer.click();
+    await restore.click();
+    await confirmation.getByRole("heading", { name: "Не удалось перенести чек-лист" }).waitFor();
+    assert.match(await confirmation.textContent(), /Опубликованный лог\.txt/);
+    assert.deepEqual(await page.evaluate(async () => (await getAllReports()).map(record => record.id)), [unrelated]);
+    await confirmation.getByRole("button", { name: "Вернуться к отчёту" }).click();
+
+    missingFile = false;
+    await transfer.click();
+    await restore.click();
+    await page.getByText("Чек-лист восстановлен. Результаты ретеста перенесены.", { exact: true }).waitFor();
+    const recoveredUrl = page.url();
+    assert.match(recoveredUrl, /\/report\/[a-f0-9]{8}$/);
+    assert.ok(!recoveredUrl.endsWith(report.workflow.editorPath));
+    assert.equal(await status(verified).inputValue(), "OK");
+    assert.equal(await rowHistory.getByText("Восстановленный ретест").count(), 1);
+    assert.equal(await sourceCell.locator("strong").innerText(), "Проверить вход");
+    assert.equal(await sourceCell.getByRole("link", { name: "Инструкция" }).getAttribute("href"), "https://example.test/details");
+    assert.equal(await sourceCell.locator("pre").getAttribute("data-language"), "js");
+    assert.ok(await page.evaluate(() => draft.sections[0].manualNumber === "3" && draft.sections[0].rows[0].manualNumber === "1.1"));
+    assert.ok(await page.evaluate(() => draft.sections[0].rows[0].cells.tags.includes("Смоук") && draft.intro.includes("data:text/plain;base64,")));
+    assert.ok(await page.evaluate(({ id, token }) => !JSON.stringify(draft).includes(token) &&
+      !sharedPublications(draft.reportId).some(publication => publication.id === id), { id, token }));
+    await page.reload();
+    assert.equal(await status(verified).inputValue(), "OK");
+    await page.goto(sharedUrl);
+    await transfer.click();
+    await page.getByText("Результаты уже внесены.", { exact: true }).waitFor();
+    assert.equal(page.url(), recoveredUrl);
+
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.goto(sharedUrl);
+    await page.getByRole("link", { name: "В редактор", exact: true }).click();
+    await page.waitForURL(recoveredUrl);
+
+    // The copy action uses the published checklist even without an author account or an original editor path.
+    const originalStatus = verified.status;
+    report.workflow = undefined;
+    await page.goto(sharedUrl);
+    const copyButton = page.getByRole("button", { name: "Скопировать в редактор" });
+    if (!await copyButton.isVisible()) await page.locator("#report-overview-toggle").click();
+    const openingCopy = page.waitForRequest(request => new URL(request.url()).pathname === "/report/from-link");
+    await copyButton.click();
+    assert.equal((await openingCopy).url(), `${origin}/report/from-link?sharedCopy=${id}`);
+    await confirmation.getByRole("button", { name: "Создать копию" }).click();
+    await page.getByText("Копия чек-листа открыта в редакторе.", { exact: true }).waitFor();
+    assert.notEqual(page.url(), recoveredUrl);
+    assert.equal(await status(verified).inputValue(), originalStatus);
+    assert.equal(await rowHistory.count(), 0);
+    assert.equal(await page.evaluate(async () => (await getAllReports()).length), 3);
+    assert.ok(downloads.every(value => value === "Bearer " + token));
+
     assert.deepEqual(errors, []);
-    console.log("Retest transfers statuses, formatted comments and files to edited points, repairs earlier transfers and retries without duplicates.");
+    console.log("Retest merges into existing and recovered checklists. Shared copies preserve published content and retry failed attachment downloads without partial saves.");
   } finally {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));

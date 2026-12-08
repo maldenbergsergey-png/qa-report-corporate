@@ -172,6 +172,21 @@ test('corporate login publishes, reads, updates and revokes S3 reports and devel
   const putAttempts = id => readFileSync(logFile, 'utf8').trim().split('\n').map(JSON.parse)
     .filter(entry => entry.method === 'PUT' && entry.key.endsWith('/' + id)).length;
   assert.deepEqual([...candidates, forbiddenId].map(putAttempts), [1, 2, 3, 1]);
+  const directInput = { ...input, batchUploads: false, publishKey: randomBytes(32).toString('base64url') };
+  const direct = await (await call('/api/shared-reports/prepare', { body: directInput })).json();
+  assert.equal(direct.serverUploadFallback, true);
+  assert.match(direct.uploads[0].url, /shared-report-uploads/);
+  const fallback = csrfToken => fetch(origin + '/api/shared-reports/upload-file', {
+    method: 'POST', headers: { Cookie: cookie, Origin: origin, 'X-QA-CSRF-Token': csrfToken,
+      'Content-Type': 'application/octet-stream', 'X-QA-Report-Publish-Key': directInput.publishKey, 'X-QA-Report-File-Id': file.id },
+    body: bytes,
+  });
+  assert.equal((await fallback('wrong')).status, 403);
+  const fallbackResponse = await fallback(csrf);
+  assert.equal(fallbackResponse.status, 200, await fallbackResponse.clone().text());
+  assert.deepEqual((await fallbackResponse.json()).results, [{ id: file.id, status: 200 }]);
+  const directDone = await (await call('/api/shared-reports/complete', { body: { publishKey: directInput.publishKey } })).json();
+  assert.equal(directDone.publication.id, direct.publication.id);
   assert.equal((await call(route, { token: publication.ownerToken, method: 'DELETE' })).status, 200);
   assert.equal((await call(route, { token: publication.replyToken })).status, 404);
   assert.equal((await call(archiveRoute, replyOptions)).status, 404);

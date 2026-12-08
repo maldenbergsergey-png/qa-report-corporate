@@ -10207,7 +10207,7 @@ function setSharedReportBusy(busy) {
   updateShareReportControls();
 }
 
-async function requestSharedReport(path, { method = "POST", body, token, timeout = 150_000, signal, round } = {}) {
+async function requestSharedReport(path, { method = "POST", body, token, timeout = 150_000, signal, round, headers = {} } = {}) {
   const csrfToken = method === "GET" ? "" : await authCsrfToken();
   const deadline = AbortSignal.timeout(timeout);
   const response = await fetch(`/api/shared-reports${path}`, {
@@ -10215,7 +10215,7 @@ async function requestSharedReport(path, { method = "POST", body, token, timeout
     signal: signal ? AbortSignal.any([signal, deadline]) : deadline,
     headers: { ...(round && { "X-QA-Report-Round": String(round) }), ...(body ? { "Content-Type": "application/json" } : {}),
       ...(token ? { "X-QA-Report-Token": token, Authorization: `Bearer ${token}` } : {}),
-      ...(csrfToken ? { "X-QA-CSRF-Token": csrfToken } : {}) }, body,
+      ...headers, ...(csrfToken ? { "X-QA-CSRF-Token": csrfToken } : {}) }, body,
   });
   const data = await response.json().catch(() => null);
   if (!response.ok || !data?.ok) {
@@ -10256,15 +10256,18 @@ async function uploadSharedFiles(publishKey, { files, body }, retrying, operatio
   if (files.length) progress();
   const fileError = (id, message) => new Error(`«${fileById.get(id).name}»: ${message}`);
   const transfers = new AbortController();
+  const transferSignal = AbortSignal.any([signal, transfers.signal]);
+  const uploadTimeout = 15 * 60_000;
+  const fallback = [];
 
-  function checkResults(uploads, results, allowMissing = false) {
+  function checkResults(uploads, results, pendingStatuses = []) {
     signal.throwIfAborted();
     if (!Array.isArray(results) || results.length !== uploads.length || results.some((item, index) => item?.id !== uploads[index].id)) {
       throw new Error("Сервер не подтвердил загрузку вложений. Продолжите публикацию.");
     }
     completed += results.filter(({ status }) => status === 200).length;
     progress();
-    const error = results.find(({ status }) => status !== 200 && !(allowMissing && [404, 422].includes(status)));
+    const error = results.find(({ status }) => status !== 200 && !pendingStatuses.includes(status));
     if (error?.status === 502) throw new Error(`Не удалось загрузить «${fileById.get(error.id).name}».`);
     if (error) throw fileError(error.id, error.error);
     return uploads.filter((_, index) => results[index].status !== 200);
@@ -10275,20 +10278,23 @@ async function uploadSharedFiles(publishKey, { files, body }, retrying, operatio
     const { results } = await requestSharedReport("/confirm-file", {
       body: JSON.stringify({ publishKey, fileIds: [upload.id] }),
     });
-    return checkResults([upload], results, allowMissing).length === 0;
+    const pendingStatuses = prepared.serverUploadFallback === true ? [404, 422, 502] : allowMissing ? [404, 422] : [];
+    return checkResults([upload], results, pendingStatuses).length === 0;
   }
 
-  async function upload({ id, url }) {
+  async function tryDirectUpload({ id, url }) {
+    let response;
     try {
-      const response = await fetch(url, { method: "PUT", body: fileById.get(id).bytes, credentials: "omit",
-        redirect: "error", signal: AbortSignal.any([signal, transfers.signal, AbortSignal.timeout(15 * 60_000)]) });
-      if (!response.ok) throw new Error(`Хранилище вернуло HTTP ${response.status}.`);
+      response = await fetch(url, { method: "PUT", body: fileById.get(id).bytes, credentials: "omit",
+        redirect: "error", signal: AbortSignal.any([transferSignal, AbortSignal.timeout(uploadTimeout)]) });
     } catch (error) {
-      if (error.name === "TypeError") {
-        throw fileError(id, "Не удалось отправить файл. Проверьте соединение и нажмите «Продолжить загрузку».");
-      }
-      throw fileError(id, error.message);
+      transferSignal.throwIfAborted();
+      if (!["TypeError", "TimeoutError"].includes(error.name)) throw error;
     }
+    if (response?.ok) return true;
+    if (prepared.serverUploadFallback === true) return false;
+    if (response) throw fileError(id, `Хранилище вернуло HTTP ${response.status}.`);
+    throw new Error(`Не удалось отправить «${fileById.get(id).name}» в хранилище.`);
   }
 
   const batches = [];
@@ -10332,11 +10338,27 @@ async function uploadSharedFiles(publishKey, { files, body }, retrying, operatio
     checkResults(group, results);
   }
 
+  let directUnavailable = false;
   async function uploadDirect(pending) {
     if (retrying && await confirm(pending, true)) return;
-    if (transfers.signal.aborted) return;
-    await upload(pending);
-    await confirm(pending);
+    transferSignal.throwIfAborted();
+    if (!directUnavailable && await tryDirectUpload(pending) && await confirm(pending)) return;
+    directUnavailable = true;
+    fallback.push(pending);
+  }
+
+  async function uploadViaServer(pending) {
+    const { results } = await requestSharedReport("/upload-file", {
+      body: fileById.get(pending.id).bytes,
+      headers: {
+        "Content-Type": "application/octet-stream",
+        "X-QA-Report-Publish-Key": publishKey,
+        "X-QA-Report-File-Id": pending.id,
+      },
+      timeout: uploadTimeout,
+      signal: transferSignal,
+    });
+    checkResults([pending], results);
   }
 
   let firstError;
@@ -10358,6 +10380,9 @@ async function uploadSharedFiles(publishKey, { files, body }, retrying, operatio
     ...Array.from({ length: batchWorkers }, () => work(batches, uploadBatch)),
     ...Array.from({ length: directWorkers }, () => work(direct, uploadDirect)),
   ]);
+  if (fallback.length && !firstError) {
+    await Promise.all(Array.from({ length: Math.min(fallback.length, 2) }, () => work(fallback, uploadViaServer)));
+  }
   signal.throwIfAborted();
   if (firstError) throw firstError;
   operation.canPause = false;
@@ -10499,7 +10524,7 @@ async function publishSharedReport({ startNew = false, recoverKey = "" } = {}) {
         result = await uploadSharedFiles(publishKey, pendingShareBody, retry, operation);
       } catch (error) {
         if (signal.aborted || !uncertainSharedPublication(error)) throw error;
-        setShareReportStatus("Проверяем, готова ли ссылка", "Соединение прервалось. Ищем сохранённый отчёт на сервере.");
+        setShareReportStatus("Проверяем загрузку", context.uploadProgress, context.progress);
         try {
           result = await recoverSharedLink(publishKey, signal);
           if (result.publication?.attachmentsPending) {
@@ -10537,8 +10562,9 @@ async function publishSharedReport({ startNew = false, recoverKey = "" } = {}) {
     context.editingSnapshot = "";
     context.archivedPending = "";
     context.uploadPublicationId = "";
+    const uploadedFiles = Boolean(context.uploadProgress);
     context.uploadProgress = "";
-    setShareReportStatus();
+    setShareReportStatus(uploadedFiles ? "Все вложения загружены" : "");
     renderSharedLinks();
     if (updated) showToast("Отчёт по ссылке обновлён");
   } catch (error) {

@@ -725,7 +725,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     return account;
   }
 
-  async function requirePublisher(request, { write = true } = {}) {
+  async function requirePublisher(request, { write = true, binary = false } = {}) {
     let authorId = null;
     if (publisherIdentity) {
       const account = await publisherIdentity(request);
@@ -744,7 +744,9 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
         fail(403, "Для публикации нужен доступ автора QA Report. Откройте приглашение в этом браузере.");
       }
     }
-    requireJson(request);
+    if (binary) {
+      if (request.headers["content-type"] !== "application/octet-stream") fail(415, "Ожидаются данные файла");
+    } else requireJson(request);
     if (write) requirePublishingAllowed(authorId);
     return authorId;
   }
@@ -1049,6 +1051,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     }
     return { uploads,
       ...(uploads.some(file => file.viaServer) && { batchUploadBytes: maxProxiedBatchBytes }),
+      ...(uploads.some(file => file.url) && { serverUploadFallback: true }),
       ...(visible.published_at && { publication: publicationLink(access, visible) }) };
   }
 
@@ -1152,11 +1155,36 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     return { results };
   }
 
-  async function uploadFileBatch(request) {
-    const authorId = await requirePublisher(request);
+  async function receiveFallbackFile(request, authorId) {
+    const { "x-qa-report-publish-key": publishKey, "x-qa-report-file-id": fileId, "content-length": contentLength } = request.headers;
+    const id = identifier(fileId);
+    const row = publication(publicationAccess({ publishKey }).id);
+    checkPublicationAuthor(row, authorId);
+    if (!row) fail(404, "Публикация не найдена");
+    if (row.revoked_at) fail(410, "Публикация отозвана");
+    const file = JSON.parse(row.manifest_json).find(item => item.id === id);
+    const result = await fileResult(id, () => verifyFile(row.id, file, Boolean(row.ready_at || file?.reused), async () => {
+      requireStorageWrites(authorId);
+      const bucket = storage();
+      if (contentLength !== undefined && Number(contentLength) !== file.size) fail(422, "Размер загруженного файла отличается");
+      const bytes = Buffer.allocUnsafe(file.size);
+      let size = 0;
+      for await (const chunk of request.iterator({ destroyOnReturn: false })) {
+        if (size + chunk.length > file.size) fail(422, "Размер загруженного файла отличается");
+        bytes.set(chunk, size);
+        size += chunk.length;
+      }
+      await saveVerifiedFile(row.id, file, bytes.subarray(0, size), bucket, authorId);
+    }));
+    return { results: [result] };
+  }
+
+  async function uploadPublicationFiles(request, binary) {
+    const authorId = await requirePublisher(request, { binary });
     if (activeUploadBatches >= maxActiveUploadBatches) fail(503, "Сервер загружает другие вложения. Повторите попытку.");
     activeUploadBatches++;
     try {
+      if (binary) return await receiveFallbackFile(request, authorId);
       const body = await readJson(request, maxProxiedRequestBytes);
       const row = publication(publicationAccess(body).id);
       checkPublicationAuthor(row, authorId);
@@ -1923,9 +1951,9 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       sendJson(response, 200, { ok: true, ...await preparePublication(request) });
       return true;
     }
-    if (pathname === api + "/upload-batch" && method === "POST") {
+    if (method === "POST" && (pathname === api + "/upload-batch" || pathname === api + "/upload-file")) {
       const start = performance.now();
-      const result = await uploadFileBatch(request);
+      const result = await uploadPublicationFiles(request, pathname.endsWith("/upload-file"));
       response.setHeader("Server-Timing", `attachment-upload;dur=${(performance.now() - start).toFixed(1)}`);
       sendJson(response, 200, { ok: true, ...result });
       return true;

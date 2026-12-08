@@ -7798,7 +7798,8 @@ function showFileMenu(card, anchor = card) {
 
 function enhanceFileControls(root = document) {
   root.querySelectorAll(".cell-file").forEach((card) => {
-    ensureMediaBoundaries(card);
+    const inRetestHistory = card.closest(".retest-history-cell");
+    if (!inRetestHistory) ensureMediaBoundaries(card);
     card.querySelectorAll(":scope > [data-editor-ui]").forEach((item) => item.remove());
     const name = card.dataset.fileName || card.dataset.jiraName || "Файл";
     card.tabIndex = 0;
@@ -7807,6 +7808,7 @@ function enhanceFileControls(root = document) {
     if (nameNode) nameNode.title = name;
     const stored = isStoredObjectUrl(card.dataset.dataUrl);
     if (stored) card.append(createStorageStatusBadge(stored));
+    if (inRetestHistory) return;
     const controls = document.createElement("span");
     controls.className = "object-action-panel file-controls";
     controls.dataset.editorUi = "true";
@@ -7898,7 +7900,8 @@ async function downloadImage(image) {
 
 function enhanceImageControls(root = document) {
   root.querySelectorAll(".cell-image").forEach((figure) => {
-    ensureMediaBoundaries(figure);
+    const inRetestHistory = figure.closest(".retest-history-cell");
+    if (!inRetestHistory) ensureMediaBoundaries(figure);
     figure.querySelectorAll(":scope > [data-editor-ui]").forEach((item) => item.remove());
     const image = figure.querySelector("img");
     if (!image) return;
@@ -7915,6 +7918,16 @@ function enhanceImageControls(root = document) {
       title: "Копировать изображение",
       action: () => copyImageToClipboard(image),
     });
+    if (inRetestHistory) {
+      image.draggable = false;
+      controls.append(copyButton, createObjectActionButton({
+        icon: "download",
+        title: "Скачать изображение",
+        action: () => downloadImage(image),
+      }));
+      figure.append(controls);
+      return;
+    }
     const deleteButton = createObjectActionButton({
       icon: "trash",
       title: "Удалить изображение",
@@ -9647,6 +9660,66 @@ function revealRetestHistory(sectionIds) {
   });
 }
 
+function retestFilePath(entry, file, round) {
+  const id = encodeURIComponent(file.id);
+  return entry.role === "tester" ? `/retest-files/${id}` : `/answer-files/${id}?round=${round}`;
+}
+
+async function prepareRetestComments(changes, transfer) {
+  const files = new Map();
+  for (const { rounds } of changes) {
+    for (const { round, entries } of rounds) {
+      for (const entry of entries) {
+        for (const file of entry.files || []) files.set(retestFilePath(entry, file, round), file);
+      }
+    }
+  }
+  if (files.size) showToast("Загружаем вложения ретеста…", 60000);
+  const markup = new Map();
+  for (const [path, file] of files) {
+    try {
+      const blob = await requestSharedReport("/" + transfer.id + path, {
+        method: "GET", token: transfer.token, binary: true, timeout: 60000,
+      });
+      if (blob.size !== file.size) throw new Error("Размер вложения изменился.");
+      const type = file.type || "application/octet-stream";
+      const dataUrl = await window.QaReportAttachments.dataUrl(blob.slice(0, blob.size, type));
+      markup.set(path, window.QaReportAttachments.render({
+        id: crypto.randomUUID(), name: file.name, type, size: blob.size, dataUrl,
+      }));
+    } catch {
+      throw new Error(`Не удалось загрузить «${file.name}». Повторите перенос из отчёта по ссылке.`);
+    }
+  }
+  return (entry, round) => {
+    const comment = document.createElement("div");
+    comment.className = "retest-event-comment";
+    const remaining = new Map((entry.files || []).map(file => [file.id, file]));
+    const attachment = ({ id, align, width }) => {
+      const file = remaining.get(id);
+      if (!file) return null;
+      remaining.delete(id);
+      const template = document.createElement("template");
+      template.innerHTML = markup.get(retestFilePath(entry, file, round));
+      const figure = template.content.firstElementChild;
+      if (figure.classList.contains("cell-image")) {
+        if (align === "center" || align === "right") figure.dataset.align = align;
+        if (Number.isFinite(width) && width >= 25 && width <= 100) figure.style.width = width + "%";
+      }
+      return figure;
+    };
+    if (entry.commentDocument?.length) window.QaReportSharedComment.render(comment, entry.comment, entry.commentDocument, attachment);
+    else comment.innerHTML = textToEditorHtml(entry.comment);
+    for (const id of remaining.keys()) comment.append(attachment({ id }));
+    for (const paragraph of comment.querySelectorAll("p:has(figure)")) {
+      const block = document.createElement("div");
+      block.append(...paragraph.childNodes);
+      paragraph.replaceWith(block);
+    }
+    return comment.hasChildNodes() ? comment.outerHTML : "";
+  };
+}
+
 async function importCompletedRetest() {
   if (!/^[a-f0-9]{32}$/.test(incomingRetestId)) return;
   let transfer;
@@ -9689,9 +9762,16 @@ async function importCompletedRetest() {
     const statusCount = preview.changes.filter(({ row, result }) => result && result.status !== row.status).length;
     const history = "Результаты и ответы сохранятся в «Истории проверки».";
     const message = statusCount ? `Пунктов с новым статусом: ${statusCount}. ${history}` : history;
+    const changed = preview.changed.length
+      ? ` Изменены после публикации: ${preview.changed.length} (${preview.changed.slice(0, 5).join(", ")}). Правки в ячейках сохранятся.`
+      : "";
     const confirmText = statusCount ? "Обновить статусы" : "Сохранить историю";
     const id = draft.reportId, revision = draft.revision, before = serializeDraft();
-    if (!await askConfirmation(message + skipped, { title: "Результаты ретеста", confirmText, focusTitle: true })) return;
+    if (!await askConfirmation(message + changed + skipped, { title: "Результаты ретеста", confirmText, focusTitle: true })) return;
+    pwaPendingOperations++;
+    let renderComment;
+    try { renderComment = await prepareRetestComments(preview.changes, transfer); }
+    finally { pwaPendingOperations--; }
     await checkStoredDraftFreshness();
     if (!sourceMatches() || draft.reportId !== id || draft.revision !== revision || serializeDraft() !== before) {
       throw new Error("Чек-лист изменился. Откройте перенос ещё раз из отчёта по ссылке.");
@@ -9699,7 +9779,7 @@ async function importCompletedRetest() {
     const current = plan();
     const affectedSections = new Set(current.changes.map(change => change.section.id));
     const merged = await commitSelectionMutation(() => {
-      window.QaReportRetest.applyMerge(current, report, textToEditorHtml, sharedPublicationDate);
+      window.QaReportRetest.applyMerge(current, report, textToEditorHtml, sharedPublicationDate, renderComment);
       const revealsFilteredRows = current.changes.every(({ section, row }) => !checklistRows(section).includes(row));
       if (revealsFilteredRows) reportStatusFilter = null;
       current.changes.forEach(({ section }) => { section.collapsed = false; });
@@ -9708,7 +9788,7 @@ async function importCompletedRetest() {
     revealRetestHistory(affectedSections);
     await draftWriteQueue;
     showToast("Чек-лист обновлён. Можно переходить к публикации.");
-  } catch (error) { showToast(error.message || "Не удалось перенести результаты ретеста."); }
+  } catch (error) { showToast(error.message || "Не удалось перенести результаты ретеста.", 9000); }
 }
 
 function sharedContentSnapshot(source, options) {
@@ -10207,7 +10287,7 @@ function setSharedReportBusy(busy) {
   updateShareReportControls();
 }
 
-async function requestSharedReport(path, { method = "POST", body, token, timeout = 150_000, signal, round, headers = {} } = {}) {
+async function requestSharedReport(path, { method = "POST", body, token, timeout = 150_000, signal, round, headers = {}, binary = false } = {}) {
   const csrfToken = method === "GET" ? "" : await authCsrfToken();
   const deadline = AbortSignal.timeout(timeout);
   const response = await fetch(`/api/shared-reports${path}`, {
@@ -10217,6 +10297,7 @@ async function requestSharedReport(path, { method = "POST", body, token, timeout
       ...(token ? { "X-QA-Report-Token": token, Authorization: `Bearer ${token}` } : {}),
       ...headers, ...(csrfToken ? { "X-QA-CSRF-Token": csrfToken } : {}) }, body,
   });
+  if (binary && response.ok) return response.blob();
   const data = await response.json().catch(() => null);
   if (!response.ok || !data?.ok) {
     const message = data?.error || (response.status === 413
@@ -12428,6 +12509,7 @@ document.addEventListener("pointerdown", (event) => {
   ) {
     closeLinkPopover();
   }
+  if (event.target.closest(".retest-history-cell")) return;
   const codeBlock = event.target.closest(".cell-code-block");
   if (codeBlock && !event.target.closest("[data-editor-ui]")) {
     const rect = codeBlock.getBoundingClientRect();
@@ -12525,7 +12607,7 @@ document.addEventListener("click", (event) => {
     });
     document.querySelectorAll(".cell-image.image-selected").forEach((item) => item.classList.remove("image-selected"));
     document.querySelectorAll(".cell-code-block.code-selected").forEach((item) => item.classList.remove("code-selected"));
-    fileCard.classList.add("file-selected");
+    if (!fileCard.closest(".retest-history-cell")) fileCard.classList.add("file-selected");
     fileCard.focus({ preventScroll: true });
     if ((suppressObjectOpenUntil.get(fileCard) || 0) <= Date.now() && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) openFileViewer(fileCard);
     return;

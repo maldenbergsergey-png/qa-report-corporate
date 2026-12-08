@@ -14,9 +14,21 @@ async function main() {
     const errors = [];
     page.on("pageerror", error => errors.push(error.message));
     const id = "a".repeat(32), token = "b".repeat(43);
+    const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/X1sAAAAASUVORK5CYII=", "base64");
+    const log = Buffer.from("developer log");
+    let unavailable = false;
+    const downloads = [];
     await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await page.route(`**/shared-report/${id}`, route => route.fulfill({ path: path.join(root, "shared-report.html") }));
     await page.route("**/api/shared-reports/account", route => route.fulfill({ json: {} }));
+    await page.route(`**/api/shared-reports/${id}/retest-files/proof*`, route => {
+      downloads.push(route.request().headers().authorization);
+      return unavailable ? route.fulfill({ status: 502 }) : route.fulfill({ body: png, contentType: "application/octet-stream" });
+    });
+    await page.route(`**/api/shared-reports/${id}/answer-files/log?round=2`, route => {
+      downloads.push(route.request().headers().authorization);
+      return route.fulfill({ body: log, contentType: "application/octet-stream" });
+    });
     await page.goto(origin);
     await page.waitForFunction(() => editorReadyForPwaUpdate);
     const report = await page.evaluate(async ({ id, token }) => {
@@ -91,21 +103,73 @@ async function main() {
 
     report.workflow.round = 2;
     report.workflow.rounds = [1, 2];
+    const point = { sectionId: report.sections[0].id, rowId: verified.id };
+    const screenshot = { ...point, id: "proof", name: "Скриншот.png", type: "image/png", size: png.length, retestRound: 2 };
+    const developerFile = { ...point, id: "log", name: "Лог.txt", type: "text/plain", size: log.length };
+    report.answers = [{ ...point, status: "fixed", comment: "Ответ разработчика" }];
+    report.answerFiles = [developerFile];
+    report.workflow.closedAt = new Date().toISOString();
     report.workflow.results[0].status = "ПОЧТИ ОК";
     report.workflow.results[0].comment = "Повторная проверка";
-    report.workflow.results[0].commentDocument = [{ tag: "attachment", id: "proof" }, "Повторная проверка"];
-    report.workflow.files = [{ id: "proof", sectionId: report.sections[0].id, rowId: verified.id, name: "Скриншот.png" }];
+    report.workflow.results[0].commentDocument = [{ tag: "p", children: [
+      { tag: "attachment", id: screenshot.id, align: "right", width: 50 }, { tag: "b", children: ["Повторная проверка"] },
+    ] }];
+    report.workflow.files = [screenshot];
+    unavailable = true;
     await page.goto(`${origin}/shared-report/${id}#${token}`);
     await page.getByRole("button", { name: "Перенести результаты", exact: true }).click();
-    const skipped = page.getByText(/Нет пунктов для переноса.*пункт изменился после публикации/u);
-    await accept.or(skipped).first().waitFor();
-    assert.equal(await skipped.isVisible(), false, "A previous transfer does not invalidate the unchanged checklist point");
+    await accept.click();
+    await page.getByText(/Не удалось загрузить «Скриншот\.png»/u).waitFor();
+    assert.equal(await status(verified).inputValue(), "OK");
+
+    unavailable = false;
+    await page.goto(`${origin}/shared-report/${id}#${token}`);
+    await page.getByRole("button", { name: "Перенести результаты", exact: true }).click();
+    await accept.waitFor();
+    assert.doesNotMatch(await confirmation.textContent(), /Изменены после публикации/u);
     await accept.click();
     const rowHistory = page.locator(`tr[data-row-id="${verified.id}"] .retest-history-cell`);
     const secondEntry = rowHistory.locator(".retest-event-comment").filter({ hasText: "Повторная проверка" });
-    await secondEntry.waitFor();
-    assert.match(await secondEntry.innerText(), /Повторная проверка\s+Скриншот\.png/u);
+    const proof = secondEntry.locator('img[data-file-name="Скриншот.png"]');
+    await proof.waitFor();
+    assert.equal(await proof.getAttribute("src"), "data:image/png;base64," + png.toString("base64"));
+    assert.ok(await proof.evaluate(img => img.naturalWidth > 0 &&
+      img.closest("figure").dataset.align === "right" && img.closest("figure").style.width === "50%"));
+    assert.ok(await secondEntry.evaluate(node =>
+      node.querySelector("figure").compareDocumentPosition(node.querySelector("b")) & Node.DOCUMENT_POSITION_FOLLOWING));
+    const devLog = rowHistory.locator('.cell-file[data-file-name="Лог.txt"]');
+    assert.equal(await devLog.getAttribute("data-data-url"), "data:text/plain;base64," + log.toString("base64"));
+    assert.ok(downloads.length > 0 && downloads.every(value => value === "Bearer " + token));
     assert.equal(await status(verified).inputValue(), "ПОЧТИ ОК");
+    await page.getByText("Чек-лист обновлён. Можно переходить к публикации.", { exact: true }).waitFor();
+    await page.reload();
+    assert.equal(await proof.count(), 1);
+    assert.equal(await devLog.count(), 1);
+
+    // Simulate an existing transfer from an editor that saved only attachment names.
+    const archived = await page.evaluate(async ({ report, point }) => {
+      const section = draft.sections.find(item => item.id === point.sectionId);
+      const row = section.rows.find(item => item.id === point.rowId);
+      const retest = window.QaReportRetest;
+      const entries = retest.roundEntries(report.answers, report.workflow.results,
+        { ...report.workflow, answerFiles: report.answerFiles }).get(retest.key(point.sectionId, point.rowId));
+      const round = { round: 2, entries };
+      const template = document.createElement("template");
+      template.innerHTML = row.cells[retest.historyColumn];
+      template.content.querySelector(`.retest-round-${report.id}-2`).outerHTML =
+        retest.timelineHtml([round], report.id, textToEditorHtml, sharedPublicationDate);
+      row.cells[retest.historyColumn] = template.innerHTML;
+      renderSections();
+      await saveDraft();
+      return { ...point, rounds: [round] };
+    }, { report, point });
+    assert.equal(await proof.count(), 0);
+    await page.goto(`${origin}/shared-report/${id}#${token}`);
+    await page.getByRole("button", { name: "Перенести результаты", exact: true }).click();
+    await confirmation.getByRole("button", { name: "Сохранить историю" }).click();
+    await proof.waitFor();
+    assert.equal(await status(verified).inputValue(), "ПОЧТИ ОК");
+    await page.getByText("Чек-лист обновлён. Можно переходить к публикации.", { exact: true }).waitFor();
 
     await page.goto(`${origin}/shared-report/${id}#${token}`);
     await page.getByRole("button", { name: "Перенести результаты", exact: true }).click();
@@ -122,14 +186,25 @@ async function main() {
     await page.waitForFunction(() => !hasUnsavedLocalChanges);
     report.workflow.round = 3;
     report.workflow.rounds = [1, 2, 3];
-    report.workflow.results[0].status = "ЗАБЛОКИРОВАНО";
+    report.workflow.history = [archived];
+    report.workflow.results = [{ ...point, status: "OK", comment: "Поздняя доработка",
+      commentDocument: ["Поздняя доработка", { tag: "attachment", id: "proof-3" }] }];
+    report.workflow.files = [{ ...screenshot, id: "proof-3", name: "Новый скриншот.png", retestRound: 3 }];
+    report.answers = report.answerFiles = [];
     await page.goto(`${origin}/shared-report/${id}#${token}`);
     await page.getByRole("button", { name: "Перенести результаты", exact: true }).click();
-    await skipped.waitFor();
+    await accept.waitFor();
+    assert.match(await confirmation.textContent(), /Изменены после публикации: 1 \(1\.1\)/u);
     assert.equal(await status(verified).inputValue(), "ПОЧТИ ОК");
+    await accept.click();
+    await page.getByText("Чек-лист обновлён. Можно переходить к публикации.", { exact: true }).waitFor();
+    assert.equal(await status(verified).inputValue(), "OK");
     assert.equal(await sourceCell.innerText(), "Ручная правка");
+    assert.equal(await rowHistory.getByText("Поздняя доработка").count(), 1);
+    assert.equal(await rowHistory.locator('img[data-file-name="Новый скриншот.png"]').count(), 1);
+    assert.equal(await proof.count(), 1);
     assert.deepEqual(errors, []);
-    console.log("Retest transfers successive statuses after one confirmation and preserves the published-edit guard.");
+    console.log("Retest transfers statuses, formatted comments and files to edited points, repairs earlier transfers and retries without duplicates.");
   } finally {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));

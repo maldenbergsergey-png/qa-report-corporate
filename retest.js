@@ -144,7 +144,7 @@
     return points;
   }
 
-  function timelineHtml(rounds, publication, html, date) {
+  function timelineHtml(rounds, publication, html, date, renderComment) {
     const tone = entry => {
       if (["fixed", "clarified", "no_changes_needed", "OK", "ОК"].includes(entry.status)) return "positive";
       if (entry.status === "НЕ ОК") return "negative";
@@ -157,8 +157,9 @@
       const events = entries.map(entry => {
         const role = entry.role === "stage" ? "Доработка завершена" : entry.role === "developer" ? "Разработчик" : "Тестировщик";
         const status = entry.role === "developer" ? (replies[entry.status] || entry.status) : entry.status;
-        const comment = [entry.comment, ...(entry.files || []).map(file => file.name)].filter(Boolean).join("\n");
-        return `<div class="retest-event retest-event-${entry.role === "stage" ? "stage" : entry.role === "developer" ? "developer" : "tester"} retest-tone-${tone(entry)}"><div class="retest-event-meta"><strong>${role}</strong>${entry.updatedAt ? `<span class="retest-event-date">${html(date(entry.updatedAt))}</span>` : ""}</div>${status ? `<span class="retest-status-chip retest-tone-${tone(entry)}">${html(status)}</span>` : ""}${comment ? `<p class="retest-event-comment">${html(comment)}</p>` : ""}</div>`;
+        const text = [entry.comment, ...(entry.files || []).map(file => file.name)].filter(Boolean).join("\n");
+        const comment = renderComment ? renderComment(entry, round) : text ? `<p class="retest-event-comment">${html(text)}</p>` : "";
+        return `<div class="retest-event retest-event-${entry.role === "stage" ? "stage" : entry.role === "developer" ? "developer" : "tester"} retest-tone-${tone(entry)}"><div class="retest-event-meta"><strong>${role}</strong>${entry.updatedAt ? `<span class="retest-event-date">${html(date(entry.updatedAt))}</span>` : ""}</div>${status ? `<span class="retest-status-chip retest-tone-${tone(entry)}">${html(status)}</span>` : ""}${comment}</div>`;
       }).join("");
       const label = `<div class="retest-round-label">Доработка ${html(round)}</div>`;
       return `<div class="retest-round${marker}">${label}${events}</div>`;
@@ -206,7 +207,7 @@
   }
 
   function planMerge(draft, report, fingerprint) {
-    const plan = { changes: [], skipped: [], applied: 0 };
+    const plan = { changes: [], changed: [], skipped: [], applied: 0 };
     const sections = new Map(draft.sections.map(section => [section.id, section]));
     const rows = new Map(draft.sections.flatMap(section => section.rows.map(row => [key(section.id, row.id), row])));
     const originals = new Map(report.sections.flatMap(section => section.rows.map(row => [key(section.id, row.id), { section, row }])));
@@ -223,28 +224,54 @@
       const history = [...(rounds.get(id) || [])];
       if (current.has(id)) history.push({ round: report.workflow.round, entries: current.get(id) });
       const newRounds = history.filter(item => !existing.includes(`retest-round-${report.id}-${item.round}"`));
-      if (!newRounds.length) { plan.applied++; continue; }
+      const repairs = history.filter(item => item.entries.some(entry => entry.files?.length) &&
+        existing.includes(`retest-round-${report.id}-${item.round}"`));
+      let outdated = [];
+      if (repairs.length && root.document) {
+        const template = root.document.createElement("template");
+        template.innerHTML = existing;
+        outdated = repairs.filter(item => template.content.querySelector(
+          `.retest-round-${report.id}-${item.round} > .retest-event > p.retest-event-comment`));
+        if (outdated.length) plan.changes.push({ section, row, rounds: outdated, replaceRounds: true });
+      }
+      if (!newRounds.length) {
+        if (!outdated.length) plan.applied++;
+        continue;
+      }
       const priorRound = report.workflow.round > 1 ? `-${report.workflow.round}` : "";
       const wasApplied = Boolean(row.cells[`retest-${report.id}${priorRound}`]);
       const changedStatus = row.status !== original.row.status && row.status !== result?.status;
       const changedContent = !wasApplied && original.row.sourceHash && fingerprint(row, original.section.columns) !== original.row.sourceHash;
       if (!wasApplied && (changedContent || (changedStatus &&
           row.status !== previousTransferStatus(row.cells, report.id, report.workflow.round, rounds.get(id))))) {
-        plan.skipped.push(label + " — пункт изменился после публикации"); continue;
+        plan.changed.push(label);
       }
       plan.changes.push({ section, row, result: wasApplied ? undefined : result, rounds: newRounds });
     }
     return plan;
   }
 
-  function applyMerge(plan, report, html, date) {
-    for (const { section, row, result, rounds } of plan.changes) {
+  function applyMerge(plan, report, html, date, renderComment) {
+    for (const { section, row, result, rounds, replaceRounds } of plan.changes) {
       if (!section.columns.some(isHistoryColumn)) {
         section.columns.push({ id: historyColumn, title: historyLabel, width: 420 });
         section.rows.forEach(point => { point.cells[historyColumn] ??= ""; });
       }
       const existing = row.cells[historyColumn] || "";
-      row.cells[historyColumn] = existing + timelineHtml(rounds, report.id, html, date);
+      const timeline = timelineHtml(rounds, report.id, html, date, renderComment);
+      if (replaceRounds) {
+        const template = root.document.createElement("template");
+        const replacement = root.document.createElement("template");
+        template.innerHTML = existing;
+        replacement.innerHTML = timeline;
+        for (const entry of [...replacement.content.children]) {
+          const marker = entry.classList[1];
+          template.content.querySelector(`.${marker}`)?.replaceWith(entry);
+        }
+        row.cells[historyColumn] = template.innerHTML;
+      } else {
+        row.cells[historyColumn] = existing + timeline;
+      }
       if (result) row.status = result.status;
     }
     for (const section of new Set(plan.changes.map(change => change.section))) {

@@ -324,23 +324,27 @@ test("a round closed without a developer reply is transferred once with its real
   assert.equal(plan().changes.length, 0);
 });
 
-test("merge preserves earlier comments, skips changed points and distinguishes successive rounds of the same link", () => {
+test("merge preserves edited points and distinguishes successive rounds of the same link", () => {
   const draft = { sections: [{ id: "s", columns: [{ id: "check", title: "Проверка" }, { id: "comment", title: "Комментарий" }],
-    rows: [{ id: "r", status: "НЕ ОК", cells: { comment: "First" } }, { id: "changed", status: "OK", cells: {} }] },
+    rows: [{ id: "r", status: "НЕ ОК", cells: { comment: "First" } }, { id: "changed", status: "OK", cells: { check: "Edited" } }] },
     { id: "other", columns: [], rows: [] }] };
   const result = { sectionId: "s", rowId: "r", status: "OK", comment: "Retested", updatedAt: "date" };
-  const report = { id: "a".repeat(32), sections: [{ id: "s", columns: [], rows: [{ id: "r", status: "НЕ ОК" }, { id: "changed", status: "НЕ ОК" }] }],
+  const report = { id: "a".repeat(32), sections: [{ id: "s", columns: [], rows: [{ id: "r", status: "НЕ ОК" }, { id: "changed", number: "2", status: "НЕ ОК" }] }],
     answers: [{ sectionId: "s", rowId: "r", status: "partially_fixed", comment: "Dev response", updatedAt: "date" }],
     workflow: { round: 1, finishedAt: "date", results: [result, { ...result, rowId: "changed", status: "ПОЧТИ ОК" }, { ...result, rowId: "absent" }] } };
   const plan = () => Retest.planMerge(draft, report, () => "");
-  assert.equal(plan().skipped.length, 2);
+  assert.deepEqual(plan().skipped, ["absent — пункт удалён или перемещён"]);
+  assert.deepEqual(plan().changed, ["2"]);
   Retest.applyMerge(plan(), report, String, String);
   assert.equal(draft.sections[0].rows[0].status, "OK");
+  assert.equal(draft.sections[0].rows[1].status, "ПОЧТИ ОК");
+  assert.equal(draft.sections[0].rows[1].cells.check, "Edited");
+  assert.match(draft.sections[0].rows[1].cells[Retest.historyColumn], /Retested/);
   const row = draft.sections[0].rows[0];
   assert.equal(row.cells.comment, "First");
   const history = () => row.cells[Retest.historyColumn];
   assert.match(history(), /Доработка 1.*Разработчик.*Частично исправлено.*Dev response.*Тестировщик.*Retested/);
-  assert.equal(plan().applied, 1);
+  assert.equal(plan().applied, 2);
   const plain = Retest.withoutServiceColumns(draft);
   assert.deepEqual(plain.sections[0].columns.map(column => column.id), ["check", "comment"]);
   assert.deepEqual(Object.keys(plain.sections[0].rows[0].cells), ["comment"]);

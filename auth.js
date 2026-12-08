@@ -210,18 +210,24 @@ function unbind(client) {
   });
 }
 
-function searchOne(client, base, filter) {
+function searchActiveAccount(client, base, selector) {
+  const filter = `(&${selector}(!(userAccountControl:1.2.840.113556.1.4.803:=2)))`;
   return new Promise((resolve, reject) => client.search(base, { scope: "sub", sizeLimit: 2, filter, attributes: ["mail", "userAccountControl"] }, (error, result) => {
     if (error) return reject(error);
     const entries = [];
-    result.on("searchEntry", (entry) => entries.push(entry.pojo || entry.object || {}));
+    result.on("searchEntry", (entry) => entries.push(entry.pojo));
     result.on("error", reject);
-    result.on("end", () => resolve(entries.length === 1 ? entries[0] : null));
+    result.on("end", ({ status }) => resolve(status === 0 && entries.length === 1 ? entries[0] : null));
   }));
 }
 
-async function authenticateLdap(email, password, { env = process.env, createClient } = {}) {
-  const normalized = normalizeEmail(email);
+function ldapAttribute(entry, name) {
+  const attribute = entry.attributes.find(({ type }) => type.toLowerCase() === name);
+  return attribute?.values.length === 1 ? attribute.values[0] : "";
+}
+
+async function authenticateLdap(identifier, password, { env = process.env, createClient, canAttempt = () => true } = {}) {
+  const normalized = normalizeEmail(identifier);
   if (!normalized || !String(password || "")) return { ok: false, category: "invalid_input" };
   const config = ldapConfig(env);
   const factory = createClient || ((options) => require("ldapjs").createClient(options));
@@ -242,18 +248,28 @@ async function authenticateLdap(email, password, { env = process.env, createClie
     try { await bind(serviceClient, config.bindDn, config.bindPassword); }
     catch (error) { return { ok: false, ...ldapErrorCategory(error, "service_bind_failed") }; }
     let entry;
+    let email;
     try {
-      const filter = `(&(mail=${escapeLdapFilter(normalized)})(!(userAccountControl:1.2.840.113556.1.4.803:=2)))`;
-      entry = await searchOne(serviceClient, config.searchBase, filter);
+      const value = escapeLdapFilter(normalized);
+      const selector = `(|(mail=${value})(sAMAccountName=${value})(userPrincipalName=${value}))`;
+      entry = await searchActiveAccount(serviceClient, config.searchBase, selector);
+      if (!entry?.objectName) return { ok: false, category: "user_not_found", subcode: "" };
+      if (Number(ldapAttribute(entry, "useraccountcontrol")) & 2) {
+        return { ok: false, category: "account_disabled", subcode: "533" };
+      }
+      email = normalizeEmail(ldapAttribute(entry, "mail"));
+      if (!email) return { ok: false, category: "account_email_missing", subcode: "" };
+      // The session still identifies the owner by email, so every login must resolve that email to the same account.
+      const owner = await searchActiveAccount(serviceClient, config.searchBase, `(mail=${escapeLdapFilter(email)})`);
+      if (owner?.objectName !== entry.objectName) {
+        return { ok: false, category: "account_email_unconfirmed", subcode: "" };
+      }
     } catch (error) { return { ok: false, ...ldapErrorCategory(error, "search_failed") }; }
-    if (!entry) return { ok: false, category: "user_not_found", subcode: "" };
-    const attributes = entry.attributes || entry;
-    const uac = Number(attributes.userAccountControl || attributes.useraccountcontrol || 0);
-    if (uac & 2) return { ok: false, category: "account_disabled", subcode: "533" };
+    if (!canAttempt(email)) return { ok: false, email, category: "rate_limited" };
     userClient = factory(clientOptions);
-    try { await bind(userClient, normalized, String(password)); }
-    catch (error) { return { ok: false, ...ldapErrorCategory(error, "user_bind_failed") }; }
-    return { ok: true, email: normalized };
+    try { await bind(userClient, entry.objectName, String(password)); }
+    catch (error) { return { ok: false, email, ...ldapErrorCategory(error, "user_bind_failed") }; }
+    return { ok: true, email };
   } finally {
     await Promise.all([unbind(userClient), unbind(serviceClient)]);
   }

@@ -195,9 +195,9 @@ internal JWT между BFF и backend не нужен — подтверждё�
 Поток входа:
 
 1. Любая защищённая страница без сессии перенаправляет на `/login?callbackUrl=...`; API возвращает JSON `401`.
-2. Форма получает same-origin CSRF token и отправляет email/password на `/api/auth/login`.
-3. Сервер нормализует email, проверяет лимиты по email и реальному IP, затем выполняет service bind, безопасный LDAP search и отдельный user bind по UPN.
-4. Только успешный user bind создаёт подписанную 8-часовую cookie (`HttpOnly`, `SameSite=Lax`, `Secure` в production, `Path=/`). Пароль очищается и не входит в token, БД или логи.
+2. Пользователь вводит короткий логин AD, UPN или свой email из AD. Форма получает same-origin CSRF token и отправляет `identifier` и `password` на `/api/auth/login`. Прежнее поле `email` также поддерживается.
+3. Сервер проверяет лимиты по введённому имени и реальному IP, затем ищет одну активную запись AD по `sAMAccountName`, `userPrincipalName` или `mail`. Для входа `mail` должен однозначно указывать на ту же активную запись. Неудачные проверки пароля для разных вариантов логина учитываются по одному `mail`.
+4. Сервер проверяет пароль через отдельный LDAP bind по DN найденной записи. Только успешная проверка создаёт подписанную 8-часовую cookie (`HttpOnly`, `SameSite=Lax`, `Secure` в production, `Path=/`). Сессия и данные пользователя по-прежнему привязаны к `mail` из AD. Пароль очищается и не входит в token, БД или логи.
 5. Все защищённые пользовательские API извлекают владельца только из проверенной сессии. `X-User-Email`, workspace key и browser ID не являются источником identity.
 6. Единый frontend handler переводит на login при `401`, сохраняя локальный pathname/query. Logout защищён CSRF и удаляет cookie.
 
@@ -1329,7 +1329,7 @@ npm test
 - изоляцию SQLite-истории между двумя email;
 - OAuth-подключение одной из двух Jira, RSA-SHA1 подпись от пользователя и изоляцию tokens между email;
 - CSRF logout и удаление session cookie;
-- LDAPS/TLS/CA/server-name проверки, LDAP escaping и закрытие соединений;
+- вход по логину AD и по email при разных значениях логина и `mail`, LDAPS/TLS/CA/server-name проверки, LDAP escaping и закрытие соединений;
 - session expiry/secret rotation, rate limits и отсутствие auth bypass;
 - публичное создание временного импорта и обязательную AD-сессию для открытия ссылки;
 

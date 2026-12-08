@@ -42,21 +42,32 @@ function ldapFixture() {
   };
 }
 
-function fakeClient({ entry, bindError } = {}) {
+const USER_DN = "CN=Example User,OU=Employees,DC=example,DC=test";
+
+function ldapEntry({ objectName = USER_DN, mail = ["User@Example.COM"], userAccountControl = "512" } = {}) {
+  return { pojo: { objectName, attributes: [
+    { type: "Mail", values: mail },
+    { type: "userAccountControl", values: [userAccountControl] },
+  ] } };
+}
+
+function fakeClient({ searchResults = [], bindError } = {}) {
   return {
     binds: [],
+    searches: [],
     closed: false,
     bind(dn, password, callback) {
       this.binds.push({ dn, password });
       queueMicrotask(() => callback(bindError || null));
     },
     search(base, options, callback) {
-      this.searchArgs = { base, options };
+      const entries = searchResults[this.searches.length] || [];
+      this.searches.push({ base, options });
       const result = new EventEmitter();
       queueMicrotask(() => {
         callback(null, result);
         queueMicrotask(() => {
-          if (entry) result.emit("searchEntry", { pojo: entry });
+          for (const entry of entries) result.emit("searchEntry", entry);
           result.emit("end", { status: 0 });
         });
       });
@@ -108,38 +119,79 @@ test("plaintext LDAP and a mismatched CA fingerprint are rejected", () => {
   fs.rmSync(fixture.dir, { recursive: true, force: true });
 });
 
-test("two-step LDAP bind uses TLS verification, escaped filter, UPN, and closes both clients", async () => {
+test("AD short name, UPN, and email use the same DN for bind and the same directory email for the session", async (t) => {
   const fixture = ldapFixture();
-  const service = fakeClient({ entry: { attributes: { mail: "user@example.com", userAccountControl: "0" } } });
-  const user = fakeClient();
-  const options = [];
-  const clients = [service, user];
-  const result = await authenticateLdap(" User@Example.COM ", "user-password", {
-    env: fixture.env,
-    createClient: (value) => { options.push(value); return clients.shift(); },
-  });
-  assert.deepEqual(result, { ok: true, email: "user@example.com" });
-  assert.equal(service.binds[0].dn, fixture.env.LDAP_BIND_DN);
-  assert.equal(user.binds[0].dn, "user@example.com");
-  assert.equal(user.binds[0].password, "user-password");
-  assert.match(service.searchArgs.options.filter, /^\(&\(mail=user@example\.com\)/);
-  assert.equal(options[0].url.startsWith("ldaps://"), true);
-  assert.equal(options[0].tlsOptions.rejectUnauthorized, true);
-  assert.equal(options[0].tlsOptions.minVersion, "TLSv1.2");
-  assert.equal(options[0].tlsOptions.servername, fixture.env.LDAP_TLS_SERVERNAME);
-  assert.equal(typeof options[0].tlsOptions.checkServerIdentity, "function");
-  assert.equal(service.closed, true);
-  assert.equal(user.closed, true);
-  fs.rmSync(fixture.dir, { recursive: true, force: true });
+  t.after(() => fs.rmSync(fixture.dir, { recursive: true, force: true }));
+  const entry = ldapEntry();
+  for (const identifier of [" AD.User ", "AD.User@example.test", " User@Example.COM "]) {
+    const service = fakeClient({ searchResults: [[entry], [entry]] });
+    const user = fakeClient();
+    const options = [];
+    const clients = [service, user];
+    const result = await authenticateLdap(identifier, "user-password", {
+      env: fixture.env,
+      createClient: (value) => { options.push(value); return clients.shift(); },
+    });
+    assert.deepEqual(result, { ok: true, email: "user@example.com" });
+    assert.equal(service.binds[0].dn, fixture.env.LDAP_BIND_DN);
+    assert.deepEqual(user.binds, [{ dn: USER_DN, password: "user-password" }]);
+    const normalized = identifier.trim().toLowerCase();
+    for (const attribute of ["mail", "sAMAccountName", "userPrincipalName"]) {
+      assert.ok(service.searches[0].options.filter.includes(`(${attribute}=${normalized})`));
+    }
+    assert.match(service.searches[1].options.filter, /^\(&\(mail=user@example\.com\)/);
+    assert.equal(options[0].url.startsWith("ldaps://"), true);
+    assert.equal(options[0].tlsOptions.rejectUnauthorized, true);
+    assert.equal(options[0].tlsOptions.minVersion, "TLSv1.2");
+    assert.equal(options[0].tlsOptions.servername, fixture.env.LDAP_TLS_SERVERNAME);
+    assert.equal(typeof options[0].tlsOptions.checkServerIdentity, "function");
+    assert.equal(service.closed, true);
+    assert.equal(user.closed, true);
+  }
 });
 
-test("disabled AD account is rejected and clients are closed", async () => {
+test("LDAP does not bind users whose login or account email cannot be resolved uniquely", async (t) => {
   const fixture = ldapFixture();
-  const service = fakeClient({ entry: { attributes: { userAccountControl: "514" } } });
-  const result = await authenticateLdap("user@example.com", "password", { env: fixture.env, createClient: () => service });
-  assert.equal(result.category, "account_disabled");
+  t.after(() => fs.rmSync(fixture.dir, { recursive: true, force: true }));
+  const entry = ldapEntry();
+  const otherAccount = ldapEntry({ objectName: "CN=Other User,OU=Employees,DC=example,DC=test" });
+  const cases = [
+    { searchResults: [[]], category: "user_not_found" },
+    { searchResults: [[entry, otherAccount]], category: "user_not_found" },
+    { searchResults: [[ldapEntry({ objectName: "" })]], category: "user_not_found" },
+    { searchResults: [[ldapEntry({ userAccountControl: "514" })]], category: "account_disabled" },
+    { searchResults: [[ldapEntry({ mail: [] })]], category: "account_email_missing" },
+    { searchResults: [[entry], [entry, otherAccount]], category: "account_email_unconfirmed" },
+    { searchResults: [[entry], [otherAccount]], category: "account_email_unconfirmed" },
+  ];
+  for (const { searchResults, category } of cases) {
+    const service = fakeClient({ searchResults });
+    const result = await authenticateLdap("ad.user", "password", {
+      env: fixture.env,
+      createClient: () => service,
+    });
+    assert.equal(result.category, category);
+    assert.equal(service.binds.length, 1);
+    assert.equal(service.closed, true);
+  }
+});
+
+test("LDAP checks the common account limit before verifying a password by any login name", async (t) => {
+  const fixture = ldapFixture();
+  t.after(() => fs.rmSync(fixture.dir, { recursive: true, force: true }));
+  const entry = ldapEntry();
+  const service = fakeClient({ searchResults: [[entry], [entry]] });
+  const result = await authenticateLdap("ad.user", "password", {
+    env: fixture.env,
+    createClient: () => service,
+    canAttempt(email) {
+      assert.equal(email, "user@example.com");
+      return false;
+    },
+  });
+  assert.deepEqual(result, { ok: false, email: "user@example.com", category: "rate_limited" });
+  assert.equal(service.binds.length, 1);
   assert.equal(service.closed, true);
-  fs.rmSync(fixture.dir, { recursive: true, force: true });
 });
 
 test("session is finite, contains no password, expires, and secret rotation revokes it", () => {

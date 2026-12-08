@@ -4,11 +4,11 @@ const fs = require('node:fs');
 const path = require('node:path');
 const vm = require('node:vm');
 
-async function completeLogin(target, fragment, identifier = 'author@example.test') {
+async function completeLogin(target, fragment) {
   let submit, assigned, loginBody;
   const element = () => ({ value: '', hidden: false, classList: { add() {}, remove() {}, toggle() {} }, setAttribute() {}, focus() {}, addEventListener() {} });
   const elements = Object.fromEntries(['loginForm','loginEmail','loginPassword','loginSubmit','loginError','togglePassword'].map(id => [id, element()]));
-  elements.loginEmail.value = identifier; elements.loginPassword.value = 'local-test-only';
+  elements.loginEmail.value = 'author@example.test'; elements.loginPassword.value = 'local-test-only';
   elements.loginForm.addEventListener = (name, handler) => { if (name === 'submit') submit = handler; };
   const context = { document: { querySelector: selector => elements[selector.slice(1)] }, URLSearchParams,
     location: { search: '?callbackUrl=' + encodeURIComponent(target), hash: fragment, assign: value => { assigned = value; } },
@@ -26,9 +26,8 @@ async function completeLogin(target, fragment, identifier = 'author@example.test
 
 test('corporate login keeps the report capability in the browser and returns to its exact link', async () => {
   const route = '/shared-report/' + '1'.repeat(32), token = '#' + 'a'.repeat(43);
-  const result = await completeLogin(route, token, 'ad.author');
+  const result = await completeLogin(route, token);
   assert.equal(result.assigned, route + token);
-  assert.equal(result.loginBody.identifier, 'ad.author');
   assert.equal(result.loginBody.callbackUrl, route);
   assert.ok(!JSON.stringify(result.loginBody).includes(token));
   assert.equal(result.password, '');

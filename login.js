@@ -1,5 +1,5 @@
 const form = document.querySelector("#loginForm");
-const identifier = document.querySelector("#loginEmail");
+const email = document.querySelector("#loginEmail");
 const password = document.querySelector("#loginPassword");
 const submit = document.querySelector("#loginSubmit");
 const errorBox = document.querySelector("#loginError");
@@ -18,14 +18,14 @@ toggle.addEventListener("click", () => {
   toggle.classList.toggle("is-active", !visible);
 });
 
-identifier.addEventListener("keydown", (event) => {
+email.addEventListener("keydown", (event) => {
   if (event.key === "Enter") { event.preventDefault(); password.focus(); }
 });
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
   errorBox.hidden = true;
-  if (!identifier.value.trim() || !password.value) { errorBox.textContent = "Заполните оба поля"; errorBox.hidden = false; return; }
+  if (!email.value.trim() || !password.value) { errorBox.textContent = "Введите email и пароль"; errorBox.hidden = false; return; }
   submit.disabled = true;
   submit.classList.add("is-loading");
   submit.setAttribute("aria-label", "Выполняется вход");
@@ -36,11 +36,11 @@ form.addEventListener("submit", async (event) => {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ identifier: identifier.value, password: password.value, csrfToken, callbackUrl: callbackUrl() }),
+      body: JSON.stringify({ email: email.value, password: password.value, csrfToken, callbackUrl: callbackUrl() }),
     });
     const result = await response.json().catch(() => ({}));
     password.value = "";
-    if (!response.ok) throw new Error(result.error || "Неверный логин, email или пароль");
+    if (!response.ok) throw new Error(result.error || "Неверный email или пароль");
     const target = result.callbackUrl || "/";
     // The fragment stays in the browser, including across the session-gate redirect.
     const reportToken = /^\/shared-report\/[a-f0-9]{32}$/.test(target) && /^#[A-Za-z0-9_-]{43}$/.test(location.hash) ? location.hash : "";

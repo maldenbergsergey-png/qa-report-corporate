@@ -251,47 +251,44 @@ async function handleLogin(request, response) {
     sendJson(response, 403, { error: "Недействительный защитный токен" });
     return;
   }
-  const identifier = normalizeEmail(body.identifier ?? body.email);
+  const email = normalizeEmail(body.email ?? body.identifier);
   const password = String(body.password || "");
   const ip = clientIp(request);
-  const invalidCredentials = { error: "Неверный логин, email или пароль" };
-  if (!identifier || !password) {
-    audit(request, response, "login_failed", { email: identifier, category: "invalid_input" });
-    sendJson(response, 401, invalidCredentials);
+  if (!email || !password) {
+    audit(request, response, "login_failed", { email, category: "invalid_input" });
+    sendJson(response, 401, { error: "Неверный email или пароль" });
     return;
   }
-  let result = { ok: false, category: "rate_limited" };
+  if (loginRateLimiter.isBlocked(email, ip)) {
+    audit(request, response, "login_throttled", { email, category: "rate_limited" });
+    sendJson(response, 429, { error: "Слишком много попыток входа. Попробуйте позже" });
+    return;
+  }
+  let result;
   try {
-    if (!loginRateLimiter.isBlocked(identifier, ip)) {
-      result = authenticateDevelopmentAccount(identifier, password, { host: HOST }) ||
-        await authenticateLdap(identifier, password, { canAttempt: (email) => !loginRateLimiter.isBlocked(email, ip) });
-    }
+    result =
+      authenticateDevelopmentAccount(email, password, { host: HOST }) ||
+      await authenticateLdap(email, password);
   } catch (error) {
-    audit(request, response, "login_failed", { email: identifier, category: "configuration_error" });
+    audit(request, response, "login_failed", { email, category: "configuration_error" });
     console.error(`Ошибка конфигурации корпоративного входа: ${error.message}`);
     sendJson(response, 503, { error: "Сервис входа временно недоступен. Обратитесь к администратору" });
     return;
   } finally {
     body.password = "";
   }
-  const email = result.email || identifier;
-  if (result.category === "rate_limited") {
-    audit(request, response, "login_throttled", { email, category: result.category });
-    sendJson(response, 429, { error: "Слишком много попыток входа. Попробуйте позже" });
-    return;
-  }
   if (!result.ok) {
     loginRateLimiter.fail(email, ip);
     audit(request, response, "login_failed", { email, category: result.category, adSubcode: result.subcode });
-    sendJson(response, 401, invalidCredentials);
+    sendJson(response, 401, { error: "Неверный email или пароль" });
     return;
   }
   loginRateLimiter.success(email, ip);
-  corporateAccounts.observe(email, true);
-  const token = createSessionToken(email);
+  corporateAccounts.observe(result.email, true);
+  const token = createSessionToken(result.email);
   response.setHeader("Set-Cookie", sessionCookie(token));
-  audit(request, response, "login_succeeded", { email });
-  sendJson(response, 200, { ok: true, email, callbackUrl: sanitizeCallbackUrl(body.callbackUrl) });
+  audit(request, response, "login_succeeded", { email: result.email });
+  sendJson(response, 200, { ok: true, email: result.email, callbackUrl: sanitizeCallbackUrl(body.callbackUrl) });
 }
 
 async function handleLogout(request, response) {

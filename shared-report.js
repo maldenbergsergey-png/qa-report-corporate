@@ -2660,95 +2660,116 @@
     });
   }
 
-  function appendTimelineAttachments(node, files, round, record) {
-    if (!files?.length) return;
-    const grid = element("div", "retest-attachments");
-    const feedback = element("p", "file-error retest-attachment-feedback");
-    feedback.setAttribute("role", "status");
-    for (const file of files) {
-      const path = file.retestRound ? `/retest-files/${encodeURIComponent(file.id)}`
-        : `/answer-files/${encodeURIComponent(file.id)}?round=${round}`;
-      const download = objectAction("download", `Скачать ${file.name}`, async () => {
-        if (download.hasAttribute("aria-busy")) return;
-        download.setAttribute("aria-busy", "true");
-        feedback.textContent = "";
-        try { await downloadAttachment(file, path); }
-        catch { feedback.textContent = `Не удалось скачать «${file.name}».`; }
-        finally { download.removeAttribute("aria-busy"); }
-      });
-      const card = element("div", "retest-attachment-thumb");
-      const thumb = button(undefined, "retest-attachment-open");
-      thumb.setAttribute("aria-label", `Открыть ${file.name}`);
-      thumb.setAttribute("aria-haspopup", "dialog");
-      thumb.title = file.name;
-      const preview = element("span", "retest-attachment-preview");
-      const extension = fileExtension(file);
-      preview.append(element("span", "retest-attachment-extension", extension));
-      card.append(thumb, element("span", "retest-attachment-name", file.name), download);
-      thumb.append(preview);
-      const isImage = rasterTypes.has(file.type);
-      const isVideo = videoTypes.has(file.type);
-      const isText = window.QaReportFilePreview.isText(file.name, file.type) && file.size <= window.QaReportFilePreview.MAX_BYTES;
-      thumb.addEventListener("click", async () => {
-        if (thumb.hasAttribute("aria-busy") || sharedViewer.open) return;
-        thumb.setAttribute("aria-busy", "true");
-        const fileId = CSS.escape(file.id);
-        const attachment = file.retestRound === workflow.round && round === workflow.round && canRetest()
-          ? record.commentNodes.map(part => part.querySelector?.(`[data-answer-attachment="${fileId}"]`)).find(Boolean) : null;
-        const fileActions = attachmentFileActions(file, path, attachmentRemovers.get(attachment));
-        const viewer = { title: file.name, detail: `${extension} · ${formatSize(file.size)}`, trigger: thumb, fileActions };
-        let kind = "attachment";
-        let content;
-        try {
-          if (isImage) {
-            content = { url: await loadImagePreview(file, path), alt: file.name };
-            kind = "image";
-          } else if (isVideo) {
-            content = { url: await videoPreviewUrl(file, path) };
-            kind = "video";
-          } else if (isText) {
-            content = await readTextAttachment(file, path);
-            kind = "file";
-          }
-        } catch {
-          content = { error: "Предпросмотр недоступен. Вложение можно скачать." };
-        } finally {
-          thumb.removeAttribute("aria-busy");
+  function timelineAttachment(file, round, record, feedback) {
+    const path = file.retestRound ? `/retest-files/${encodeURIComponent(file.id)}`
+      : `/answer-files/${encodeURIComponent(file.id)}?round=${round}`;
+    const download = objectAction("download", `Скачать ${file.name}`, async () => {
+      if (download.hasAttribute("aria-busy")) return;
+      download.setAttribute("aria-busy", "true");
+      feedback.textContent = "";
+      try { await downloadAttachment(file, path); }
+      catch { feedback.textContent = `Не удалось скачать «${file.name}».`; }
+      finally { download.removeAttribute("aria-busy"); }
+    });
+    const card = element("span", "retest-attachment-thumb");
+    const thumb = button(undefined, "retest-attachment-open");
+    thumb.setAttribute("aria-label", `Открыть ${file.name}`);
+    thumb.setAttribute("aria-haspopup", "dialog");
+    thumb.title = file.name;
+    const preview = element("span", "retest-attachment-preview");
+    const extension = fileExtension(file);
+    preview.append(element("span", "retest-attachment-extension", extension));
+    card.append(thumb, element("span", "retest-attachment-name", file.name), download);
+    thumb.append(preview);
+    const isImage = rasterTypes.has(file.type);
+    const isVideo = videoTypes.has(file.type);
+    const isText = window.QaReportFilePreview.isText(file.name, file.type) && file.size <= window.QaReportFilePreview.MAX_BYTES;
+    thumb.addEventListener("click", async () => {
+      if (thumb.hasAttribute("aria-busy") || sharedViewer.open) return;
+      thumb.setAttribute("aria-busy", "true");
+      const fileId = CSS.escape(file.id);
+      const attachment = file.retestRound === workflow.round && round === workflow.round && canRetest()
+        ? record.commentNodes.map(part => part.querySelector?.(`[data-answer-attachment="${fileId}"]`)).find(Boolean) : null;
+      const fileActions = attachmentFileActions(file, path, attachmentRemovers.get(attachment));
+      const viewer = { title: file.name, detail: `${extension} · ${formatSize(file.size)}`, trigger: thumb, fileActions };
+      let kind = "attachment";
+      let content;
+      try {
+        if (isImage) {
+          content = { url: await loadImagePreview(file, path), alt: file.name };
+          kind = "image";
+        } else if (isVideo) {
+          content = { url: await videoPreviewUrl(file, path) };
+          kind = "video";
+        } else if (isText) {
+          content = await readTextAttachment(file, path);
+          kind = "file";
         }
-        if (thumb.isConnected && !sharedViewer.open) openSharedViewer({ ...viewer, kind, content });
-        else if (kind === "video") URL.revokeObjectURL(content.url);
-      });
-      if (isImage || isVideo) {
-        const load = async () => {
-          if (!thumb.isConnected) return;
-          try {
-            if (isVideo && !timelineVideoPosters.has(path)) {
-              timelineVideoPosters.set(path, videoThumbnail(file, path).catch(() => undefined));
-            }
-            const poster = isVideo ? await timelineVideoPosters.get(path) : { src: await loadImagePreview(file, path) };
-            if (poster?.src && thumb.isConnected) {
-              const image = element("img");
-              image.alt = "";
-              image.src = poster.src;
-              preview.replaceChildren(image);
-              if (isVideo) {
-                preview.append(objectIcon("play"));
-                if (Number.isFinite(poster.duration) && poster.duration > 0) {
-                  const seconds = Math.ceil(poster.duration);
-                  preview.append(element("span", "retest-attachment-duration", `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`));
-                }
+      } catch {
+        content = { error: "Предпросмотр недоступен. Вложение можно скачать." };
+      } finally {
+        thumb.removeAttribute("aria-busy");
+      }
+      if (thumb.isConnected && !sharedViewer.open) openSharedViewer({ ...viewer, kind, content });
+      else if (kind === "video") URL.revokeObjectURL(content.url);
+    });
+    if (isImage || isVideo) {
+      const load = async () => {
+        if (!thumb.isConnected) return;
+        try {
+          if (isVideo && !timelineVideoPosters.has(path)) {
+            timelineVideoPosters.set(path, videoThumbnail(file, path).catch(() => undefined));
+          }
+          const poster = isVideo ? await timelineVideoPosters.get(path) : { src: await loadImagePreview(file, path) };
+          if (poster?.src && thumb.isConnected) {
+            const image = element("img");
+            image.alt = "";
+            image.src = poster.src;
+            preview.replaceChildren(image);
+            if (isVideo) {
+              preview.append(objectIcon("play"));
+              if (Number.isFinite(poster.duration) && poster.duration > 0) {
+                const seconds = Math.ceil(poster.duration);
+                preview.append(element("span", "retest-attachment-duration", `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`));
               }
             }
-          } catch { /* The download button remains available if there is no preview. */ }
-        };
-        if (thumbnailObserver) {
-          thumbnailLoads.set(thumb, load);
-          thumbnailObserver.observe(thumb);
-        } else queueThumbnail(load);
-      }
-      grid.append(card);
+          }
+        } catch { /* The download button remains available if there is no preview. */ }
+      };
+      if (thumbnailObserver) {
+        thumbnailLoads.set(thumb, load);
+        thumbnailObserver.observe(thumb);
+      } else queueThumbnail(load);
     }
-    node.append(grid, feedback);
+    return card;
+  }
+
+  function timelineComment(entry, round, record) {
+    const comment = element("div", "retest-event-comment answer-comment-view");
+    const files = new Map((entry.files || []).map(file => [file.id, file]));
+    const feedback = element("p", "file-error retest-attachment-feedback");
+    feedback.setAttribute("role", "status");
+    const card = ({ id }) => {
+      const file = files.get(id);
+      if (!file) return null;
+      files.delete(id);
+      return timelineAttachment(file, round, record, feedback);
+    };
+    if (entry.commentDocument?.length) commentTools.render(comment, entry.comment, entry.commentDocument, card);
+    else if (entry.comment) appendText(comment, entry.comment);
+    // Older developer replies may have attachments without a position in the text.
+    for (const file of files.values()) comment.append(timelineAttachment(file, round, record, feedback));
+    const attachments = comment.querySelectorAll(".retest-attachment-thumb");
+    for (const attachment of attachments) {
+      let group = attachment.previousSibling;
+      if (!group?.matches?.(".retest-attachments")) {
+        group = element("span", "retest-attachments");
+        attachment.before(group);
+      }
+      group.append(attachment);
+    }
+    if (attachments.length) comment.append(feedback);
+    return comment;
   }
 
   function refreshTimeline(record) {
@@ -2791,19 +2812,15 @@
         if (!node || entry.role === "stage") continue;
         if (entry.role === "developer" && entry.status === "unreviewed") node.querySelector(".retest-status-chip")?.remove();
         node.querySelector(".retest-event-comment")?.remove();
-        const comment = element("div", "retest-event-comment answer-comment-view");
-        if (entry.commentDocument?.length) commentTools.render(comment, entry.comment, entry.commentDocument, () => null);
-        else if (entry.comment) appendText(comment, entry.comment);
-        const hasComment = Boolean(comment.textContent.trim());
-        const hasMessage = hasComment || Boolean(entry.files?.length);
+        const comment = timelineComment(entry, round.round, record);
+        const hasMessage = Boolean(comment.textContent.trim());
         const message = element("div", "retest-message");
         message.append(...node.childNodes);
         if (hasMessage) {
           node.classList.add("retest-event-with-message");
           if (entry.role === incomingRole && round.round === incomingRound) node.classList.add("retest-event-incoming");
         }
-        if (hasComment) message.append(comment);
-        appendTimelineAttachments(message, entry.files, round.round, record);
+        if (hasMessage) message.append(comment);
         node.append(message);
       }
     }

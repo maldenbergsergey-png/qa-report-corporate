@@ -28,6 +28,26 @@ async function assertResizableColumns(page, names) {
   }
 }
 
+async function assertTimelineOrder(page) {
+  const developer = page.locator(".retest-event-developer .retest-event-comment:visible");
+  const tester = page.locator(".retest-event-tester .retest-event-comment:visible");
+  for (const [entry, parts] of [
+    [developer, [["text", "Разработчик до файла"], ["file", "Ответ.txt"], ["text", "Разработчик после файла"]]],
+    [tester, [["text", "До скриншота"], ["file", "Скриншот.png"], ["text", "Между вложениями"],
+      ["file", "Лог.txt"], ["text", "После лога"]]],
+  ]) {
+    let previousBottom = -Infinity;
+    for (const [kind, name] of parts) {
+      const part = kind === "file" ? entry.getByRole("button", { name: `Открыть ${name}`, exact: true })
+        : entry.getByText(name, { exact: true });
+      await part.waitFor();
+      const bounds = await part.boundingBox();
+      assert.ok(bounds.y >= previousBottom - 1, `${name} follows the previous part of the comment`);
+      previousBottom = bounds.y + bounds.height;
+    }
+  }
+}
+
 for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || "chromium").split(",")) {
   test("a shared retest comment with an image stays editable in " + engine, { timeout: 30000 }, async t => {
     const f = await fixture(t, { publisherIdentity: () => ({ id: "author" }) });
@@ -115,13 +135,26 @@ for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || "chromium").split
     const f = await fixture(t, { publisherIdentity: () => ({ id: "author" }) });
     const post = (action, body = {}) => f.json(`/${f.publication.id}/${action}`,
       { method: "POST", body, token: f.publication.replyToken });
+    const point = { sectionId: "section", rowId: "row" };
+    const paragraph = text => ({ tag: "p", children: [text] });
+    const attachment = id => ({ tag: "attachment", id });
+    assert.equal((await post("answer-files", { ...point, id: "developer-log", name: "Ответ.txt", type: "text/plain", data: "eA==" })).status, 200);
+    assert.equal((await post("answers", {
+      ...point, status: "not_fixed", revision: 0, comment: "Разработчик до файла\nРазработчик после файла",
+      commentDocument: [paragraph("Разработчик до файла"), attachment("developer-log"), paragraph("Разработчик после файла")],
+    })).status, 200);
     for (const action of ["close-corrections", "start-retest"]) assert.equal((await post(action)).status, 200);
+    assert.equal((await post("retest-files", { ...point, id: "screenshot", name: "Скриншот.png", type: "image/png", data: png })).status, 200);
+    assert.equal((await post("retest-files", { ...point, id: "tester-log", name: "Лог.txt", type: "text/plain", data: "eA==" })).status, 200);
     const previousComment = Array.from({ length: 18 }, (_, i) => `Замечание ${i + 1}`).join("\n");
     const retest = await post("retest-result", {
-      sectionId: "section", rowId: "row", status: "НЕ ОК", comment: previousComment, revision: 0,
+      ...point, status: "НЕ ОК", revision: 0,
+      comment: `До скриншота\nМежду вложениями\nПосле лога\n${previousComment}`,
+      commentDocument: [paragraph("До скриншота"), attachment("screenshot"),
+        paragraph({ tag: "b", children: ["Между вложениями"] }), attachment("tester-log"),
+        paragraph("После лога"), paragraph(previousComment)],
     });
     assert.equal(retest.status, 200);
-    assert.equal((await post("return-to-corrections", { revision: retest.data.result.revision })).status, 200);
 
     const browser = await browsers[engine].launch();
     t.after(() => browser.close());
@@ -130,6 +163,11 @@ for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || "chromium").split
     await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "fixture" } }));
     await page.goto(f.url(f.publication.replyToken));
     await chooseAnswerView(page, "table");
+    await assertTimelineOrder(page);
+    assert.equal((await post("return-to-corrections", { revision: retest.data.result.revision })).status, 200);
+    await page.reload();
+    await chooseAnswerView(page, "table");
+    await assertTimelineOrder(page);
     const field = page.getByRole("textbox", { name: "Комментарий к пункту 1.1", exact: true });
     const status = page.getByRole("combobox", { name: "Статус ответа пункта 1.1", exact: true });
     const toolbar = page.getByRole("toolbar", { name: "Форматирование комментария" });
@@ -145,8 +183,11 @@ for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || "chromium").split
     await field.click({ position: { x: 20, y: 160 } });
     await page.keyboard.insertText("Исправление можно описать здесь");
     assert.equal(await field.innerText(), "Исправление можно описать здесь");
+    if (process.env.QA_REPORT_SCREENSHOTS) {
+      await page.screenshot({ path: `${process.env.QA_REPORT_SCREENSHOTS}/correction-timeline-${engine}.png` });
+    }
     const before = (await field.boundingBox()).height;
-    const comment = Array.from({ length: 50 }, (_, i) => `Строка ответа ${i + 1}`).join("\n");
+    const comment = Array.from({ length: 65 }, (_, i) => `Строка ответа ${i + 1}`).join("\n");
     await field.fill(comment);
     await toolbar.waitFor();
     assert.ok((await field.boundingBox()).height > before + 300, "A long developer comment expands the row");
@@ -163,6 +204,6 @@ for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || "chromium").split
     await saved;
     await page.reload();
     await field.waitFor();
-    assert.match(await field.innerText(), /Строка ответа 50/u);
+    assert.match(await field.innerText(), /Строка ответа 65/u);
   });
 }

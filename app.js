@@ -9786,6 +9786,60 @@ async function prepareRetestComments(changes, transfer) {
   };
 }
 
+function buildRetestTransferSummary(preview, statusCount) {
+  const summary = document.createElement("div");
+  summary.className = "retest-transfer-summary";
+  const description = document.createElement("div");
+  description.id = "retestTransferDescription";
+  description.className = "retest-transfer-description";
+  if (statusCount) {
+    const count = document.createElement("p");
+    count.className = "retest-transfer-status-count";
+    count.textContent = `Пунктов с новым статусом: ${statusCount}.`;
+    description.append(count);
+  }
+  const history = document.createElement("p");
+  history.textContent = "Результаты и ответы сохранятся в «Истории проверки».";
+  description.append(history);
+  summary.append(description);
+
+  const groups = [
+    {
+      title: "Изменены после публикации",
+      items: preview.changed,
+      pointNumbers: true,
+      hint: "Правки в ячейках сохранятся.",
+    },
+    { title: "Пропущенные пункты", items: preview.skipped },
+  ];
+  for (const { title, items, pointNumbers, hint } of groups) {
+    if (!items.length) continue;
+    const group = document.createElement("div");
+    group.className = "retest-transfer-group";
+    const heading = document.createElement("h3");
+    heading.textContent = title;
+    const list = document.createElement("ul");
+    if (pointNumbers) {
+      list.className = "retest-transfer-point-numbers";
+      list.setAttribute("role", "list");
+    }
+    for (const label of items) {
+      const item = document.createElement("li");
+      item.textContent = label;
+      list.append(item);
+    }
+    group.append(heading, list);
+    if (hint) {
+      const note = document.createElement("p");
+      note.className = "retest-transfer-hint";
+      note.textContent = hint;
+      group.append(note);
+    }
+    summary.append(group);
+  }
+  return summary;
+}
+
 async function importCompletedRetest() {
   if (!/^[a-f0-9]{32}$/.test(incomingRetestId)) return;
   let transfer;
@@ -9820,20 +9874,17 @@ async function importCompletedRetest() {
     flushDraftFromDom();
     const plan = () => window.QaReportRetest.planMerge(draft, report, retestFingerprint);
     const preview = plan();
-    const skipped = preview.skipped.length ? " Пропущено: " + preview.skipped.length + " (" + preview.skipped.slice(0, 5).join(", ") + ")." : "";
     if (!preview.changes.length) {
+      const skipped = preview.skipped.length ? " Пропущено: " + preview.skipped.length + " (" + preview.skipped.slice(0, 5).join(", ") + ")." : "";
       showToast((preview.applied ? "Результаты уже внесены." : "Нет пунктов для переноса.") + skipped);
       return;
     }
     const statusCount = preview.changes.filter(({ row, result }) => result && result.status !== row.status).length;
-    const history = "Результаты и ответы сохранятся в «Истории проверки».";
-    const message = statusCount ? `Пунктов с новым статусом: ${statusCount}. ${history}` : history;
-    const changed = preview.changed.length
-      ? ` Изменены после публикации: ${preview.changed.length} (${preview.changed.slice(0, 5).join(", ")}). Правки в ячейках сохранятся.`
-      : "";
     const confirmText = statusCount ? "Обновить статусы" : "Сохранить историю";
     const id = draft.reportId, revision = draft.revision, before = serializeDraft();
-    if (!await askConfirmation(message + changed + skipped, { title: "Результаты ретеста", confirmText, focusTitle: true })) return;
+    if (!await askConfirmation(buildRetestTransferSummary(preview, statusCount), {
+      title: "Результаты ретеста", confirmText, focusTitle: true, descriptionId: "retestTransferDescription",
+    })) return;
     pwaPendingOperations++;
     let renderComment;
     try { renderComment = await prepareRetestComments(preview.changes, transfer); }
@@ -11105,7 +11156,11 @@ function askConfirmation(message, options = {}) {
   if (confirmResolver) confirmResolver(false);
   if (elements.confirmModal.hidden) confirmationReturnFocus = document.activeElement;
   elements.confirmModalTitle.textContent = options.title || "Подтвердите действие";
-  elements.confirmModalMessage.textContent = message;
+  const body = elements.confirmModalMessage;
+  if (message instanceof Node) body.replaceChildren(message);
+  else body.textContent = message;
+  body.parentElement.setAttribute("aria-describedby", options.descriptionId || body.id);
+  body.removeAttribute("tabindex");
   elements.acceptConfirmButton.textContent = options.confirmText || "Подтвердить";
   elements.cancelConfirmButton.textContent = options.cancelText || "Отмена";
   elements.alternativeConfirmButton.hidden = !options.alternativeText;
@@ -11114,6 +11169,8 @@ function askConfirmation(message, options = {}) {
     `button ${options.danger ? "button-danger" : "button-primary"}`;
   elements.confirmModal.hidden = false;
   syncBodyModalOverflow();
+  body.scrollTop = 0;
+  if (body.scrollHeight > body.clientHeight) body.tabIndex = 0;
   const action = options.danger ? elements.cancelConfirmButton : elements.acceptConfirmButton;
   const initialFocus = options.focusTitle ? elements.confirmModalTitle : action;
   initialFocus.focus({ preventScroll: true });

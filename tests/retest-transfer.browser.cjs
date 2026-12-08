@@ -246,7 +246,9 @@ async function main() {
     await page.goto(`${origin}/shared-report/${id}#${token}`);
     await page.getByRole("button", { name: "Перенести результаты", exact: true }).click();
     await accept.waitFor();
-    assert.match(await confirmation.textContent(), /Изменены после публикации: 1 \(1\.1\)/u);
+    assert.ok(await confirmation.getByRole("heading", { name: "Изменены после публикации" }).isVisible());
+    const pointNumbers = confirmation.locator(".retest-transfer-point-numbers");
+    assert.deepEqual(await pointNumbers.getByRole("listitem").allTextContents(), ["1.1"]);
     assert.equal(await status(verified).inputValue(), "ПОЧТИ ОК");
     await accept.click();
     await page.getByText("Чек-лист обновлён. Можно переходить к публикации.", { exact: true }).waitFor();
@@ -255,6 +257,75 @@ async function main() {
     assert.equal(await rowHistory.getByText("Поздняя доработка").count(), 1);
     assert.equal(await rowHistory.locator('img[data-file-name="Новый скриншот.png"]').count(), 1);
     assert.equal(await proof.count(), 1);
+    const multiple = await page.evaluate(async () => {
+      const section = draft.sections[0];
+      const column = section.columns[0];
+      const published = Array.from({ length: 56 }, (_, index) => {
+        const row = createRow(section.columns);
+        row.status = "OK";
+        row.cells[column.id] = "Проверка до публикации";
+        const original = {
+          id: row.id, status: row.status, number: `1.${index + 3}`,
+          sourceHash: retestFingerprint(row, section.columns),
+          cells: { [column.id]: { text: row.cells[column.id] } },
+        };
+        row.cells[column.id] = "Проверка с правками";
+        if (index < 55) section.rows.push(row);
+        return original;
+      });
+      renderSections();
+      await saveDraft();
+      return published;
+    });
+    report.sections[0].rows.push(...multiple);
+    report.workflow.round = 4;
+    report.workflow.rounds = [1, 2, 3, 4];
+    report.workflow.required = [];
+    report.workflow.history = [];
+    report.workflow.files = [];
+    const resultsFor = rows => rows.map(row => ({
+      sectionId: point.sectionId, rowId: row.id, status: "OK", comment: "Проверено повторно",
+    }));
+
+    const historyOnly = confirmation.getByRole("button", { name: "Сохранить историю" });
+    const firstSeven = multiple.slice(0, 7);
+    report.workflow.results = resultsFor(firstSeven);
+    await page.setViewportSize({ width: 880, height: 592 });
+    await page.goto(`${origin}/shared-report/${id}#${token}`);
+    await page.getByRole("button", { name: "Перенести результаты", exact: true }).click();
+    await historyOnly.waitFor();
+    assert.deepEqual(await pointNumbers.getByRole("listitem").allTextContents(), firstSeven.map(row => row.number));
+    assert.ok(await pointNumbers.getByRole("listitem").last().evaluate(item =>
+      item.offsetTop > item.parentElement.firstElementChild.offsetTop));
+    assert.equal(await confirmation.locator(".retest-transfer-status-count").count(), 0);
+    assert.ok(await confirmation.getByText("Правки в ячейках сохранятся.").isVisible());
+    if (process.env.QA_REPORT_TRANSFER_SCREENSHOT) {
+      await confirmation.getByRole("alertdialog").screenshot({ path: process.env.QA_REPORT_TRANSFER_SCREENSHOT + "-multiple.png" });
+    }
+    await page.keyboard.press("Escape");
+
+    report.workflow.results = resultsFor(multiple);
+    await page.setViewportSize({ width: 360, height: 380 });
+    await page.goto(`${origin}/shared-report/${id}#${token}`);
+    await page.getByRole("button", { name: "Перенести результаты", exact: true }).click();
+    await historyOnly.waitFor();
+    assert.deepEqual(await pointNumbers.getByRole("listitem").allTextContents(), multiple.slice(0, -1).map(row => row.number));
+    const body = confirmation.locator("#confirmModalMessage");
+    assert.ok(await body.evaluate(node => node.scrollHeight > node.clientHeight && node.scrollWidth === node.clientWidth));
+    await body.press("End");
+    const skippedPoint = confirmation.getByText(`${multiple.at(-1).number} — пункт удалён или перемещён`, { exact: true });
+    await page.waitForFunction(() => {
+      const body = document.getElementById("confirmModalMessage");
+      return body.scrollTop + body.clientHeight >= body.scrollHeight - 1;
+    });
+    assert.ok(await skippedPoint.evaluate(item =>
+      item.getBoundingClientRect().bottom <= item.closest(".confirm-modal-body").getBoundingClientRect().bottom));
+    const footerButton = await historyOnly.boundingBox();
+    assert.ok(footerButton.y + footerButton.height <= 380);
+    await confirmation.getByRole("button", { name: "Отмена", exact: true }).click();
+    assert.ok(await confirmation.isHidden());
+    assert.equal(await page.locator(".retest-round-label").getByText("Доработка 4", { exact: true }).count(), 0);
+
     assert.deepEqual(errors, []);
     console.log("Retest transfers statuses, formatted comments and files to edited points, repairs earlier transfers and retries without duplicates.");
   } finally {

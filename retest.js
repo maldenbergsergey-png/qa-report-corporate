@@ -165,6 +165,46 @@
     }).join("");
   }
 
+  function previousTransferStatus(cells, publication, round, archived = []) {
+    const history = cells[historyColumn] || "";
+    const marker = `retest-round-${publication}-`;
+    let latest = 0;
+    let status;
+    function record(candidate, fromRound) {
+      const value = candidate?.trim();
+      if (!Number.isSafeInteger(fromRound) || fromRound < 1 || fromRound < latest || fromRound >= round ||
+          !value || value === "НЕ ПРОВЕРЕНО" || !outcomes.includes(value)) return;
+      latest = fromRound;
+      status = value;
+    }
+    for (const { round: fromRound, entries } of archived) {
+      if (!history.includes(`${marker}${fromRound}"`)) continue;
+      for (const entry of entries) {
+        if (entry.role === "tester") record(entry.status, fromRound);
+      }
+    }
+
+    const template = root.document?.createElement("template");
+    if (!template) return status;
+    // The checklist may already contain an earlier transfer when the publication
+    // cannot supply that round's history for this point.
+    template.innerHTML = history;
+    for (const entry of template.content.children) {
+      if (!entry.classList.contains("retest-round")) continue;
+      const className = Array.from(entry.classList).find(name => name.startsWith(marker));
+      if (!className) continue;
+      const chip = entry.querySelector(":scope > .retest-event-tester > .retest-status-chip");
+      record(chip?.textContent, Number(className.slice(marker.length)));
+    }
+    for (const [column, value] of Object.entries(cells)) {
+      const match = oldColumnPattern.exec(column);
+      if (!value || match?.[1] !== "retest" || match[2] !== publication) continue;
+      template.innerHTML = value;
+      record(template.content.textContent.split(" · ", 1)[0], Number(match[3] || 1));
+    }
+    return status;
+  }
+
   function planMerge(draft, report, fingerprint) {
     const plan = { changes: [], skipped: [], applied: 0 };
     const sections = new Map(draft.sections.map(section => [section.id, section]));
@@ -186,11 +226,10 @@
       if (!newRounds.length) { plan.applied++; continue; }
       const priorRound = report.workflow.round > 1 ? `-${report.workflow.round}` : "";
       const wasApplied = Boolean(row.cells[`retest-${report.id}${priorRound}`]);
-      const priorStatuses = (rounds.get(id) || []).filter(item => existing.includes(`retest-round-${report.id}-${item.round}"`))
-        .flatMap(item => item.entries).filter(item => item.role === "tester" && item.status && item.status !== "НЕ ПРОВЕРЕНО");
-      const transferredStatus = priorStatuses.at(-1)?.status;
-      if (!wasApplied && ((row.status !== original.row.status && row.status !== result?.status && row.status !== transferredStatus) || (original.row.sourceHash &&
-          fingerprint(row, original.section.columns) !== original.row.sourceHash))) {
+      const changedStatus = row.status !== original.row.status && row.status !== result?.status;
+      const changedContent = !wasApplied && original.row.sourceHash && fingerprint(row, original.section.columns) !== original.row.sourceHash;
+      if (!wasApplied && (changedContent || (changedStatus &&
+          row.status !== previousTransferStatus(row.cells, report.id, report.workflow.round, rounds.get(id))))) {
         plan.skipped.push(label + " — пункт изменился после публикации"); continue;
       }
       plan.changes.push({ section, row, result: wasApplied ? undefined : result, rounds: newRounds });

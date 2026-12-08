@@ -36,7 +36,7 @@ async function main() {
         id, title: "Проверка входа", answers: [], canReply: false,
         sections: [{ id: section.id, title: section.title,
           columns: section.columns.map(({ id, title }) => ({ id, label: title })),
-          rows: section.rows.map((row, i) => ({ id: row.id, status: row.status, number: `1.${i + 1}`,
+          rows: section.rows.map((row, i) => ({ id: row.id, status: row.status, number: `1.${i + 1}`, sourceHash: retestFingerprint(row, section.columns),
             cells: Object.fromEntries(Object.entries(row.cells).map(([id, text]) => [id, { text }])) })),
         }],
         workflow: { phase: "retest", author: true, round: 1, rounds: [1], editorPath: "/report/" + source.publicId,
@@ -91,18 +91,45 @@ async function main() {
 
     report.workflow.round = 2;
     report.workflow.rounds = [1, 2];
+    report.workflow.results[0].status = "ПОЧТИ ОК";
     report.workflow.results[0].comment = "Повторная проверка";
+    report.workflow.results[0].commentDocument = [{ tag: "attachment", id: "proof" }, "Повторная проверка"];
+    report.workflow.files = [{ id: "proof", sectionId: report.sections[0].id, rowId: verified.id, name: "Скриншот.png" }];
     await page.goto(`${origin}/shared-report/${id}#${token}`);
     await page.getByRole("button", { name: "Перенести результаты", exact: true }).click();
-    await confirmation.getByRole("button", { name: "Сохранить историю" }).click();
-    await page.getByText("Повторная проверка", { exact: true }).waitFor();
-    assert.equal(await status(verified).inputValue(), "OK");
+    const skipped = page.getByText(/Нет пунктов для переноса.*пункт изменился после публикации/u);
+    await accept.or(skipped).first().waitFor();
+    assert.equal(await skipped.isVisible(), false, "A previous transfer does not invalidate the unchanged checklist point");
+    await accept.click();
+    const rowHistory = page.locator(`tr[data-row-id="${verified.id}"] .retest-history-cell`);
+    const secondEntry = rowHistory.locator(".retest-event-comment").filter({ hasText: "Повторная проверка" });
+    await secondEntry.waitFor();
+    assert.match(await secondEntry.innerText(), /Повторная проверка\s+Скриншот\.png/u);
+    assert.equal(await status(verified).inputValue(), "ПОЧТИ ОК");
 
-    await page.locator(`tr[data-row-id="${verified.id}"] .cell-editor`).first().fill("Ручная правка");
+    await page.goto(`${origin}/shared-report/${id}#${token}`);
+    await page.getByRole("button", { name: "Перенести результаты", exact: true }).click();
+    await page.getByText("Результаты уже внесены.", { exact: true }).waitFor();
+    assert.equal(await secondEntry.count(), 1);
+
+    const sourceCell = page.locator(`tr[data-row-id="${verified.id}"] .cell-editor`).first();
+    await sourceCell.fill("Ручная правка");
     await confirmation.getByRole("heading", { name: "Изменить опубликованный чек-лист?" }).waitFor();
     await confirmation.getByRole("button", { name: "Отмена", exact: true }).click();
+    assert.equal(await sourceCell.innerText(), "Проверить вход");
+    await sourceCell.fill("Ручная правка");
+    await confirmation.getByRole("button", { name: "Продолжить", exact: true }).click();
+    await page.waitForFunction(() => !hasUnsavedLocalChanges);
+    report.workflow.round = 3;
+    report.workflow.rounds = [1, 2, 3];
+    report.workflow.results[0].status = "ЗАБЛОКИРОВАНО";
+    await page.goto(`${origin}/shared-report/${id}#${token}`);
+    await page.getByRole("button", { name: "Перенести результаты", exact: true }).click();
+    await skipped.waitFor();
+    assert.equal(await status(verified).inputValue(), "ПОЧТИ ОК");
+    assert.equal(await sourceCell.innerText(), "Ручная правка");
     assert.deepEqual(errors, []);
-    console.log("Retest changes the original status after one confirmation and preserves the published-edit guard.");
+    console.log("Retest transfers successive statuses after one confirmation and preserves the published-edit guard.");
   } finally {
     await browser?.close();
     await new Promise(resolve => server.close(resolve));

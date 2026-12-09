@@ -2610,6 +2610,7 @@
   const additionalCount = document.getElementById("workflow-additional");
   const workflowNotice = document.getElementById("workflow-notice");
   const workflowAction = document.getElementById("workflow-action");
+  const includeAllCorrections = document.getElementById("workflow-include-all-corrections");
   const nextRequired = document.getElementById("workflow-next");
   const isRetest = () => ["retest", "finished"].includes(workflow?.phase);
   const showCurrentWork = () => workflow?.phase !== "ready" && !isFinalWorkflow();
@@ -2895,6 +2896,7 @@
         rememberReportView();
         await request("/" + action, { method: "POST", accountToken: await getSessionToken(), body: {
           edition: report.edition?.version, ...details } });
+        if (action === "include-all-corrections") resetStatusFilter();
         if (action === "finish-retest" && await confirmStage("Ретест завершён",
           "В редакторе можно перенести результаты ретеста.", transferResultsLabel, "Позже")) openInEditor(workflow.editorPath, true);
         else location.reload();
@@ -2903,6 +2905,18 @@
         await confirmStage("Не удалось выполнить действие", error.message);
       }
     }
+    function canChangeStage() {
+      if (!pendingAnswers.size && !view.querySelector("[data-answer-upload]")) return true;
+      void confirmStage("Сохранение изменений", "Дождитесь сохранения изменений и вложений. Проверьте сообщения у пунктов.");
+      return false;
+    }
+    includeAllCorrections.onclick = async () => {
+      if (!canChangeStage()) return;
+      if (!await confirmStage("Добавить все пункты в доработку?",
+        "По ссылке с правом ответа можно будет отвечать по всем опубликованным пунктам. Все они войдут в следующий ретест.",
+        includeAllCorrections.textContent)) return;
+      await changeStage("include-all-corrections", {}, includeAllCorrections);
+    };
     const retestRevision = () => [...retests.values()].reduce((sum, item) => sum + item.revision, 0);
     const reopen = document.getElementById("workflow-reopen");
     if (finished && workflow.author) {
@@ -2917,10 +2931,7 @@
     }
     workflowAction.onclick = async () => {
       if (signInToTransfer) { await signIn(); return; }
-      if (pendingAnswers.size || view.querySelector("[data-answer-upload]")) {
-        await confirmStage("Сохранение изменений", "Дождитесь сохранения изменений и вложений. Проверьте сообщения у пунктов.");
-        return;
-      }
+      if (!canChangeStage()) return;
       if (transfer) {
         openInEditor(workflow.editorPath, true);
         return;
@@ -3492,9 +3503,11 @@
   function loadReportView(defaults) {
     if (workflow?.phase === "corrections" && resultRound()) {
       statusSource = "retest";
-      for (const section of sections) for (const row of section.rows) {
-        const status = resultStatus(row);
-        if (row.inRound && status !== "OK") selectedResults.add(status);
+      if (onlyRoundPoints) {
+        for (const section of sections) for (const row of section.rows) {
+          const status = resultStatus(row);
+          if (row.inRound && status !== "OK") selectedResults.add(status);
+        }
       }
     }
     try {
@@ -3812,6 +3825,9 @@
     const hasOutsidePoints = sections.some(section => section.rows.some(row => !row.inRound));
     onlyRoundPoints = hasOutsidePoints;
     roundFilter.hidden = !hasOutsidePoints;
+    const canExpandCorrections = hasOutsidePoints && workflow.phase === "corrections" && !workflow.archived;
+    includeAllCorrections.hidden = !(canExpandCorrections && workflow.author && workflow.canClose);
+    document.getElementById("workflow-login").hidden = !(canExpandCorrections && !workflow.author && signInForRetest);
     counts.classList.toggle("visually-hidden", !hasOutsidePoints);
     document.getElementById("retest-filter-controls").hidden = !resultRound();
     if (workflow?.phase === "corrections" && resultRound()) resultSourceButton.textContent = "Ретест " + resultRound();

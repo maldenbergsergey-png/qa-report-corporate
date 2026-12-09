@@ -142,6 +142,85 @@ async function checkNewPoints(browser, f) {
   }
 }
 
+async function checkExpandCorrections(browser, cleanup) {
+  const f = await fixture({ after: fn => cleanup.push(fn) }, {
+    publisherIdentity: request => ({ id: request.headers["x-fixture-reader"] ? "reader" : "author" }),
+    additionalRows: [{ id: "outside", number: "1.2", status: "OK", cells: { check: { text: "Дополнительная проверка" } } }],
+  });
+  const { publication } = f;
+  let round = 1;
+  const post = async (action, body = {}, { reader = false, token = publication.replyToken } = {}) => {
+    const response = await fetch(f.origin + "/api/shared-reports/" + publication.id + "/" + action, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", Authorization: "Bearer " + token,
+        "X-QA-Report-Round": String(round), ...(reader && { "X-Fixture-Reader": "1" }) },
+      body: JSON.stringify(body),
+    });
+    return response.status;
+  };
+  const readReport = async () => (await f.read()).data.report;
+  assert.equal(await post("close-corrections"), 200);
+  assert.equal(await post("start-retest"), 200);
+  assert.equal(await post("retest-result", { sectionId: "section", rowId: "row", status: "НЕ ОК", comment: "", revision: 0 }), 200);
+  assert.equal(await post("retest-result", { sectionId: "section", rowId: "outside", status: "OK", comment: "", revision: 0 }), 200);
+  assert.equal(await post("return-to-corrections", { revision: 2 }), 200);
+  round = 2;
+  assert.deepEqual((await readReport()).workflow.handoff.corrections, [["section", "row"]]);
+
+  const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, serviceWorkers: "block" });
+  try {
+    await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "fixture" } }));
+    await page.goto(f.url(publication.replyToken));
+    const scope = page.locator("#workflow-include-all-corrections");
+    const menu = page.locator("#workflow > summary");
+    await menu.click();
+    await scope.click();
+    const confirmation = page.locator("#workflow-dialog");
+    await confirmation.getByRole("button", { name: "Отмена" }).click();
+    assert.deepEqual((await readReport()).workflow.handoff.corrections, [["section", "row"]]);
+    await menu.click();
+    await scope.click();
+    await Promise.all([
+      page.waitForEvent("domcontentloaded"),
+      confirmation.getByRole("button", { name: "Добавить все пункты в доработку", exact: true }).click(),
+    ]);
+    await page.locator("#workflow-stage").filter({ hasText: "Доработка · 2" }).waitFor();
+    assert.equal(await page.locator("#report-count").textContent(), "2 из 2");
+    assert.deepEqual((await readReport()).workflow.handoff.corrections, [["section", "row"], ["section", "outside"]]);
+
+    await page.setExtraHTTPHeaders({ "X-Fixture-Reader": "1" });
+    await page.evaluate(() => sessionStorage.clear());
+    await page.reload();
+    await chooseAnswerView(page, "side");
+    await page.locator(".point-index", { hasText: /^1\.2$/ }).click();
+    const comment = page.getByRole("textbox", { name: "Комментарий к пункту 1.2", exact: true });
+    const save = page.waitForResponse(response => response.ok() && response.request().method() === "POST" && response.url().endsWith("/answers"));
+    await comment.fill("Ответ по добавленному пункту");
+    await save;
+    const upload = page.waitForResponse(response => response.ok() && response.request().method() === "POST" && response.url().endsWith("/answer-files"));
+    await page.locator('#answer-panel-comment input[type="file"]').setInputFiles({
+      name: "результат.txt", mimeType: "text/plain", buffer: Buffer.from("Данные проверки"),
+    });
+    await upload;
+    await page.locator('#answer-panel-comment [data-answer-attachment]').waitFor();
+    await page.reload();
+    await chooseAnswerView(page, "side");
+    await page.locator(".point-index", { hasText: /^1\.2$/ }).click();
+    assert.match(await comment.textContent(), /Ответ по добавленному пункту/);
+    assert.equal((await readReport()).answerFiles.some(file => file.rowId === "outside" && file.name === "результат.txt"), true);
+
+    assert.equal(await post("include-all-corrections", {}, { reader: true }), 403);
+    assert.equal(await post("answers", { sectionId: "section", rowId: "outside", revision: 0, status: "fixed", comment: "" },
+      { reader: true, token: publication.readToken }), 403);
+    assert.equal(await post("include-all-corrections"), 200);
+    assert.equal(await post("close-corrections"), 200);
+    assert.deepEqual((await readReport()).workflow.required, [["section", "row"], ["section", "outside"]]);
+    assert.equal(await post("include-all-corrections"), 409);
+  } finally {
+    await page.close();
+  }
+}
+
 async function main() {
   const cleanup = [];
   const f = await fixture({ after: fn => cleanup.push(fn) }, { publisherIdentity: () => ({ id: "author" }) });
@@ -468,7 +547,8 @@ async function main() {
     await waitStage("Ретест · 2");
     assert.deepEqual(errors, []);
     await checkNewPoints(browser, f);
-    console.log("Retest filtering, comments, return, archive and new points passed.");
+    await checkExpandCorrections(browser, cleanup);
+    console.log("Retest filtering, comments, return, archive, new points and expanded corrections passed.");
   } finally {
     await browser.close();
     for (const close of cleanup.reverse()) await close();

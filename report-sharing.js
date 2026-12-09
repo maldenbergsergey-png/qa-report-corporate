@@ -1271,9 +1271,10 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     const handoff = JSON.parse(row.retest_handoff), fingerprints = pointFingerprints(row);
     handoff.points = handoff.points.filter(item => fingerprints.get(Retest.key(item.sectionId, item.rowId)) === item.fingerprint);
     handoff.pending = handoff.pending.filter(ids => fingerprints.has(Retest.key(...ids)));
-    if (handoff.corrections) handoff.corrections = [
-      ...handoff.corrections.filter(ids => fingerprints.has(Retest.key(...ids))), ...additions,
-    ];
+    if (handoff.corrections) {
+      const corrections = [...handoff.corrections, ...additions].map(ids => [Retest.key(...ids), ids]);
+      handoff.corrections = [...new Map(corrections.filter(([key]) => fingerprints.has(key))).values()];
+    }
     return handoff;
   }
 
@@ -1439,7 +1440,16 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       if (body.edition && body.edition !== pointHistory.edition(row.id, body.edition).version)
         fail(409, "Чек-лист изменился. Обновите страницу перед сменой этапа.");
       const now = new Date().toISOString();
-      if (action === "close-corrections") {
+      if (action === "include-all-corrections") {
+        requireOpenCorrections(row);
+        if (!row.ready_at) fail(409, "Дождитесь загрузки всех вложений.");
+        const handoff = JSON.parse(row.retest_handoff || "null");
+        if (handoff?.corrections) {
+          const { sections } = JSON.parse(row.snapshot_json);
+          handoff.corrections = Retest.scopedPoints(sections);
+          connection.prepare("UPDATE shared_publications SET retest_handoff=? WHERE id=?").run(JSON.stringify(handoff), id);
+        }
+      } else if (action === "close-corrections") {
         if (!row.ready_at) fail(409, "Дождитесь загрузки всех вложений.");
         if (!row.corrections_closed_at) {
           const { answers, answerFiles } = publicationAnswers(id);
@@ -1986,10 +1996,10 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       await fileResponse(response, file);
       return true;
     }
-    const match = /^\/api\/shared-reports\/([a-f0-9]{32})(?:\/(close-corrections|start-retest|return-to-corrections|retest-result|finish-retest|answers|restore-answer|answer-history|point-archive|point-history|restore-point|copy-answer|answer-files|retest-files|attachment-status|changes|author)|\/(files|answer-files|retest-files)\/([a-zA-Z0-9_-]{1,80}))?$/.exec(pathname);
+    const match = /^\/api\/shared-reports\/([a-f0-9]{32})(?:\/(include-all-corrections|close-corrections|start-retest|return-to-corrections|retest-result|finish-retest|answers|restore-answer|answer-history|point-archive|point-history|restore-point|copy-answer|answer-files|retest-files|attachment-status|changes|author)|\/(files|answer-files|retest-files)\/([a-zA-Z0-9_-]{1,80}))?$/.exec(pathname);
     if (!match) fail(404, "Публикация недоступна");
     const [, id, action, fileKind, fileId] = match;
-    if (method === "POST" && ["close-corrections", "start-retest", "return-to-corrections", "retest-result", "finish-retest"].includes(action)) {
+    if (method === "POST" && ["include-all-corrections", "close-corrections", "start-retest", "return-to-corrections", "retest-result", "finish-retest"].includes(action)) {
       sendJson(response, 200, { ok: true, ...await changeWorkflow(request, id, action) });
       return true;
     }
@@ -2108,7 +2118,8 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       const fresh = publication(id);
       if (fresh.revoked_at) fail(404, "Публикация недоступна");
       if (fresh.round_no !== row.round_no || fresh.published_update_at !== row.published_update_at ||
-          fresh.corrections_closed_at !== row.corrections_closed_at || fresh.retest_finished_at !== row.retest_finished_at || fresh.retest_started_at !== row.retest_started_at)
+          fresh.retest_handoff !== row.retest_handoff || fresh.corrections_closed_at !== row.corrections_closed_at ||
+          fresh.retest_finished_at !== row.retest_finished_at || fresh.retest_started_at !== row.retest_started_at)
         fail(409, "Этап отчёта изменился. Обновите страницу.");
       const manifest = JSON.parse(row.manifest_json);
       const verified = row.ready_at ? null : verifiedFiles(id, manifest);

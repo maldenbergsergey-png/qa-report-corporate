@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="/checklist-tags.css?v=20&amp;view=shared" />
     <link rel="stylesheet" href="/report-view.css?v=22&amp;view=shared" />
     <link rel="stylesheet" href="/status-palette.css?v=2&amp;view=shared" />
-    <link rel="stylesheet" href="/shared-report.css?v=80&amp;view=shared" />
+    <link rel="stylesheet" href="/shared-report.css?v=81&amp;view=shared" />
     <link rel="stylesheet" href="/dialog-controls.css?v=2&amp;view=shared" />
     <link rel="stylesheet" href="/mcp-settings.css?v=7&amp;view=shared" />
     <link rel="stylesheet" href="/ui-radius.css?v=1&amp;view=shared" />
@@ -30,7 +30,7 @@
     <script src="/shared-mcp-setup.js?v=11&amp;view=shared" defer></script>
     <script src="/retest.js?v=12&amp;view=shared" defer></script>
     <script src="/ui-select.js?v=4&amp;view=shared" defer></script>
-    <script src="/shared-report.js?v=94&amp;view=shared" defer></script>
+    <script src="/shared-report.js?v=95&amp;view=shared" defer></script>
   </head>
   <body class="qa-ui">
     <main>
@@ -102,6 +102,7 @@
                           <label><input type="checkbox" id="hide-retest-ok"><span>Скрыть прошедшие ретест</span></label>
                           <p id="retest-filter-feedback" aria-live="polite" hidden></p>
                         </div>
+                        <button type="button" id="report-round-filter" hidden></button>
                         <button type="button" id="report-filter-reset">Сбросить фильтр</button>
                         <fieldset id="report-filter-options" aria-label="Статусы проверки"></fieldset>
                       </div>

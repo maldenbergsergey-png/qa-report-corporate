@@ -77,6 +77,7 @@ async function checkNewPoints(browser, f) {
     await append("added-in-second-corrections", 4, false);
     await reload("Доработка · 2");
     assert.deepEqual(await visible(), ["1.1", "1.3", "1.4"]);
+    assert.equal(await page.locator("#report-count").textContent(), "3 из 4");
     await panel.waitFor();
     assert.match(await panel.locator("h2").textContent(), /Пункт 1\.1$/);
     assert.equal(await retestSummary.isVisible(), false);
@@ -88,6 +89,29 @@ async function checkNewPoints(browser, f) {
     await option("НЕ ПРОВЕРЕНО").check();
     assert.deepEqual(await visible(), ["1.3", "1.4"]);
 
+    const roundFilter = page.locator("#report-round-filter");
+    await roundFilter.click();
+    assert.deepEqual(await visible(), ["1.1", "1.2", "1.3", "1.4"]);
+    assert.equal(await page.locator("#report-count").textContent(), "4 из 4");
+    await page.locator(".point-index", { hasText: /^1\.2$/ }).click();
+    assert.match(await panel.locator("h2").textContent(), /Пункт 1\.2$/);
+    assert.equal(await panel.locator('[contenteditable="true"]').count(), 0);
+    await page.locator(".point-index", { hasText: /^1\.1$/ }).click();
+    await panel.locator('.answer-comment-input[contenteditable="true"]').waitFor();
+
+    await reload("Доработка · 2");
+    assert.deepEqual(await visible(), ["1.1", "1.2", "1.3", "1.4"]);
+    await openFilter();
+    await roundFilter.click();
+    assert.deepEqual(await visible(), ["1.1", "1.3", "1.4"]);
+    await openFilter();
+    await page.locator("#report-filter-reset").click();
+    assert.deepEqual(await visible(), ["1.1", "1.2", "1.3", "1.4"]);
+    await openFilter();
+    await roundFilter.click();
+    await openFilter();
+    await option("НЕ ПРОВЕРЕНО").check();
+
     await post("close-corrections");
     await post("start-retest");
     await append("added-in-second-retest", 5, true);
@@ -98,6 +122,14 @@ async function checkNewPoints(browser, f) {
     await chooseSource("retest");
     await option("НЕ ПРОВЕРЕНО").check();
     assert.deepEqual(await visible(), ["1.1", "1.3", "1.4", "1.5"]);
+    await roundFilter.click();
+    assert.deepEqual(await visible(), ["1.1", "1.2", "1.3", "1.4", "1.5"]);
+    await page.locator(".point-index", { hasText: /^1\.2$/ }).click();
+    assert.equal(await panel.locator('[contenteditable="true"]').count(), 0);
+    await page.locator(".point-index", { hasText: /^1\.1$/ }).click();
+    await panel.locator('.retest-comment[contenteditable="true"]').waitFor();
+    await openFilter();
+    await roundFilter.click();
     await post("retest-result", { sectionId: "s", rowId: "old-issue", status: "НЕ ПРОВЕРЕНО", revision: 0, comment: "" });
     await post("finish-retest", { revision: 1 });
     await reload("Ретест пройден · 2");

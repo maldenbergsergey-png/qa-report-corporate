@@ -56,6 +56,7 @@
   const filterValue = document.getElementById("report-filter-value");
   const filterOptions = document.getElementById("report-filter-options");
   const filterReset = document.getElementById("report-filter-reset");
+  const roundFilter = document.getElementById("report-round-filter");
   const noMatches = document.getElementById("no-matches");
   const noMatchesMessage = document.getElementById("no-matches-message");
   const noMatchesReset = document.getElementById("no-matches-reset");
@@ -66,6 +67,8 @@
   const resultSourceButton = filterSource.querySelector('[value="retest"]');
   let statusSource = "original";
   let usingDefaultStatuses = true;
+  let onlyRoundPoints = false;
+  const inViewScope = row => !onlyRoundPoints || row.inRound;
   const filteringResults = () => statusSource === "retest";
   const activeStatuses = () => filteringResults() ? selectedResults : selectedStatuses;
   let availableStatuses;
@@ -3160,14 +3163,14 @@
     if (!rounds.length) record.timeline.append(element("span", "retest-empty", "Пока нет записей"));
   }
 
-  function appendRetest(tr, sectionId, rowId, number, historyCell, currentCell, uploadsPaused) {
+  function appendRetest(tr, sectionId, rowId, number, historyCell, currentCell, uploadsPaused, editable) {
     const key = answerKey(sectionId, rowId);
     let saved = retests.get(key);
     const statusCell = element("div", "correction-status");
     const commentCell = element("div", "correction-comment");
-    mountPointFields(tr, currentCell, statusCell, commentCell, canRetest(), "Результат ретеста", "Комментарий ретеста");
+    mountPointFields(tr, currentCell, statusCell, commentCell, editable, "Результат ретеста", "Комментарий ретеста");
     statusCell.dataset.tone = saved ? statusMeta(saved.status).tone : "neutral";
-    if (!canRetest()) {
+    if (!editable) {
       statusCell.append(readOnlyStatus(saved?.status || "Без результата", statusCell.dataset.tone));
       const readOnly = element("div", "answer-comment-view prose");
       if (saved && Retest.hasRetestEntry(saved)) renderAnswerComment(readOnly, saved, key, null, retestFiles.get(key) || [], false);
@@ -3370,10 +3373,10 @@
         if (filteringResults() || hidePassed.checked) requestAnimationFrame(updateVisibility);
       });
     }
-    registerAnswer(tr, key, number, canRetest(), statusCell, commentCell, historyCell);
+    registerAnswer(tr, key, number, editable, statusCell, commentCell, historyCell);
   }
 
-  function renderPoint(section, row, number, canReply, uploadsPaused, sectionNumber) {
+  function renderPoint(section, row, number, canReply, uploadsPaused, sectionNumber, inRound) {
     const tr = element("tr");
     if (row.pointId) tr.dataset.pointId = row.pointId;
     tr.dataset.sectionNumber = sectionNumber;
@@ -3415,8 +3418,8 @@
       tr.append(currentCell);
     }
     if (workflow?.phase === "ready") registerAnswer(tr, answerKey(section.id, row.id), number, false, element("div"), element("div"), historyCell);
-    else if (isRetest()) appendRetest(tr, section.id, row.id, number, historyCell, currentCell, uploadsPaused);
-    else appendAnswer(tr, section.id, row.id, number, canReply, uploadsPaused, historyCell, currentCell);
+    else if (isRetest()) appendRetest(tr, section.id, row.id, number, historyCell, currentCell, uploadsPaused, inRound && canRetest());
+    else appendAnswer(tr, section.id, row.id, number, inRound && canReply, uploadsPaused, historyCell, currentCell);
     return tr;
   }
 
@@ -3444,7 +3447,7 @@
         const editingComment = document.activeElement?.matches(".retest-comment") && selectedAnswerKey === row.key;
         const showAddition = row.added && !workflow.archived && workflow.phase !== "finished"
           && (filteringResults() ? result === "НЕ ПРОВЕРЕНО" : usingDefaultStatuses);
-        const inSelection = !selected.size || selected.has(status) || showAddition;
+        const inSelection = inViewScope(row) && (!selected.size || selected.has(status) || showAddition);
         const passed = hidePassed.checked && result === "OK";
         const editingRetest = editingComment || isRetest() && pendingAnswers.has(row.key);
         const matches = editingRetest || (inSelection && !passed);
@@ -3463,7 +3466,8 @@
     feedback.textContent = hidePassed.checked ? `Скрыто по ретесту: ${hiddenPassed}. Показано ${visible} из ${total}.` : "";
     filterValue.textContent = statusFilterLabel(availableStatuses, selected.size ? selected : null) + (hidePassed.checked ? " · без OK ретеста" : "");
     filterValue.title = [...selected].join(", ");
-    filterReset.disabled = !selected.size && !hidePassed.checked;
+    roundFilter.textContent = onlyRoundPoints ? "Весь чек-лист" : "Только пункты этапа";
+    filterReset.disabled = !onlyRoundPoints && !selected.size && !hidePassed.checked;
     for (const input of filterOptions.querySelectorAll("input")) input.checked = selected.has(input.value);
     noMatches.hidden = visible > 0;
     noMatchesMessage.textContent = total ? "Пунктов с выбранными статусами нет" : "В чек-листе пока нет заполненных пунктов";
@@ -3480,7 +3484,8 @@
   function rememberReportView() {
     try {
       sessionStorage.setItem(viewStorageKey(), JSON.stringify({ statuses: [...selectedStatuses], order: order.value, answerView,
-        resultRound: resultRound(), source: statusSource, results: [...selectedResults], hidePassed: hidePassed.checked, usingDefaultStatuses }));
+        resultRound: resultRound(), source: statusSource, results: [...selectedResults], hidePassed: hidePassed.checked,
+        usingDefaultStatuses, onlyRoundPoints }));
     } catch {}
   }
 
@@ -3489,12 +3494,13 @@
       statusSource = "retest";
       for (const section of sections) for (const row of section.rows) {
         const status = resultStatus(row);
-        if (status !== "OK") selectedResults.add(status);
+        if (row.inRound && status !== "OK") selectedResults.add(status);
       }
     }
     try {
       const saved = JSON.parse(sessionStorage.getItem(viewStorageKey()) || "null");
       if (saved) {
+        onlyRoundPoints = onlyRoundPoints && saved.onlyRoundPoints !== false;
         order.setValue(saved.order);
         if (["side", "table"].includes(saved.answerView)) answerView = saved.answerView;
         if (resultRound() && saved.resultRound === resultRound()) {
@@ -3520,15 +3526,18 @@
     if (workflow) rememberReportView();
   }
 
-  function resetStatusFilter() {
+  function resetStatusFilter(roundOnly = false) {
+    onlyRoundPoints = roundOnly;
     activeStatuses().clear();
     hidePassed.checked = false;
+    configureStatusFilter();
     applyStatusFilter();
     filter.open = false;
     filter.querySelector("summary").focus();
   }
-  filterReset.addEventListener("click", resetStatusFilter);
-  noMatchesReset.addEventListener("click", resetStatusFilter);
+  roundFilter.addEventListener("click", () => resetStatusFilter(!onlyRoundPoints));
+  filterReset.addEventListener("click", () => resetStatusFilter());
+  noMatchesReset.addEventListener("click", () => resetStatusFilter());
   document.addEventListener("click", event => {
     if (!filter.contains(event.target)) filter.open = false;
   });
@@ -3563,6 +3572,7 @@
     filter.querySelector(".toolbar-caption").textContent = byResult ? "Ретест:" : "Статусы:";
     const statusCounts = new Map();
     for (const row of sections.flatMap(section => section.rows)) {
+      if (!inViewScope(row)) continue;
       const status = byResult ? resultStatus(row) : row.status;
       statusCounts.set(status, (statusCounts.get(status) || 0) + 1);
     }
@@ -3570,7 +3580,7 @@
     const choices = new Set([...(byResult ? Retest.outcomes : statuses.keys()), ...availableStatuses, ...selected]);
     const active = element("div", "report-filter-available");
     const unavailable = element("div", "report-filter-unavailable");
-    unavailable.append(element("p", "report-filter-heading", "Нет в отчёте"));
+    unavailable.append(element("p", "report-filter-heading", onlyRoundPoints ? "Нет среди пунктов этапа" : "Нет в отчёте"));
     for (const status of choices) {
       const label = element("label");
       const input = element("input");
@@ -3703,6 +3713,8 @@
 
     const root = document.getElementById("report-sections");
     const additions = new Set((workflow?.additions || []).map(ids => answerKey(...ids)));
+    const corrections = workflow?.handoff?.corrections;
+    const roundPoints = corrections && new Set(corrections.map(ids => answerKey(...ids)));
     for (const [sectionIndex, section] of report.sections.entries()) {
       const title = section.title || `Раздел ${sectionIndex + 1}`;
       const labels = section.columns.map(column => column.label);
@@ -3776,19 +3788,17 @@
       root.append(node);
       layoutObserver.observe(table);
       sectionHeadingObserver.observe(heading);
-      const active = workflow?.handoff?.corrections;
-      const allowed = active && new Set(active.map(ids => answerKey(...ids)));
-      const rows = section.rows.flatMap((row, rowIndex) => {
-        if (allowed && !allowed.has(answerKey(section.id, row.id))) return [];
-        const sectionNumber = /^\s*(\d+(?:\.\d+)*)\.\s/.exec(title)?.[1] || String(sectionIndex + 1);
-        const point = renderPoint(section, row, row.number || `${sectionIndex + 1}.${rowIndex + 1}`,
-          report.canReply, report.uploadsPaused, sectionNumber);
-        points.append(point);
+      const sectionNumber = /^\s*(\d+(?:\.\d+)*)\.\s/.exec(title)?.[1] || String(sectionIndex + 1);
+      const rows = section.rows.map((row, rowIndex) => {
         const key = answerKey(section.id, row.id), status = row.status;
-        const previousResult = !isRetest() && active
+        const inRound = !roundPoints || roundPoints.has(key);
+        const point = renderPoint(section, row, row.number || `${sectionIndex + 1}.${rowIndex + 1}`,
+          report.canReply, report.uploadsPaused, sectionNumber, inRound);
+        points.append(point);
+        const previousResult = !isRetest() && corrections
           ? archivedTimeline.get(key)?.find(item => item.round === workflow.round - 1)?.entries.find(entry => entry.role === "tester")?.status
           : undefined;
-        return { element: point, status: statusKey(status), rank: statusMeta(status).rank, key, previousResult, added: additions.has(key) };
+        return { element: point, status: statusKey(status), rank: statusMeta(status).rank, key, inRound, previousResult, added: additions.has(key) };
       });
       if (workflow) {
         for (const row of table.rows) {
@@ -3799,12 +3809,17 @@
       }
       sections.push({ element: node, frame, points, rows, table, columnCount: labels.length, columnSizing, setCollapsed });
     }
+    const hasOutsidePoints = sections.some(section => section.rows.some(row => !row.inRound));
+    onlyRoundPoints = hasOutsidePoints;
+    roundFilter.hidden = !hasOutsidePoints;
+    counts.classList.toggle("visually-hidden", !hasOutsidePoints);
     document.getElementById("retest-filter-controls").hidden = !resultRound();
     if (workflow?.phase === "corrections" && resultRound()) resultSourceButton.textContent = "Ретест " + resultRound();
     const defaults = workflow?.handoff?.corrections ? [] : report.defaultStatuses || [];
     for (const status of loadReportView(defaults)) selectedStatuses.add(statusKey(status));
     const focusPoint = new URL(location.href).searchParams.get("focusPoint");
     if (focusPoint) {
+      onlyRoundPoints = false;
       activeStatuses().clear();
       hidePassed.checked = false;
     }

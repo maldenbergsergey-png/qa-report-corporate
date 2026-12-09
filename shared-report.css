@@ -92,7 +92,9 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 }
 #report-filter summary::-webkit-details-marker { display: none; }
 .report-filter-panel { inset-inline-start: 0; }
-#report-filter-reset { width: 100%; text-align: start; font-size: .875rem; }
+#report-count:not(.visually-hidden) { color: var(--muted); font-size: .8rem; white-space: nowrap; }
+:is(#report-round-filter, #report-filter-reset) { width: 100%; text-align: start; font-size: .875rem; }
+#report-round-filter { margin-bottom: 4px; }
 #report-filter-reset:disabled { cursor: default; }
 #retest-filter-controls:not([hidden]) { display: grid; gap: 10px; padding: 0 2px 10px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
 .report-filter-panel:has(#retest-filter-controls:not([hidden])) { width: 316px; }

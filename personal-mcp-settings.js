@@ -22,7 +22,7 @@
   const find = name => section.querySelector(`[data-personal-${name}]`), state = find("state"), client = find("client"), platform = find("platform"), code = find("code");
   client.replaceChildren(...[...dialog.querySelector("[data-client]").options].map(item => new Option(item.text, item.value)));
   platform.value = /Windows/i.test(navigator.userAgent) ? "windows" : "posix";
-  let csrfCache, catalogSignature, catalogCount = 0, catalogUpdatedAt = 0;
+  let csrfCache, loadRetryTimer, catalogSignature, catalogCount = 0, catalogUpdatedAt = 0;
   let generation = 0, loadSequence = 0, dialogGeneration = 0, owner, hasActiveToken = false, issued, packageUrl, busy = false;
   let workspace, bridgeOwner, bridgeGeneration = 0, pollTimer, retryTimer, bridgeTask, releaseLock;
   const legacyKey = "qa-report-personal-mcp-browser-v1";
@@ -85,7 +85,12 @@
       list.append(row);
     }
   }
+  const wantsBrowserConnection = () => preference()?.enabled || sessionStorage.getItem(legacyKey);
+  function refreshOnReturn() {
+    if (!workspace && wantsBrowserConnection()) void load();
+  }
   async function load(ticket = generation) {
+    clearTimeout(loadRetryTimer);
     const sequence = ++loadSequence;
     state.textContent = "Загружаем личные токены…"; find("form").hidden = true;
     try {
@@ -104,8 +109,14 @@
       syncBrowser();
     } catch (error) {
       if (ticket !== generation || sequence !== loadSequence) return;
-      if ([401, 403].includes(error.status)) { owner = undefined; hasActiveToken = false; void disconnectBrowser(); }
-      find("keys").replaceChildren(); find("browser").disabled = true; find("browser").closest(".mcp-browser-access").hidden = true; state.textContent = error.message;
+      if ([401, 403].includes(error.status)) {
+        csrfCache = undefined; clearSecret(); owner = undefined; hasActiveToken = false;
+        void disconnectBrowser();
+      }
+      find("keys").replaceChildren(); find("browser").disabled = true; find("browser").closest(".mcp-browser-access").hidden = true;
+      state.textContent = error.status === 401 ? "Войдите в QA Report, чтобы открыть личные токены." : error.message;
+      // A renewed session in another tab may arrive without an account-change event.
+      if (!workspace && wantsBrowserConnection()) loadRetryTimer = setTimeout(refreshOnReturn, 5000);
     }
   }
   find("form").addEventListener("submit", async event => {
@@ -189,9 +200,14 @@
     bridgeTask = (navigator.locks ? navigator.locks.request(preferenceKey, { ifAvailable: true }, lock => {
       if (lock) return connect();
       if (current()) browserState("Подключён в другой вкладке QA Report.");
-    }) : connect()).catch(error => {
+    }) : connect()).catch(async error => {
       retryDelay = error.status === 429 ? 10000 : 5000;
-      if (current()) browserState(error.message);
+      if (!current()) return;
+      browserState(error.message);
+      if ([401, 403].includes(error.status)) {
+        csrfCache = undefined;
+        await load(ticket);
+      }
     }).finally(() => {
       bridgeTask = undefined;
       if (shouldConnect()) retryTimer = setTimeout(syncBrowser, retryDelay);
@@ -262,6 +278,7 @@
     const account = event.detail?.id;
     if (account && (!owner || account === owner)) { if (dialog.open || enabledFor(account)) void load(); return; }
     const ticket = ++generation;
+    clearTimeout(loadRetryTimer);
     csrfCache = undefined; clearSecret(); owner = undefined; hasActiveToken = false;
     find("form").hidden = true; find("keys").replaceChildren(); find("browser").disabled = true;
     find("browser").closest(".mcp-browser-access").hidden = true;
@@ -274,7 +291,6 @@
       if (owner) syncBrowser(); else if (preference()?.enabled) void load();
     }
   });
-  const refreshOnReturn = () => { if (!workspace && (preference()?.enabled || sessionStorage.getItem(legacyKey))) void load(); };
   root.addEventListener("online", refreshOnReturn);
   document.addEventListener("visibilitychange", () => { if (!document.hidden) refreshOnReturn(); });
   root.QaPersonalMcp = { authHeaders };

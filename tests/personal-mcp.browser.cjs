@@ -13,6 +13,7 @@ async function main() {
   const origin = `http://127.0.0.1:${port}`, secret = crypto.randomBytes(32).toString("hex");
   const env = { ...process.env, NODE_ENV: "development", HOST: "127.0.0.1", PORT: String(port), QA_REPORT_PUBLIC_URL: origin,
     QA_REPORT_TRUST_PROXY: "true",
+    DEV_LOGIN_EMAIL: "author@example.test", DEV_LOGIN_PASSWORD: crypto.randomBytes(24).toString("hex"),
     REPORTS_DB_PATH: path.join(directory, "reports.sqlite"), QA_ADMIN_CONFIG_FILE: path.join(directory, "absent.json"),
     AUTH_SECRET: secret, AUTH_SECRET_FILE: "", QA_REPORT_S3_CONFIG_FILE: "", CLERK_PUBLISHABLE_KEY: "", CLERK_JWT_KEY: "", CLERK_JWT_KEY_FILE: "",
     QA_STORAGE_ACCESS_KEY: "", QA_STORAGE_SECRET_KEY: "", QA_STORAGE_ACCESS_KEY_FILE: "", QA_STORAGE_SECRET_KEY_FILE: "" };
@@ -128,6 +129,23 @@ async function main() {
   await page.reload();
   await page.waitForFunction(() => document.querySelector("[data-personal-browser-state]").textContent.includes("Подключён ·"));
   assert.equal(await page.evaluate(() => window.QaReportMcpEditor.sessions().length), 0);
+  if (corporate) {
+    await context.clearCookies({ name: "query-port-session" });
+    await page.waitForURL(url => url.pathname === "/login");
+
+    // Returning from sign-in can race a transient API or network failure.
+    await page.route(origin + "/api/mcp/personal-tokens", route =>
+      route.fulfill({ status: 503, json: { error: "Temporary service failure" } }), { times: 1 });
+    const reconnected = page.waitForResponse(response =>
+      new URL(response.url()).pathname === "/api/mcp/personal-workspaces" &&
+      response.request().method() === "POST" && response.status() === 201, { timeout: 16000 });
+    await page.locator("#loginEmail").fill(env.DEV_LOGIN_EMAIL);
+    await page.locator("#loginPassword").fill(env.DEV_LOGIN_PASSWORD);
+    await page.locator("#loginSubmit").click();
+    await reconnected;
+    assert.deepEqual((await capabilities()).connection, { verified: true, canWrite: true, browserConnected: true });
+  }
+
   const reports=data(await client.call("qa_report_list_reports",{query:"SHOP-"})).reports;
   assert.equal(reports.length,2);
   const first=reports.find(item=>item.issueUrl.endsWith("SHOP-1")), second=reports.find(item=>item.issueUrl.endsWith("SHOP-2"));
@@ -192,7 +210,7 @@ async function main() {
     assert.equal(data(await reader.call("qa_report_get_context",{reportUrl:origin+"/shared-report/"+a})).writable,false);
   }
   assert.deepEqual(errors,[]);
-  console.log((corporate?"Corporate":"Public")+" personal MCP passed: real account, one-time token UI, clean package, key search, two local reports, saved/rejected writes, published ownership and revocation. Screenshots: "+directory);
+  console.log((corporate?"Corporate":"Public")+" personal MCP passed: real account, one-time token UI, clean package, key search, two local reports, session renewal, saved/rejected writes, published ownership and revocation. Screenshots: "+directory);
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   await client?.close(); await reader?.close(); await browser?.close();

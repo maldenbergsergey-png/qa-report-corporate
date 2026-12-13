@@ -2,6 +2,10 @@
 (function (root) {
   "use strict";
   const states = { new: "Новое", sent: "На доработке", fixed: "На ретесте", closed: "Закрыто" };
+  const severities = {
+    blocker: "Блокирующая", critical: "Критическая", high: "Высокая", medium: "Средняя", low: "Низкая",
+  };
+  const defaultSeverity = "medium";
   const bugFields = { steps: "Шаги воспроизведения", expected: "Ожидаемый результат", actual: "Фактический результат" };
   const fieldTexts = value => Object.fromEntries(Object.keys(bugFields).flatMap(key =>
     clean(value[key]).trim() ? [[key, value[key]]] : []));
@@ -10,6 +14,7 @@
   })[key]);
   const clean = value => typeof value === "string" ? value : "";
   const refKey = (kind, id) => kind + ":" + id;
+  const normalizeSeverity = value => Object.hasOwn(severities, clean(value)) ? value : defaultSeverity;
   const customFieldId = value => /^custom-[a-z0-9-]{1,64}$/.test(clean(value));
   const isEvidenceField = key => Object.hasOwn(bugFields, key) || customFieldId(key);
   function extraFields(value) {
@@ -39,7 +44,7 @@
       result.push({
         id: item.id, text: item.text, details: clean(item.details), ...fieldTexts(item), assignee: clean(item.assignee),
         ref: refs.has(item.ref) ? item.ref : "", state: Object.hasOwn(states, clean(item.state)) ? item.state : "new",
-        createdAt: clean(item.createdAt), evidence: clean(item.evidence),
+        severity: normalizeSeverity(item.severity), createdAt: clean(item.createdAt), evidence: clean(item.evidence),
         ...(extra.length ? { extra } : {}),
         ...(!portable && clean(item.bundle) ? { bundle: item.bundle } : {}),
       });
@@ -75,9 +80,10 @@
     return result;
   }
 
-  function filter(items, refs, { ref = null, state = "", search = "", order = "list" } = {}) {
+  function filter(items, refs, { ref = null, state = "", severity = "", search = "", order = "list" } = {}) {
     const query = search.trim().toLocaleLowerCase();
     const result = items.filter(item => (ref === null || item.ref === ref) && (!state || item.state === state)
+      && (!severity || normalizeSeverity(item.severity) === severity)
       && (!query || [item.text, item.details, ...Object.values(fieldTexts(item)), ...extraFields(item).map(field => field.text), item.assignee, refs.get(item.ref)?.label].join(" ").toLocaleLowerCase().includes(query)));
     if (order === "recent") return result.reverse();
     if (order === "old") return result;
@@ -92,6 +98,7 @@
       const ref = refs.get(item.ref);
       return {
         text: item.text, details: item.details, ...fieldTexts(item), assignee: assignee || item.assignee,
+        severity: normalizeSeverity(item.severity),
         extra: extraFields(item), context: context && ref ? (ref.row ? ref.section.title + " / " : "") + ref.label : "",
         files: files && item.evidence ? readFiles(item.evidence) : [],
         rich: item.evidence ? readContent(item.evidence, files) : new Map(),
@@ -111,7 +118,8 @@
       { id: "details", label: item.text, text: [item.text, item.details].filter(Boolean).join("\n"),
         files: item.files.filter(file => !knownFields.has(file.field)) },
       ...fields.filter(field => field.visible),
-      { text: [item.context, item.assignee && "Исполнитель — " + item.assignee].filter(Boolean).join("\n"), files: [] },
+      { text: ["Критичность — " + severities[normalizeSeverity(item.severity)], item.context,
+        item.assignee && "Исполнитель — " + item.assignee].filter(Boolean).join("\n"), files: [] },
     ].filter(part => part.text || part.files.length);
   }
   function plain(items) {
@@ -143,7 +151,7 @@
           escape(file.name) + '</a>').join("")).join("\n\n") + '</li>').join("") + '</ol></html>';
   }
 
-  const api = { states, bugFields, fieldTexts, extraFields, isEvidenceField, escape, refKey, normalize, references, filter, selection, plain, asSection, html };
+  const api = { states, severities, defaultSeverity, normalizeSeverity, bugFields, fieldTexts, extraFields, isEvidenceField, escape, refKey, normalize, references, filter, selection, plain, asSection, html };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.QaRemarks = api;
 })(typeof window === "undefined" ? globalThis : window);

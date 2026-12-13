@@ -37,10 +37,14 @@ test('remarks follow checklist order and IDs, including two for one row and deta
 test('portable reports retain remarks and evidence, excluding local history and other metadata', () => {
   const doc = fixture();
   doc.remarkSource = 'local-only';
+  doc.remarks[0].severity = 'unknown';
+  doc.remarks[1].severity = 'critical';
   doc.remarks[1].evidence = '<img src="data:image/png;base64,YQ==">';
   const saved = reportFile.documentFields(doc);
   assert.deepEqual(saved.remarks, remarks.normalize(doc.remarks, doc.sections, true));
   assert.equal(saved.remarks[1].evidence, doc.remarks[1].evidence);
+  assert.deepEqual(saved.remarks.map(item => item.severity), ['medium', 'critical', 'medium', 'medium', 'medium']);
+  assert.deepEqual(remarks.filter(doc.remarks, references(doc), { severity: 'critical' }).map(item => item.id), ['1']);
   assert.doesNotMatch(JSON.stringify(saved), /local-only|private/);
   doc.remarks.push(doc.remarks[0]);
   assert.throws(() => reportFile.documentFields(doc), /замечание/);
@@ -50,14 +54,16 @@ test('portable reports retain remarks and evidence, excluding local history and 
 
 test('handoff includes only selected content and escapes plain text in editor and HTML', () => {
   const doc = fixture();
-  const selected = { ...doc.remarks[1], text: '<script>text</script>', details: 'Шаги\nЕщё', evidence: 'file' };
+  const selected = { ...doc.remarks[1], text: '<script>text</script>', details: 'Шаги\nЕщё', severity: 'blocker', evidence: 'file' };
   const rows = remarks.selection([selected], references(doc), { files: false, context: false, assignee: 'Тест' }, () => assert.fail());
   assert.doesNotMatch(remarks.plain(rows), /Вход|Проверка|Замечание 0/);
+  assert.match(remarks.plain(rows), /Критичность — Блокирующая/);
   assert.match(remarks.plain(rows), /Исполнитель — Тест/);
   const section = remarks.asSection(rows, () => 'id', () => assert.fail());
   assert.equal(section.rows.length, 1);
   assert.equal(section.rows[0].status, 'НЕ ОК');
   assert.match(section.rows[0].cells.check, /&lt;script&gt;.*Шаги<br>Ещё/);
+  assert.match(section.rows[0].cells.check, /Критичность — Блокирующая/);
   const withFiles = remarks.selection([selected], references(doc), { context: true, files: true },
     () => [{ type: 'text/plain', dataUrl: 'data:text/plain;base64,YQ==', name: 'demo.txt' }]);
   const html = remarks.html(withFiles, 'Демо');

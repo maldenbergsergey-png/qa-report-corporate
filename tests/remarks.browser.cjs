@@ -168,6 +168,12 @@ async function main() {
     assert.equal(await value(), '');
     await detail.locator('[name="text"]').fill('На демо обрезался заголовок');
     await detail.locator('[name="details"]').fill('При увеличенном размере текста');
+    const severityControl = detail.getByRole('combobox', { name: 'Критичность' });
+    assert.match(await severityControl.innerText(), /Средняя/);
+    await severityControl.click();
+    await page.locator('#rmChoiceList').getByRole('option', { name: 'Критическая', exact: true }).click();
+    assert.equal(await detail.locator('[name="Критичность"]').inputValue(), 'critical');
+    assert.equal(await page.locator('#reportWorkspace').evaluate(node => getComputedStyle(node, '::before').backdropFilter), 'blur(4px)');
     const [expectedBounds, actualBounds] = await Promise.all([
       detail.locator('[name="expected"]').boundingBox(), detail.locator('[name="actual"]').boundingBox(),
     ]);
@@ -281,25 +287,64 @@ async function main() {
     await saveNew('На демо обрезался заголовок');
 
     await page.waitForFunction(() => !document.querySelector('#remarksPanel').getAnimations().length);
+    await page.evaluate(() => scrollTo(0, 0));
     const shortLayout = await page.evaluate(() => {
       const panel = document.querySelector('#remarksPanel'), feed = document.querySelector('#rmFeed');
       const report = document.querySelector('#reportWorkspace > .report-card'), workspace = report.parentElement;
       const bottomGap = innerHeight - panel.getBoundingClientRect().bottom;
+      const footer = document.querySelector('.project-signature');
       return { fillsRail: Math.abs(bottomGap - 12) <= 1,
         shortListFits: feed.scrollHeight <= feed.clientHeight + 1,
-        noExtraScroll: workspace.offsetHeight <= report.offsetHeight + 1 };
+        bothColumnsFillWorkspace: workspace.offsetHeight === report.offsetHeight,
+        footerBelowViewport: !footer || footer.getBoundingClientRect().top >= innerHeight };
     });
-    assert.deepEqual(shortLayout, { fillsRail: true, shortListFits: true, noExtraScroll: true });
+    assert.deepEqual(shortLayout, { fillsRail: true, shortListFits: true, bothColumnsFillWorkspace: true, footerBelowViewport: true });
     await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
     await page.waitForFunction(() => {
       const panel = document.querySelector('#remarksPanel').getBoundingClientRect();
       const topbar = document.querySelector('.topbar').getBoundingClientRect();
       const toggle = document.querySelector('#reportHeaderToggle').getBoundingClientRect();
-      return panel.top >= Math.max(topbar.bottom, toggle.bottom) + 3 && Math.abs(innerHeight - panel.bottom - 12) <= 1;
+      const addSection = document.querySelector('#addSectionButton').getBoundingClientRect();
+      const footer = document.querySelector('.project-signature');
+      return panel.top >= Math.max(topbar.bottom, toggle.bottom) + 3 &&
+        Math.abs(panel.bottom - addSection.bottom) <= 1 &&
+        (!footer || footer.getBoundingClientRect().top >= panel.bottom + 23 && footer.getBoundingClientRect().bottom <= innerHeight + 1);
     });
     await capture('feed-at-page-bottom');
     await page.evaluate(() => scrollTo(0, 0));
     await capture('feed');
+
+    const grip = page.getByRole('separator', { name: 'Ширина ленты замечаний' });
+    const gripBox = await grip.boundingBox();
+    const railWidth = Number(await grip.getAttribute('aria-valuenow'));
+    assert.ok(railWidth >= 400);
+    const gripX = gripBox.x + gripBox.width / 2, gripY = gripBox.y + gripBox.height / 2;
+    await page.mouse.move(gripX, gripY);
+    await page.mouse.down();
+    await page.mouse.move(gripX + railWidth, gripY, { steps: 4 });
+    await page.mouse.up();
+    await page.waitForFunction(() => document.querySelector('#rmResize').getAttribute('aria-valuenow') === '240');
+    assert.equal(await page.locator('#remarksPanel .rm-head').first().evaluate(header => header.scrollWidth <= header.clientWidth + 1), true);
+    assert.equal(await page.locator('.rm-tab-actions').evaluate(actions => {
+      const [search, sort] = [...actions.children].map(button => button.getBoundingClientRect());
+      return Math.abs(search.top - sort.top) <= 1;
+    }), true);
+    await capture('feed-narrow-rail');
+    await grip.press('Enter');
+    await page.waitForFunction(width => Number(document.querySelector('#rmResize').getAttribute('aria-valuenow')) === width, railWidth);
+
+    await page.click('#remarksPanel [data-rm="close"]');
+    const breakdown = page.locator('#rmSeverityMetrics');
+    assert.equal(await breakdown.locator('button[data-severity="critical"] b').innerText(), '1');
+    assert.equal(await breakdown.locator('button[data-severity="medium"] b').innerText(), '3');
+    assert.equal(await breakdown.locator('button[data-severity="blocker"]').isHidden(), true);
+    await capture('widget-severity');
+    await breakdown.getByRole('button', { name: 'Критическая 1' }).click();
+    assert.match(await page.locator('#rmScope').innerText(), /Критичность · Критическая/);
+    assert.equal(await page.locator('.rm-entry').count(), 1);
+    await page.locator('#rmScope').click();
+    assert.equal(await page.locator('.rm-entry').count(), 4);
+
     const portable = await page.evaluate(async () => {
       const packed = await QaReportFile.pack(draft);
       const restored = await QaReportFile.unpack(packed.blob);
@@ -309,12 +354,12 @@ async function main() {
         sectionTitle: section => section.title, includeImages: true, includeFiles: true,
       });
       const note = restored.document.remarks[3];
-      return [restored.count, restored.document.remarks.length, note.steps,
+      return [restored.count, restored.document.remarks.length, note.steps, note.severity, cloud.document.remarks[3].severity,
         note.evidence.includes('data-remark-field="steps"') && note.evidence.includes('const observed = 42;'),
         cloud.assets.size, cloud.document.remarks[3].evidence.includes('report-asset:'), snapshot.files.length,
         JSON.stringify(snapshot).includes('На демо обрезался заголовок')];
     });
-    assert.deepEqual(portable, [3, 4, 'Увеличить размер текста', true, 3, true, 0, false]);
+    assert.deepEqual(portable, [3, 4, 'Увеличить размер текста', 'critical', 'critical', true, 3, true, 0, false]);
     await page.evaluate(() => setReportStatusFilter(new Set(['OK'])));
     assert.equal(await page.locator('tr[data-row-id="two"]').count(), 0);
     await page.click('.rm-entry[data-ref="row:two"] .rm-marker');
@@ -347,6 +392,11 @@ async function main() {
     assert.equal(await detail.locator('[name="Статус"]').inputValue(), 'sent');
     const [feedBox, detailsBox] = await Promise.all([page.locator('#rmFeed').boundingBox(), detail.boundingBox()]);
     assert.ok(feedBox.x + feedBox.width <= detailsBox.x + 1);
+    const editResults = await detail.locator('.rm-results-grid').evaluate(grid => {
+      const fields = [...grid.querySelectorAll('.rm-rich-editor')].map(field => field.getBoundingClientRect());
+      return { gap: fields[1].left - fields[0].right, sameRow: Math.abs(fields[0].top - fields[1].top) <= 1 };
+    });
+    assert.ok(editResults.sameRow && editResults.gap >= 14 && editResults.gap <= 24);
     await themeToggle.click();
     await themeMenu.locator('[data-theme="graphite"]').click({ timeout: 3000 });
     assert.equal(await detail.locator('[name="assignee"]').inputValue(), 'Алексей');

@@ -2,7 +2,8 @@
 (function (root) {
   "use strict";
   const model = root.QaRemarks;
-  const { escape: esc, states, refKey, bugFields, extraFields, isEvidenceField } = model;
+  const { escape: esc, states, severities, defaultSeverity, normalizeSeverity, refKey, bugFields, extraFields, isEvidenceField } = model;
+  const severityLevels = Object.entries(severities);
   const icon = (name, className = "") => `<svg class="ui-icon${className ? " " + className : ""}" aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
   const tool = (action, name, label, extra = "") =>
     `<button type="button" class="rm-icon ${extra}" data-rm="${action}" title="${esc(label)}" aria-label="${esc(label)}">${icon(name)}</button>`;
@@ -16,7 +17,7 @@
   const uuid = () => crypto.randomUUID();
   const fileMarkup = file => root.QaReportAttachments.render(file);
   const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
-  const resetFilters = () => ({ ref: null, state: "", search: "", order: "list" });
+  const resetFilters = () => ({ ref: null, state: "", severity: "", search: "", order: "list" });
 
   // Extract attachment metadata without mounting the source document.
   function evidence(html) {
@@ -485,6 +486,17 @@
     const $ = id => document.getElementById(id);
     const workspace = $("reportWorkspace"), widget = $("remarksWidget");
     const panel = $("remarksPanel"), rail = $("remarksRail"), shortcut = $("remarksShortcut"), sections = $("sections");
+    const grip = document.createElement("div");
+    grip.id = "rmResize"; grip.tabIndex = 0;
+    grip.setAttribute("role", "separator");
+    grip.setAttribute("aria-orientation", "vertical");
+    grip.setAttribute("aria-label", "Ширина ленты замечаний");
+    grip.setAttribute("aria-controls", "remarksPanel");
+    grip.title = "Потяните для изменения ширины. Двойной клик сбрасывает ширину.";
+    rail.append(grip);
+    const widthKey = "qa-report:remarks-width";
+    const savedWidth = Number(localStorage.getItem(widthKey));
+    if (Number.isFinite(savedWidth) && savedWidth > 0) workspace.style.setProperty("--rm-rail-width", savedWidth + "px");
     const back = document.createElement("button");
     back.type = "button"; back.id = "rmSource"; back.className = "report-status-filter-trigger";
     back.dataset.rm = "source"; back.hidden = true; back.textContent = "К чек-листу";
@@ -514,22 +526,26 @@
     // Background saves normalize field order without changing the note.
     const unchanged = (note, current = items().find(item => item.id === note.id)) => current &&
       Object.keys(current).length === Object.keys(note).length && Object.keys(current).every(key => current[key] === note[key]);
-    const scoped = () => filters.ref !== null || filters.state || filters.search.trim();
+    const scoped = () => filters.ref !== null || filters.state || filters.severity || filters.search.trim();
     const currentRefs = () => model.references(report(), root.ChecklistNumbering, pointTitle);
 
     widget.innerHTML = `
-      <button type="button" class="rm-widget-title" data-rm="toggle" aria-controls="remarksPanel">${icon("comment")}Замечания <b data-rm-count></b>${icon("arrow-right")}</button>
+      <button type="button" class="rm-widget-title" data-rm="toggle" aria-controls="remarksPanel" aria-expanded="false">${icon("comment")}<span>Замечания</span>${icon("arrow-right")}<b data-rm-count></b></button>
       <div class="rm-metrics"><button type="button" data-rm="new">Новые <b></b></button><button type="button" data-rm="free">Без привязки <b></b></button></div>
+      <div id="rmSeverityMetrics" class="rm-severity-metrics" role="group" aria-label="Замечания по критичности" hidden>
+        <div class="rm-severity-chart" aria-hidden="true">${severityLevels.map(([level]) => `<span data-severity="${level}" hidden></span>`).join("")}</div>
+        <div class="rm-metrics">${severityLevels.map(([level, label]) => `<button type="button" data-rm="severity" data-severity="${level}" hidden><span>${label}</span><b></b></button>`).join("")}</div>
+      </div>
       ${button("add", "Записать замечание", "plus")}`;
     panel.innerHTML = `
       <div class="rm-list-pane">
       <div class="rm-head">
         <h2 id="rmHeading">Замечания <b data-rm-count></b></h2>
-        <div><button type="button" class="button button-primary" data-rm="add" aria-label="Новое замечание">${icon("plus")}Новое</button>
+        <div><button type="button" class="button button-primary" data-rm="add" aria-label="Новое замечание">${icon("plus")}<span>Новое</span></button>
           ${tool("share", "send", "На доработку")}${tool("expand", "focus", "Развернуть ленту")}${tool("close", "x", "Закрыть замечания")}</div>
       </div>
       <div class="rm-tabs"><button type="button" data-rm="all">Все</button><button type="button" data-rm="new">Новые</button><button type="button" data-rm="free">Без привязки</button>
-        ${tool("search", "search", "Поиск замечаний")}${tool("sort", "history-sort", "Сортировка и статусы")}
+        <div class="rm-tab-actions">${tool("search", "search", "Поиск замечаний")}${tool("sort", "history-sort", "Сортировка и статусы")}</div>
       </div>
       <input id="rmSearch" type="search" hidden aria-label="Поиск замечаний" placeholder="Найти замечание">
       <button type="button" id="rmScope" data-rm="all" hidden><span></span>${icon("x")}</button>
@@ -570,8 +586,15 @@
 
     }
     function badges() {
-      const counts = new Map();
-      for (const item of items()) counts.set(item.ref, (counts.get(item.ref) || 0) + 1);
+      const notes = items();
+      const counts = new Map(), severityCounts = new Map();
+      let newCount = 0;
+      for (const note of notes) {
+        const severity = normalizeSeverity(note.severity);
+        counts.set(note.ref, (counts.get(note.ref) || 0) + 1);
+        severityCounts.set(severity, (severityCounts.get(severity) || 0) + 1);
+        if (note.state === "new") newCount++;
+      }
       for (const badge of sections.querySelectorAll("[data-rm-badge]")) {
         const count = counts.get(badge.dataset.rmBadge) || 0;
         const label = count ? "Показать замечания · " + count : "Добавить замечание к разделу";
@@ -580,10 +603,18 @@
         badge.title = label; badge.setAttribute("aria-label", label);
         badge.querySelector("span").textContent = count > 99 ? "99+" : count || "";
       }
-      for (const count of workspace.querySelectorAll("[data-rm-count]")) count.textContent = items().length;
-      widget.querySelector('[data-rm="new"] b').textContent = items().filter(item => item.state === "new").length;
+      for (const count of workspace.querySelectorAll("[data-rm-count]")) count.textContent = notes.length;
+      widget.querySelector('[data-rm="new"] b').textContent = newCount;
       widget.querySelector('[data-rm="free"] b').textContent = counts.get("") || 0;
-      shortcut.title = "Замечания · " + items().length;
+      const breakdown = $("rmSeverityMetrics");
+      breakdown.hidden = !notes.length;
+      for (const marker of breakdown.querySelectorAll("[data-severity]")) {
+        const count = severityCounts.get(marker.dataset.severity) || 0;
+        marker.hidden = !count;
+        if (marker.matches("button")) marker.querySelector("b").textContent = count;
+        else marker.style.flexGrow = count;
+      }
+      shortcut.title = "Замечания · " + notes.length;
       host.layout();
     }
     function badge(key) {
@@ -604,20 +635,22 @@
     function renderList() {
       const list = filtered();
       const scope = $("rmScope");
-      const label = filters.ref ? refs.get(filters.ref)?.label : states[filters.state];
-      scope.hidden = !label || !filters.ref && filters.state === "new";
+      const label = filters.severity ? "Критичность · " + severities[filters.severity]
+        : filters.ref ? refs.get(filters.ref)?.label : states[filters.state];
+      scope.hidden = !label || (!filters.severity && !filters.ref && filters.state === "new");
       scope.firstElementChild.textContent = label || "";
       for (const b of panel.querySelectorAll(".rm-tabs button:not(.rm-icon)")) {
-        b.setAttribute("aria-pressed", String(({ all: !filters.state && filters.ref === null, new: filters.state === "new", free: filters.ref === "" })[b.dataset.rm]));
+        b.setAttribute("aria-pressed", String(({ all: !filters.severity && !filters.state && filters.ref === null, new: filters.state === "new", free: filters.ref === "" })[b.dataset.rm]));
       }
       panel.querySelector('[data-rm="share"]').disabled = !list.length;
       let group;
-      feed.innerHTML = list.map((item, index) => {
+      feed.innerHTML = list.map(item => {
         const ref = refs.get(item.ref);
         const section = ref?.section || null;
         const heading = group !== section && filters.order === "list" ? "<h3>" + esc(section ? section.title || "Раздел" : "Без привязки") + "</h3>" : "";
         group = section;
         const date = new Date(item.createdAt);
+        const severity = normalizeSeverity(item.severity);
         const info = bindingInfo(ref);
         const target = ref ? "Перейти к проверке · " + ref.label : "Изменить привязку";
         return heading + `<article class="rm-entry" data-id="${esc(item.id)}" data-ref="${esc(item.ref)}">
@@ -627,6 +660,8 @@
             aria-label="${esc(target)}" title="${esc(target)}">${icon(info.symbol)}<strong>${esc(info.type)}</strong>
             ${info.name ? '<span>' + esc(info.name) + '</span>' : ""}</button>
           <span class="rm-meta"><span data-state="${item.state}">${states[item.state]}</span>
+          <button type="button" class="rm-severity-chip" data-rm="severity" data-severity="${severity}"
+            aria-label="Критичность · ${severities[severity]}" title="Показать замечания этой критичности">${severities[severity]}</button>
           ${item.assignee ? "<span>" + esc(item.assignee) + "</span>" : ""}${/\bcell-(?:image|file)\b/.test(item.evidence) ? icon("paperclip") : ""}
           ${Number.isFinite(date.getTime()) ? '<time title="' + esc(date.toLocaleString("ru-RU")) + '">' + time.format(date) + "</time>" : ""}</span></div></article>`;
       }).join("") || `<div class="rm-empty">${icon("comment")}<strong>${items().length ? "Ничего не найдено" : "Замечаний пока нет"}</strong>
@@ -674,10 +709,65 @@
       if (!panelOpen || workspace.classList.contains("rm-overlay")) return;
       const railBox = rail.getBoundingClientRect();
       const top = Math.max(headerBottom, railBox.top);
+      const bottom = Math.max(12, document.documentElement.clientHeight - workspace.getBoundingClientRect().bottom);
       rail.style.setProperty("--rm-feed-top", top + "px");
+      rail.style.setProperty("--rm-feed-bottom", bottom + "px");
       rail.style.setProperty("--rm-feed-left", railBox.left + "px");
       rail.style.setProperty("--rm-feed-width", railBox.width + "px");
+      const width = Math.round(railBox.width);
+      grip.setAttribute("aria-valuemin", "240");
+      grip.setAttribute("aria-valuemax", String(maxRailWidth()));
+      grip.setAttribute("aria-valuenow", String(width));
+      grip.setAttribute("aria-valuetext", width + " пикселей");
     }
+
+    function maxRailWidth() {
+      const width = workspace.clientWidth;
+      return Math.max(240, Math.floor(Math.min(640, width * .55, width - 436)));
+    }
+
+    function resizeRail(requestedWidth) {
+      const width = Math.max(240, Math.min(maxRailWidth(), Math.round(requestedWidth)));
+      workspace.style.setProperty("--rm-rail-width", width + "px");
+      host.layout();
+    }
+
+    function rememberRailWidth() {
+      const width = workspace.style.getPropertyValue("--rm-rail-width");
+      if (width) localStorage.setItem(widthKey, String(parseFloat(width)));
+    }
+
+    function resetRailWidth() {
+      workspace.style.removeProperty("--rm-rail-width");
+      localStorage.removeItem(widthKey);
+      host.layout();
+    }
+
+    let resizing;
+    grip.addEventListener("pointerdown", event => {
+      if (event.button !== 0 || resizing) return;
+      grip.setPointerCapture(event.pointerId);
+      resizing = { id: event.pointerId, x: event.clientX, width: rail.getBoundingClientRect().width };
+      grip.setAttribute("data-dragging", "");
+    });
+    grip.addEventListener("pointermove", event => {
+      if (event.pointerId === resizing?.id) resizeRail(resizing.width + resizing.x - event.clientX);
+    });
+    grip.addEventListener("lostpointercapture", event => {
+      if (event.pointerId !== resizing?.id) return;
+      resizing = null;
+      grip.removeAttribute("data-dragging");
+      rememberRailWidth();
+    });
+    grip.addEventListener("dblclick", resetRailWidth);
+    grip.addEventListener("keydown", event => {
+      const width = rail.getBoundingClientRect().width;
+      const target = { ArrowLeft: width + 16, ArrowRight: width - 16, Home: 240, End: maxRailWidth(), Enter: null }[event.key];
+      if (target === undefined) return;
+      event.preventDefault();
+      if (target === null) resetRailWidth();
+      else { resizeRail(target); rememberRailWidth(); }
+    });
 
     function layout() {
       const expand = panel.querySelector('[data-rm="expand"]');
@@ -842,6 +932,7 @@
       value.extra = editing.fields.custom.flatMap(field => html.has(field.id)
         ? [{ id: field.id, title: field.title, text: fieldText(html.get(field.id)) }] : []);
       value.state = detailInput("Статус").value;
+      value.severity = normalizeSeverity(detailInput("Критичность").value);
       value.ref = $("rmEditRef").value;
       return value;
     }
@@ -852,12 +943,13 @@
       return detailInput("text").value.trim() !== item.text ||
         detailInput("assignee").value.trim() !== item.assignee ||
         detailInput("Статус").value !== item.state || $("rmEditRef").value !== item.ref ||
+        detailInput("Критичность").value !== normalizeSeverity(item.severity) ||
         [...editing.histories].some(([editor, history]) => host.cleanEditor(editor) !== history.initial);
     }
 
     async function allowLeavingDetail() {
       if (!hasDetailChanges() && !editing?.pendingFiles && !voice.active()) return true;
-      return host.confirm("Несохранённый текст, вложения или текущая диктовка могут потеряться.", {
+      return host.confirm("Несохранённые изменения или текущая диктовка могут потеряться.", {
         title: "Выйти из карточки?", confirmText: "Выйти без сохранения",
       });
     }
@@ -891,7 +983,7 @@
     }
 
     function createRemark(ref = "") {
-      return edit({ id: uuid(), ref, text: "", details: "", state: "new", assignee: "", evidence: "" }, true);
+      return edit({ id: uuid(), ref, text: "", details: "", state: "new", severity: defaultSeverity, assignee: "", evidence: "" }, true);
     }
 
     async function edit(item, isNew = false) {
@@ -924,9 +1016,13 @@
           </div>
         </div>
         <div class="rm-detail-body">
-          <div class="rm-field rm-field-editor rm-title-field"><label for="rmRemarkTitle">Заголовок</label>
-            <textarea name="text" id="rmRemarkTitle" rows="1" maxlength="20000" placeholder="Что нужно исправить?">${esc(item.text)}</textarea>
-            ${fields.description || steps ? "" : '<div class="rm-title-actions">' + voiceTools() + '</div>'}</div>
+          <div class="rm-main-fields">
+            <div class="rm-field rm-field-editor rm-title-field"><label for="rmRemarkTitle">Заголовок</label>
+              <textarea name="text" id="rmRemarkTitle" rows="1" maxlength="20000" placeholder="Что нужно исправить?">${esc(item.text)}</textarea>
+              ${fields.description || steps ? "" : '<div class="rm-title-actions">' + voiceTools() + '</div>'}</div>
+            ${field("Критичность", select("Критичность",
+              severityLevels.map(([id, name]) => option(id, name, normalizeSeverity(item.severity))).join("")))}
+          </div>
           ${switchable ? `<div class="rm-context-editor">
             <div class="rm-context-tabs" role="group" aria-label="Описание и шаги">
               <button type="button" data-rm="context-tab" value="details" aria-pressed="${activeTab === "details"}" aria-controls="rmField-details">Описание</button>
@@ -960,6 +1056,7 @@
       panel.classList.toggle("rm-create-mode", isNew);
       setRef(item.ref, $("rmEditRef"));
       enhanceSelect(detailInput("Статус"));
+      enhanceSelect(detailInput("Критичность"));
       mountEditors(item, files, rich);
       updateDetailReference();
       markSelected();
@@ -996,7 +1093,8 @@
       if (!next.extra.length) delete next.extra;
       if (isNew) next.createdAt = new Date().toISOString();
       for (const key of Object.keys(bugFields)) if (!next[key]) delete next[key];
-      if (filters.ref !== null && filters.ref !== next.ref || filters.state && filters.state !== next.state || filters.search) resetFilter();
+      if (filters.ref !== null && filters.ref !== next.ref || filters.state && filters.state !== next.state ||
+          filters.severity && filters.severity !== next.severity || filters.search) resetFilter();
       if (isNew) {
         closeDetail(false);
         save([...items(), next]);
@@ -1024,7 +1122,7 @@
       showDialog("Передать на доработку", `<div class="rm-options">
         <div class="rm-pick-head"><strong id="rmPicked"></strong>${button("select-all", "Все", "", "ghost")}${button("select-none", "Снять", "", "ghost")}</div>
         ${list.map(n => `<label class="rm-pick"><input type="checkbox" value="${esc(n.id)}" ${single || scoped() || n.state === "new" ? "checked" : ""}>
-          <span>${esc(n.text)}<small>${esc(refs.get(n.ref)?.label || "Без привязки")} · ${states[n.state]}</small></span></label>`).join("")}</div>
+          <span>${esc(n.text)}<small>${esc(refs.get(n.ref)?.label || "Без привязки")} · ${states[n.state]} · ${severities[normalizeSeverity(n.severity)]}</small></span></label>`).join("")}</div>
         <div class="rm-options">
         ${field("Способ передачи", select("Способ передачи",
           option("link", "QA Report · по ссылке") + option("tracker", provider + (tracker ? " · " + tracker.key : " · указать задачу")) +
@@ -1142,6 +1240,13 @@
           if (action === "new") filters.state = "new";
           if (action === "free") filters.ref = "";
           renderList(); feed.scrollTop = 0; break;
+        case "severity":
+          if (!panelOpen) open(el);
+          resetFilter();
+          filters.severity = el.dataset.severity;
+          renderList(); feed.scrollTop = 0;
+          $("rmScope").focus({ preventScroll: true });
+          break;
         case "search":
           search.hidden = !search.hidden;
           if (!search.hidden) search.focus();

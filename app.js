@@ -4040,9 +4040,18 @@ function renderSummary() {
     segment.style.width = rows.length ? `${(count / rows.length) * 100}%` : "0";
     segment.style.background = meta.color;
     elements.summaryChart.append(segment);
-    const item = document.createElement("div");
+    const item = document.createElement("button");
+    const active = reportStatusFilter?.size === 1 && reportStatusFilter.has(status);
+    item.type = "button";
     item.className = "summary-row";
-    item.innerHTML = `<span class="summary-color" style="background:${meta.color}"></span><span class="summary-label">${status}</span><span class="summary-count">${count}</span>`;
+    item.dataset.status = status;
+    item.setAttribute("aria-pressed", String(active));
+    item.title = active ? "Сбросить фильтр по статусу" : `Показать только «${status}»`;
+    item.innerHTML = `<span class="summary-color" style="background:${meta.color}"></span><span class="summary-label">${status}</span> <span class="summary-count">${count}</span>`;
+    item.addEventListener("click", () => {
+      setReportStatusFilter(active ? null : new Set([status]));
+      elements.summaryList.querySelector(`[data-status="${CSS.escape(status)}"]`)?.focus({ preventScroll: true });
+    });
     elements.summaryList.append(item);
   });
 }

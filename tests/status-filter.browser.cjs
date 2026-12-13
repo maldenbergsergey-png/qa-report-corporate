@@ -168,6 +168,15 @@ async function main() {
   };
   assert.equal((await rows()).length, 10);
   assert.equal(await page.locator('#summaryTotal').textContent(), '9');
+  const summaryStatus = page.locator('#summaryList').getByRole('button', { name: 'НЕ ОК 2', exact: true });
+  await summaryStatus.locator('.summary-count').click();
+  assert.deepEqual(await rows(), ['row-1', 'second-fail']);
+  assert.equal(await page.locator('#selectionFilterLabel').textContent(), 'Статусы: 1 из 7');
+  assert.equal(await summaryStatus.getAttribute('aria-pressed'), 'true');
+  assert.equal(await summaryStatus.evaluate(button => button === document.activeElement), true);
+  await page.keyboard.press('Space');
+  assert.equal((await rows()).length, 10);
+  assert.equal(await summaryStatus.getAttribute('aria-pressed'), 'false');
   // Pending cell edits survive removing their row from the DOM.
   await page.locator('[data-row-id="hidden-ok"] .cell-editor').fill('Hidden edited');
   await page.click('#selectionToggle');
@@ -406,6 +415,10 @@ async function main() {
     QaReportTags.editorScope = QaReportTags.scope({ include: ['Frontend'], exclude: ['Skip'], untagged: false, showTags: false });
     renderSections(); renderSummary();
   });
+  await page.locator('#summaryList').getByRole('button', { name: 'OK 0', exact: true }).press('Enter');
+  assert.equal(await page.evaluate(() => reportStatusFilter), null);
+  assert.deepEqual(await page.evaluate(() => QaReportTags.editorScope), { include: ['Frontend'], exclude: ['Skip'], untagged: false, showTags: false });
+  assert.deepEqual(await rows(), []);
   assert.equal(await page.locator('#resetReportStatusFilter').isEnabled(), true);
   await page.click('#resetReportStatusFilter');
   assert.equal((await rows()).length, 10);

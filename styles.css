@@ -1686,7 +1686,7 @@ body.focus-mode-active .floating-help-button {
 
 .summary-list {
   display: grid;
-  gap: 8px;
+  gap: 4px;
 }
 
 .summary-row {
@@ -1694,6 +1694,28 @@ body.focus-mode-active .floating-help-button {
   grid-template-columns: 12px 1fr auto;
   align-items: center;
   gap: 9px;
+}
+
+#summaryList > .summary-row {
+  min-height: 24px;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: var(--radius-control);
+  background: transparent;
+  text-align: start;
+}
+
+#summaryList > .summary-row:hover {
+  background: var(--ui-hover);
+}
+
+#summaryList > .summary-row[aria-pressed="true"] {
+  background: var(--ui-accent-tint);
+}
+
+#summaryList > .summary-row:focus-visible {
+  outline: 1px solid var(--ui-focus);
+  outline-offset: -1px;
 }
 
 .summary-color {

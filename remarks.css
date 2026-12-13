@@ -89,9 +89,10 @@ button.rm-badge:hover { background: var(--rm-tint); color: var(--rm-accent); }
   width: var(--rm-feed-width);
 }
 #reportWorkspace.rm-overlay { grid-template-columns: minmax(0,1fr); }
+/* Keep both remarks layouts below the editor header and its menus. */
 #reportWorkspace.rm-overlay #remarksRail {
   display: flex; flex-direction: column;
-  position: fixed; z-index: 80; inset: var(--summary-sticky-top,72px) 12px 12px; margin: 0 auto; max-width: 800px;
+  position: fixed; z-index: 75; inset: var(--summary-sticky-top,72px) 12px 12px; margin: 0 auto; max-width: 800px;
 }
 .rm-overlay #remarksPanel { max-height: 100%; box-shadow: 0 0 0 150vmax #070b1638, var(--shadow); }
 body:has(.rm-dialog[open]),body:has(.rm-overlay:not([hidden])) { overflow: hidden; }
@@ -269,8 +270,8 @@ button.rm-icon {
   #reportWorkspace.rm-overlay #remarksRail {
     inset: var(--summary-sticky-top, 130px) 8px 8px;
     max-width: none;
-    z-index: 100;
   }
+  body:has(#reportWorkspace.rm-overlay) #focusExitButton { z-index: 74; }
 }
 @media (max-width: 690px) {
   .rm-large .rm-dialog-body { display: block; }
@@ -304,7 +305,8 @@ button.rm-icon {
 #reportWorkspace.rm-overlay #remarksRail:has(.rm-split) { max-width: 1320px; }
 #reportWorkspace.rm-overlay #remarksRail:has(.rm-create-mode) {
   inset-inline: clamp(12px, 2.3vw, 32px);
-  max-width: 1480px;
+  max-width: 1000px;
+  justify-content: center;
 }
 #remarksPanel.rm-split {
   display: grid;
@@ -332,7 +334,8 @@ button.rm-icon {
   overflow: auto;
   overscroll-behavior: contain;
 }
-.rm-create-mode .rm-detail-body { padding-inline: clamp(14px, 2vw, 28px); }
+.rm-create-mode .rm-detail-head, .rm-create-mode .rm-bottom { padding-block: 9px; }
+.rm-create-mode .rm-detail-body { gap: 10px; padding: 12px 20px; }
 .rm-detail-body > .button { justify-self: start; }
 .rm-detail-binding { display: flex; align-items: center; gap: 4px; min-width: 0; }
 #rmDetails #rmEditRef {
@@ -353,6 +356,7 @@ body:has(#remarksPanel.rm-split) #linkPopover { z-index: 125; }
   font-size: 15px;
   font-weight: 600;
 }
+.rm-create-mode #rmDetails #rmRemarkTitle { min-height: 36px; padding-block: 7px; }
 .rm-title-field:has(textarea) { gap: 5px; }
 #remarksPanel.rm-create-mode { grid-template-columns: minmax(0, 1fr); }
 #remarksPanel.rm-create-mode > .rm-list-pane { display: none; }
@@ -392,6 +396,7 @@ body:has(#remarksPanel.rm-split) #linkPopover { z-index: 125; }
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(28px, 3.4vw, 48px);
 }
+.rm-create-mode .rm-results-grid { column-gap: clamp(24px, 3vw, 32px); }
 .rm-results-grid:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
 #rmDetails .rm-rich-editor {
   position: relative;
@@ -405,6 +410,7 @@ body:has(#remarksPanel.rm-split) #linkPopover { z-index: 125; }
   font-weight: 400;
   line-height: 1.5;
 }
+.rm-create-mode #rmDetails .rm-rich-editor { min-height: 68px; }
 #rmDetails .rm-results-grid .rm-rich-editor {
   height: clamp(224px, 34dvh, 340px);
   min-height: 0;
@@ -413,6 +419,7 @@ body:has(#remarksPanel.rm-split) #linkPopover { z-index: 125; }
   border-color: color-mix(in srgb, var(--line) 78%, var(--ui-outline));
   background: color-mix(in srgb, var(--canvas) 76%, var(--ui-field));
 }
+.rm-create-mode #rmDetails .rm-results-grid .rm-rich-editor { height: clamp(144px, 20dvh, 176px); }
 #rmDetails .rm-results-grid .rm-field-editor { display: flex; flex-direction: column; }
 #rmDetails .rm-rich-editor .cell-image { width: min(100%, 224px); }
 #rmDetails .rm-rich-editor:focus { outline: 1px solid var(--rm-accent); outline-offset: -1px; }

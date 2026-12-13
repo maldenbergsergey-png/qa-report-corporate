@@ -163,17 +163,25 @@ async function main() {
     ]);
     assert.ok(actualBounds.x - expectedBounds.x - expectedBounds.width >= 32);
     assert.ok(Math.abs(expectedBounds.y - actualBounds.y) < 2);
-    assert.ok(expectedBounds.width >= 500 && actualBounds.height >= 224);
+    const formBounds = await detail.boundingBox();
+    assert.ok(formBounds.width <= 1000 && formBounds.height < 580, `New remark form ${formBounds.width} × ${formBounds.height}`);
+    assert.ok(expectedBounds.width >= 420 && actualBounds.height >= 144 && actualBounds.height <= 176);
     assert.equal(await detail.getByRole('textbox', { name: 'Описание', exact: true }).count(), 1);
     await capture('new-remark-form');
+    const themeToggle = page.locator('#headerThemeToggle');
+    const themeMenu = page.locator('#headerThemeMenu');
     const colors = new Set();
     for (const theme of ['light', 'dark', 'graphite']) {
-      await page.evaluate(theme => applyTheme(theme), theme);
+      await themeToggle.click();
+      await themeMenu.locator('[data-theme="' + theme + '"]').click({ timeout: 3000 });
+      assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
       const themeColor = await detail.locator('#rmField-expected').evaluate(node => getComputedStyle(node).backgroundColor);
       colors.add(themeColor);
       if (theme !== 'graphite') await capture('new-remark-' + theme);
     }
     assert.equal(colors.size, 3);
+    assert.equal(await detail.locator('[name="text"]').inputValue(), 'На демо обрезался заголовок');
+    assert.equal(await detail.locator('[name="details"]').innerText(), 'При увеличенном размере текста');
     assert.equal(await detail.locator('[name="Статус"]').isHidden(), true);
     await detail.getByRole('button', { name: 'Шаги воспроизведения', exact: true }).click();
     await detail.locator('[name="steps"]').fill('Увеличить размер текста');
@@ -297,6 +305,9 @@ async function main() {
     assert.equal(await detail.locator('[name="Статус"]').inputValue(), 'sent');
     const [feedBox, detailsBox] = await Promise.all([page.locator('#rmFeed').boundingBox(), detail.boundingBox()]);
     assert.ok(feedBox.x + feedBox.width <= detailsBox.x + 1);
+    await themeToggle.click();
+    await themeMenu.locator('[data-theme="graphite"]').click({ timeout: 3000 });
+    assert.equal(await detail.locator('[name="assignee"]').inputValue(), 'Алексей');
     assert.equal(await page.locator('dialog.rm-dialog[open]').count(), 0);
     await capture('details');
     await detail.getByRole('button', { name: 'Сохранить', exact: true }).click();
@@ -380,6 +391,9 @@ async function main() {
     const mobileActual = await detail.locator('#rmField-actual').boundingBox();
     assert.ok(Math.abs(mobileExpected.x - mobileActual.x) < 2 && mobileActual.y > mobileExpected.y + mobileExpected.height);
     await capture('mobile-details');
+    await themeToggle.click();
+    await themeMenu.locator('[data-theme="graphite"]').click({ timeout: 3000 });
+    assert.equal(await detail.isVisible(), true);
     await page.setViewportSize({ width: 320, height: 740 });
     assert.equal(await detail.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
     await page.setViewportSize({ width: 390, height: 844 });

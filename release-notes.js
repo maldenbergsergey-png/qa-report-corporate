@@ -1,5 +1,13 @@
 window.QaReportReleases = [
   {
+    version: "0.47.4", date: "2026-12-13",
+    changes: {
+      new: [],
+      improvements: [],
+      fixes: [],
+    }
+  },
+  {
     version: "0.47.3", date: "2026-12-10",
     changes: {
       new: [],
@@ -459,3 +467,7 @@ window.QaReportReleases = [
     fixes: ["Сводка обновляется при изменении статуса строки.", "Исправлены перекрытия закреплённых элементов."]
   }
 }];
+
+// A version shared with another edition can have no user-facing changes here.
+if (typeof document !== "undefined") window.QaReportReleases = window.QaReportReleases.filter(release =>
+  Object.values(release.changes).some(items => items.length));

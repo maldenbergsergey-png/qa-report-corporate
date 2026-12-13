@@ -2760,7 +2760,7 @@
       const items = [];
       if (available) {
         items.push(["eye", "Открыть чек-лист", () => {
-          if (editorPath.startsWith("/cloud-report/")) window.QaReportView.openReportPage(location.origin + editorPath);
+          if (editorPath.startsWith("/cloud-report/")) window.QaReportNavigation.openPage(location.origin + editorPath);
           else openInEditor(editorPath);
         }]);
       }

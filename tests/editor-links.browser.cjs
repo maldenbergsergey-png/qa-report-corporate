@@ -290,7 +290,7 @@ async function main() {
     const bounds = await page.locator('#linkPopover').boundingBox();
     assert.ok(bounds.x >= 0 && bounds.y >= 0 && bounds.x + bounds.width <= 1440 && bounds.y + bounds.height <= 1000);
     assert.ok(bounds.width <= 300 && bounds.height <= 240, 'compact link popover');
-    for (const [id, label] of [['openLinkButton', 'Открыть в новой вкладке'], ['showLinkUrlButton', 'Показать полный адрес'], ['applyLinkButton', 'Применить изменения']]) {
+    for (const [id, label] of [['openLinkButton', 'Открыть ссылку'], ['showLinkUrlButton', 'Показать полный адрес'], ['applyLinkButton', 'Применить изменения']]) {
       const button = page.locator('#' + id);
       assert.equal(await button.getAttribute('aria-label'), label);
       assert.ok(await button.getAttribute('title'));

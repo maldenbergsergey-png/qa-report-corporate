@@ -72,9 +72,16 @@ async function main() {
     if (/^\/api\/shared-reports\/[a-f0-9]{32}$/.test(url.pathname)) {
       if (failSnapshot) return route.fulfill({ status: 503, json: { ok: false } });
       await snapshotGate;
-      return route.fulfill({ json: { ok: true, report: {
-        ...snapshots.get(url.pathname.split('/').at(-1)), canReply: true, answers: [],
-      } } });
+      const id = url.pathname.split('/').at(-1);
+      const snapshot = snapshots.get(id);
+      const related = new URL('/shared-report/' + id, origin);
+      related.searchParams.set('related', '1');
+      related.hash = publications.get(id).replyToken;
+      const intro = {
+        ...snapshot.intro,
+        fragments: [...(snapshot.intro?.fragments || []), { type: 'link', href: related.href, text: 'Связанный отчёт' }],
+      };
+      return route.fulfill({ json: { ok: true, report: { ...snapshot, intro, canReply: true, answers: [] } } });
     }
     return route.continue();
   });
@@ -286,6 +293,20 @@ async function main() {
   assert.ok(await firstSection.locator('table').isVisible());
   assert.ok(!(await reportPage.locator('#report').textContent()).includes('Серверная проверка'));
   assert.ok(!(await reportPage.locator('#report').textContent()).includes('Служебная проверка'));
+  const relatedReport = reportPage.getByRole('link', { name: 'Связанный отчёт' });
+  const relatedUrl = await relatedReport.getAttribute('href');
+  if (standalone) {
+    await Promise.all([reportPage.waitForURL(relatedUrl), relatedReport.click()]);
+    assert.deepEqual(context.pages(), [reportPage]);
+    await reportPage.goBack();
+    await reportPage.waitForURL(publishedUrl);
+  } else {
+    const [relatedPage] = await Promise.all([reportPage.waitForEvent('popup'), relatedReport.click()]);
+    await relatedPage.waitForURL(relatedUrl);
+    assert.equal(reportPage.url(), publishedUrl);
+    assert.equal(await relatedPage.evaluate(() => window.opener), null);
+    await relatedPage.close();
+  }
   await reportPage.setViewportSize({ width: 1280, height: 900 });
   await backToEditor(reportPage);
   assert.equal(await page.locator('#publicationMenu').isVisible(), false);

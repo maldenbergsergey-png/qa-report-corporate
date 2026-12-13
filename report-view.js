@@ -44,30 +44,6 @@
     return link;
   }
 
-  function openReportPage(href) {
-    const url = safeLink(href);
-    if (!url || new URL(url).origin !== root.location.origin) return;
-    if (root.matchMedia("(display-mode: standalone)").matches || root.navigator.standalone === true) {
-      root.location.assign(url);
-      return;
-    }
-    // Create the browser tab before navigating so Chrome cannot capture the opening into the PWA.
-    const tab = root.open("about:blank", "_blank");
-    if (!tab) return;
-    tab.opener = null;
-    const link = tab.document.createElement("a");
-    link.href = url;
-    link.rel = "noreferrer";
-    link.click();
-  }
-
-  function followReportPage(event) {
-    if (event.defaultPrevented || event.button !== 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey ||
-        !event.currentTarget.hasAttribute("href")) return;
-    event.preventDefault();
-    openReportPage(event.currentTarget.href);
-  }
-
   function statusTag(status) {
     const tag = element("span", "report-tag", status || "Статус не указан");
     tag.dataset.tone = statusMeta(status).tone;
@@ -83,7 +59,7 @@
     const sourceReportLink = !checklistAction && sourceReportUrl && externalLink(sourceReportUrl, "В редактор");
     if (sourceReportLink) {
       sourceReportLink.classList.add("report-source-link");
-      sourceReportLink.addEventListener("click", followReportPage);
+      sourceReportLink.addEventListener("click", root.QaReportNavigation.followLink);
     }
     const fields = [
       ["Задача", externalLink(issueUrl, root.QaReportTaskContext?.label(info) || issueKey || "Открыть задачу"), "metadata-task"],
@@ -1040,5 +1016,5 @@
 
   root.QaReportView = { statuses, statusKey, statusMeta, statusTag, externalLink, renderOverview, createSection, createSectionHeadingObserver, syncSectionHeadings, appendStatusOptions, createEmptyState,
     lineCountLabel, formatReportCode, createCodePreview, createPreview, createColumnPins, createColumnResizer, createColumnResizers, arrangeTableColumns, createOverviewControl,
-    statusFilterLabel, createOrderControl, openReportPage, followReportPage };
+    statusFilterLabel, createOrderControl };
 })(window);

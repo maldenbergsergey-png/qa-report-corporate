@@ -4,7 +4,9 @@ window.QaReportReleases = [
     changes: {
       new: [],
       improvements: [],
-      fixes: [],
+      fixes: [
+        "Ссылки на отчёты внутри QA Report снова открываются в окне PWA или во вкладке браузера, в зависимости от того, где вы работаете.",
+      ],
     }
   },
   {

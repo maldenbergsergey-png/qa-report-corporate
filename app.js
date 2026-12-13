@@ -6320,7 +6320,7 @@ function createHistoryPublications(report) {
       open = createSmallButton("Открыть", () => {
         if (type !== "link") return;
         const latest = sharedPublications(report.id).find(value => value.id === publication.id);
-        if (latest) window.QaReportView.openReportPage(sharedReportUrl(latest.id, latest.replyToken));
+        if (latest) window.QaReportNavigation.openPage(sharedReportUrl(latest.id, latest.replyToken));
         else showToast("Эта публикация больше не доступна");
       }, false, "external");
       if (type === "tracker" && urls.length > 1) {
@@ -10264,7 +10264,7 @@ async function prepareSharedJiraComment(context, key) {
   }
   if (shareReportContext !== context || context.jiraComment !== entry) return;
   shareReport.Preview.innerHTML = entry.content.html;
-  shareReport.Preview.querySelector("a").addEventListener("click", window.QaReportView.followReportPage);
+  shareReport.Preview.querySelector("a").addEventListener("click", window.QaReportNavigation.followLink);
   shareReport.CopyJira.disabled = false;
 }
 
@@ -11067,8 +11067,8 @@ shareReport.LinkSelect.addEventListener("change", () => {
   updateShareReportControls();
 });
 shareReport.Close.addEventListener("click", closeShareReport);
-shareReport.Open.addEventListener("click", window.QaReportView.followReportPage);
-document.getElementById("shareReportOpenLink").addEventListener("click", window.QaReportView.followReportPage);
+shareReport.Open.addEventListener("click", window.QaReportNavigation.followLink);
+document.getElementById("shareReportOpenLink").addEventListener("click", window.QaReportNavigation.followLink);
 shareReport.Minimize.addEventListener("click", minimizeShareReport);
 shareReport.Background.addEventListener("click", minimizeShareReport);
 shareReport.Restore.addEventListener("click", restoreShareReport);
@@ -12550,7 +12550,8 @@ function openLinkFromPopover() {
   if (!linkEditContextIsCurrent()) return closeLinkPopover();
   const url = validLinkUrl(elements.linkUrlInput.value);
   if (!url) return;
-  window.open(url, "_blank", "noopener,noreferrer");
+  if (window.QaReportNavigation.isReportLink(url)) window.QaReportNavigation.openPage(url);
+  else window.open(url, "_blank", "noopener,noreferrer");
 }
 
 function applyLinkFromPopover() {

@@ -111,6 +111,7 @@ async function main() {
     };
     const attachFile = (name, file) => detail.locator('[data-detail-field="' + name + '"] [data-remark-files]').setInputFiles(file);
     await page.click('#remarksWidget [data-rm="toggle"]');
+    const baselineActions = await page.locator('tr[data-row-id="two"] .row-actions').boundingBox();
     await create();
     await bind.click();
     await find.waitFor();
@@ -152,7 +153,16 @@ async function main() {
     await saveNew('На iPhone клавиатура перекрывает кнопку «Войти»');
     await fromPoint();
     await saveNew('Не приходит код после повторного запроса');
-    assert.equal(await page.innerText('[data-rm-badge="row:two"]'), '2');
+    const countedRow = page.locator('tr[data-row-id="two"]');
+    const rowRemark = countedRow.locator('.rm-badge');
+    assert.equal(await rowRemark.innerText(), '2');
+    const [rowActions, rowMenu, countButton] = await Promise.all([
+      countedRow.locator('.row-actions').boundingBox(), countedRow.locator('.row-menu-button').boundingBox(), rowRemark.boundingBox(),
+    ]);
+    assert.ok(Math.abs(rowActions.width - baselineActions.width) <= 1);
+    assert.ok(Math.abs(rowMenu.x - countButton.x) <= 1 && countButton.y >= rowMenu.y + rowMenu.height);
+    assert.equal(await page.locator('tr[data-row-id="one"] .rm-badge').isHidden(), true);
+    await capture('action-column');
 
     await create();
     assert.equal(await value(), '');
@@ -177,6 +187,26 @@ async function main() {
       assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
       const themeColor = await detail.locator('#rmField-expected').evaluate(node => getComputedStyle(node).backgroundColor);
       colors.add(themeColor);
+      const expected = detail.locator('#rmField-expected');
+      await expected.focus();
+      const palette = await rowRemark.evaluate(async node => {
+        await Promise.allSettled(node.getAnimations().map(animation => animation.finished));
+        const sample = document.createElement('span');
+        node.append(sample);
+        sample.style.color = 'var(--button-secondary-text)';
+        const secondaryColor = getComputedStyle(sample).color;
+        sample.style.color = 'var(--ui-focus)';
+        const focusColor = getComputedStyle(sample).color;
+        sample.remove();
+        return {
+          badge: getComputedStyle(node).color, secondaryColor, focusColor,
+          field: getComputedStyle(document.getElementById('rmField-expected')).outlineColor,
+          tab: getComputedStyle(document.querySelector('.rm-context-tabs [aria-pressed="true"]')).borderBottomColor,
+        };
+      });
+      assert.equal(palette.badge, palette.secondaryColor, theme + ' remark badge');
+      assert.equal(palette.field, palette.focusColor, theme + ' editor focus');
+      assert.equal(palette.tab, palette.focusColor, theme + ' active tab');
       if (theme !== 'graphite') await capture('new-remark-' + theme);
     }
     assert.equal(colors.size, 3);
@@ -387,6 +417,14 @@ async function main() {
     const lateResult = pick.locator('.rm-ref-results [role="option"]');
     assert.equal(await lateResult.count(), 1);
     assert.match(await lateResult.textContent(), /^2\.132.*PO-77/);
+    assert.equal(await lateResult.evaluate(option => {
+      const number = option.querySelector('.rm-ref-number').getBoundingClientRect();
+      const range = document.createRange();
+      range.selectNodeContents(option.querySelector('.rm-ref-name'));
+      const lines = [...range.getClientRects()];
+      return lines.length > 1 && lines[0].left >= number.right &&
+        lines.every(line => Math.abs(line.left - lines[0].left) <= 1);
+    }), true);
     assert.equal(await pick.evaluate(node => {
       const rect = node.getBoundingClientRect();
       return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;

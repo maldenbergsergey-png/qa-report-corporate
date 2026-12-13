@@ -121,13 +121,21 @@
       const label = document.createElement("span");
       label.className = "overall-status-label";
       if (entry.row) {
-        label.textContent = entry.label;
         const title = searchKey(entry.title);
         const position = terms.map(term => title.indexOf(term)).find(index => index >= 96);
-        if (position !== undefined) {
-          const excerpt = "…" + entry.title.slice(position - 32, position + 90).trim() + "…";
-          label.textContent = [entry.number, excerpt].filter(Boolean).join(" · ");
+        const name = document.createElement("span");
+        name.className = "rm-ref-name";
+        name.textContent = position === undefined
+          ? entry.title.slice(0, 120)
+          : "…" + entry.title.slice(position - 32, position + 90).trim() + "…";
+        if (entry.number) {
+          const number = document.createElement("span");
+          number.className = "rm-ref-number";
+          number.textContent = entry.number + " · ";
+          label.classList.add("rm-ref-row-label");
+          label.append(number);
         }
+        label.append(name);
       } else {
         label.textContent = "Весь раздел";
         label.classList.add("rm-ref-section");
@@ -257,7 +265,6 @@
       entries = [...refs].map(([key, ref]) => ({
         key, row: ref.row, section: ref.section, number: ref.number,
         sectionLabel: refs.get(refKey("section", ref.section.id)).label,
-        get label() { return ref.label; },
         get title() { return ref.title; },
         get search() { return this.searchText ??= searchKey([ref.number, ref.title, ref.section.title].join(" ")); },
       }));
@@ -572,9 +579,6 @@
         badge.toggleAttribute("data-rm-add", !count);
         badge.title = label; badge.setAttribute("aria-label", label);
         badge.querySelector("span").textContent = count > 99 ? "99+" : count || "";
-      }
-      for (const section of sections.querySelectorAll(".check-section")) {
-        section.classList.toggle("rm-has-counts", !!section.querySelector("tr [data-rm-badge]:not([hidden])"));
       }
       for (const count of workspace.querySelectorAll("[data-rm-count]")) count.textContent = items().length;
       widget.querySelector('[data-rm="new"] b').textContent = items().filter(item => item.state === "new").length;

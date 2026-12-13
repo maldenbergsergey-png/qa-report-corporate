@@ -1,9 +1,9 @@
 // Corporate navigation ALWAYS reaches the server's existing session gate.
 // No editor HTML, user data, login responses or API results are cached.
-const CACHE_NAME = 'qa-report-corporate-assets-v367';
+const CACHE_NAME = 'qa-report-corporate-assets-v368';
 const SHELL = [
   "/popup-motion.css?v=1",
-  "/remarks.css?v=8", "/remarks.js?v=4", "/remarks-ui.js?v=6",
+  "/remarks.css?v=9", "/remarks.js?v=4", "/remarks-ui.js?v=7",
   "/share-exclusions.js?v=4", "/share-exclusions.css?v=5",
   "/checklist-tags.js?v=17", "/checklist-tags.css?v=21",
   "/history-controls.js?v=4", "/history-controls.css?v=5",
@@ -35,7 +35,7 @@ const SHELL = [
   "/checklist-table.js?v=4",
   "/icons/icon-192.png?v=2", "/icons/icon-512.png?v=2",
   "/icons/brand-light.png?v=2", "/icons/brand-dark.png",
-  '/report-view.css?v=22', '/report-navigation.js?v=1', '/report-view.js?v=36', '/styles.css?v=224', '/app.js?v=272', '/pwa.js?v=7',
+  '/report-view.css?v=22', '/report-navigation.js?v=1', '/report-view.js?v=36', '/styles.css?v=224', '/app.js?v=273', '/pwa.js?v=7',
   '/jira-markup-import.js?v=15', '/checklist-selection.js?v=7',
   '/checklist-numbering.js?v=4', '/release-notes.js?v=273',
   '/favicon.svg?v=2', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',

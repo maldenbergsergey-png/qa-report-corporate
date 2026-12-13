@@ -3543,8 +3543,8 @@ function createRowElement(section, row, number) {
       },
     ]);
   });
-  if (remarksUI) actions.append(remarksUI.badge(window.QaRemarks.refKey("row", row.id)));
   actions.append(menuButton);
+  if (remarksUI) actions.append(remarksUI.badge(window.QaRemarks.refKey("row", row.id)));
   tr.append(actions);
   rowDragHandle.addEventListener("dragstart", (event) => {
     if (section.statusSort) { event.preventDefault(); return; }

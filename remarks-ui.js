@@ -3,7 +3,7 @@
   "use strict";
   const model = root.QaRemarks;
   const { escape: esc, states, refKey } = model;
-  const icon = name => `<svg class="ui-icon" aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
+  const icon = (name, className = "") => `<svg class="ui-icon${className ? " " + className : ""}" aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
   const tool = (action, name, label, extra = "") =>
     `<button type="button" class="rm-icon ${extra}" data-rm="${action}" title="${esc(label)}" aria-label="${esc(label)}">${icon(name)}</button>`;
   const button = (action, text, name = "", style = "secondary") =>
@@ -40,6 +40,221 @@
     return template.content.textContent.replace(/\s+/g, " ").trim();
   }
 
+  function createRefPicker() {
+    const batch = 50;
+    const popup = document.createElement("div");
+    popup.id = "rmRefPicker";
+    popup.className = "ui-select-list rm-ref-picker";
+    popup.setAttribute("popover", "auto");
+    popup.setAttribute("role", "dialog");
+    popup.setAttribute("aria-label", "Привязка замечания");
+    popup.innerHTML = `<div class="rm-ref-search">${icon("search")}<input type="search" role="combobox" aria-label="Найти пункт или раздел" aria-autocomplete="list" aria-expanded="true" aria-controls="rmRefChoices" placeholder="Номер, текст пункта или раздел"></div>
+      <div id="rmRefChoices" class="rm-ref-choices" role="listbox" aria-label="Пункты и разделы">
+        <button type="button" id="rmRefNone" value="" tabindex="-1" role="option" class="ui-select-option rm-ref-none">${icon("unlink")}<span class="overall-status-label">Без привязки</span>${icon("check")}</button>
+        <div class="rm-ref-results" role="presentation"></div>
+      </div><p role="status" class="rm-ref-empty"></p>
+      <button type="button" class="button button-ghost rm-ref-more" hidden></button>`;
+    const search = popup.querySelector("input");
+    const unbind = popup.querySelector(".rm-ref-none");
+    const results = popup.querySelector(".rm-ref-results");
+    const status = popup.querySelector('[role="status"]');
+    const more = popup.querySelector(".rm-ref-more");
+    const searchKey = root.QaReportExclusions.searchKey;
+    let context;
+    let entries = [], matches = [], terms = [], limit = batch, active = null;
+
+    function position() {
+      if (!context) return;
+      const anchor = context.trigger.getBoundingClientRect();
+      const viewport = window.visualViewport;
+      const x = viewport?.offsetLeft ?? 0, y = viewport?.offsetTop ?? 0;
+      const width = viewport?.width ?? document.documentElement.clientWidth;
+      const height = viewport?.height ?? innerHeight;
+      const margin = 8, gap = 6, desiredHeight = Math.min(420, height - 2 * margin);
+      const left = x + margin, right = x + width - margin;
+      const top = y + margin, bottom = y + height - margin;
+      const popupWidth = Math.min(Math.max(anchor.width, 364), right - left);
+      const above = anchor.top - gap - top, below = bottom - anchor.bottom - gap;
+      popup.style.width = popupWidth + "px";
+      popup.style.maxHeight = Math.max(0, desiredHeight) + "px";
+      const opensBelow = below >= popup.offsetHeight || below >= above;
+      const space = opensBelow ? below : above;
+      // The mobile keyboard can cover the trigger. Keep the results in view.
+      if (space >= 200) popup.style.maxHeight = Math.min(desiredHeight, space) + "px";
+      popup.style.left = Math.max(left, Math.min(anchor.left, right - popupWidth)) + "px";
+      const anchoredTop = opensBelow ? anchor.bottom + gap : anchor.top - gap - popup.offsetHeight;
+      popup.style.top = Math.max(top, Math.min(anchoredTop, bottom - popup.offsetHeight)) + "px";
+    }
+
+    function makeOption(entry, index) {
+      const option = document.createElement("button");
+      option.type = "button";
+      option.id = "rmRefOption" + index;
+      option.tabIndex = -1;
+      option.className = "ui-select-option";
+      option.value = entry.key;
+      option.setAttribute("role", "option");
+      option.setAttribute("aria-selected", String(entry.key === context.trigger.value));
+      const label = document.createElement("span");
+      label.className = "overall-status-label";
+      if (entry.row) {
+        label.textContent = entry.label;
+        const title = searchKey(entry.title);
+        const position = terms.map(term => title.indexOf(term)).find(index => index >= 96);
+        if (position !== undefined) {
+          const excerpt = "…" + entry.title.slice(position - 32, position + 90).trim() + "…";
+          label.textContent = [entry.number, excerpt].filter(Boolean).join(" · ");
+        }
+      } else {
+        label.textContent = "Весь раздел";
+        label.classList.add("rm-ref-section");
+      }
+      option.append(label);
+      option.insertAdjacentHTML("beforeend", icon("check"));
+      return option;
+    }
+
+    function highlight(option) {
+      active?.removeAttribute("data-active");
+      active = option;
+      search.removeAttribute("aria-activedescendant");
+      if (!option) return;
+      option.setAttribute("data-active", "");
+      search.setAttribute("aria-activedescendant", option.id);
+      if (option === unbind) return;
+      const box = option.getBoundingClientRect(), visible = results.getBoundingClientRect();
+      if (box.top < visible.top) results.scrollTop += box.top - visible.top;
+      else if (box.bottom > visible.bottom) results.scrollTop += box.bottom - visible.bottom;
+    }
+
+    function render() {
+      highlight(null);
+      const fragment = document.createDocumentFragment();
+      let group, section;
+      for (const [index, entry] of matches.slice(0, limit).entries()) {
+        if (entry.section !== section) {
+          section = entry.section;
+          group = document.createElement("div");
+          group.className = "ui-select-group";
+          group.setAttribute("role", "group");
+          group.setAttribute("aria-label", entry.sectionLabel);
+          const heading = document.createElement("div");
+          heading.className = "ui-select-group-label";
+          heading.setAttribute("aria-hidden", "true");
+          heading.textContent = entry.sectionLabel;
+          group.append(heading);
+          fragment.append(group);
+        }
+        group.append(makeOption(entry, index));
+      }
+      results.replaceChildren(fragment);
+      unbind.setAttribute("aria-selected", String(!context.trigger.value));
+      const remaining = matches.length - limit;
+      more.hidden = remaining <= 0;
+      if (!more.hidden) more.textContent = "Показать ещё " + Math.min(batch, remaining);
+      status.textContent = matches.length ? "" : "Пункты и разделы не найдены";
+    }
+
+    function filter(focusMatch = false) {
+      terms = searchKey(search.value).replace(/(?:^|\s)[#№]\s*(?=\d)/g, " ").split(/\s+/).filter(Boolean);
+      matches = entries.filter(entry => terms.every(term => entry.search.includes(term)));
+      limit = batch;
+      render();
+      results.scrollTop = 0;
+      position();
+      if (focusMatch) highlight(results.querySelector('[role="option"]'));
+      else highlight(results.querySelector('[aria-selected="true"]'));
+    }
+
+    function close() {
+      if (popup.matches(":popover-open")) popup.hidePopover();
+    }
+
+    function choose(option) {
+      const { trigger, onPick } = context;
+      close();
+      trigger.focus({ preventScroll: true });
+      onPick(option.value);
+    }
+
+    popup.addEventListener("beforetoggle", event => {
+      if (event.newState !== "closed" || !context) return;
+      context.trigger.setAttribute("aria-expanded", "false");
+      context.listeners.abort();
+      context = null;
+      entries = []; matches = [];
+      highlight(null);
+      results.replaceChildren();
+    });
+
+    popup.addEventListener("click", event => {
+      const option = event.target.closest('button[role="option"]');
+      if (option) choose(option);
+      else if (event.target === more) {
+        const nextIndex = limit;
+        limit += batch;
+        render();
+        position();
+        search.focus({ preventScroll: true });
+        highlight(results.querySelector("#rmRefOption" + nextIndex));
+      }
+    });
+    search.addEventListener("input", event => { if (!event.isComposing) filter(true); });
+    search.addEventListener("compositionend", () => filter(true));
+    popup.addEventListener("keydown", event => {
+      event.stopPropagation();
+      if (event.isComposing) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        const { trigger } = context;
+        close();
+        trigger.focus({ preventScroll: true });
+        return;
+      }
+      if (event.target !== search || !["ArrowDown", "ArrowUp", "Enter"].includes(event.key)) return;
+      event.preventDefault();
+      if (event.key === "Enter") {
+        if (active) choose(active);
+        return;
+      }
+      const options = [unbind, ...results.querySelectorAll('[role="option"]')];
+      const index = options.indexOf(active);
+      const next = event.key === "ArrowDown" ? Math.min(index + 1, options.length - 1)
+        : index < 0 ? options.length - 1 : Math.max(0, index - 1);
+      highlight(options[next]);
+    });
+
+    function open(trigger, refs, onPick) {
+      const wasOpen = context?.trigger === trigger;
+      close();
+      if (wasOpen) return;
+      const listeners = new AbortController();
+      context = { trigger, onPick, listeners };
+      // Build the search index on demand so normal editing stays inexpensive.
+      entries = [...refs].map(([key, ref]) => ({
+        key, row: ref.row, section: ref.section, number: ref.number,
+        sectionLabel: refs.get(refKey("section", ref.section.id)).label,
+        get label() { return ref.label; },
+        get title() { return ref.title; },
+        get search() { return this.searchText ??= searchKey([ref.number, ref.title, ref.section.title].join(" ")); },
+      }));
+      (trigger.closest(".rm-dialog") || trigger.closest("#remarksPanel")).append(popup);
+      trigger.popoverTargetElement = popup;
+      search.value = "";
+      popup.showPopover({ source: trigger });
+      trigger.setAttribute("aria-expanded", "true");
+      filter();
+      search.focus({ preventScroll: true });
+      const { signal } = listeners;
+      window.addEventListener("resize", position, { signal });
+      window.addEventListener("scroll", event => { if (!(event.target instanceof Node && popup.contains(event.target))) position(); }, { capture: true, signal });
+      window.visualViewport?.addEventListener("resize", position, { signal });
+      window.visualViewport?.addEventListener("scroll", position, { signal });
+    }
+
+    return { open, close };
+  }
+
   function init(host) {
     const $ = id => document.getElementById(id);
     const workspace = $("reportWorkspace"), widget = $("remarksWidget");
@@ -52,6 +267,10 @@
     dialog.className = "rm-dialog"; dialog.setAttribute("aria-labelledby", "rmTitle");
     document.body.append(dialog);
     const report = host.report, items = () => report().remarks || [];
+    const picker = createRefPicker();
+    function bindingButton(id, variant) {
+      return `<button type="button" id="${id}" class="ui-select-trigger ${variant}" data-rm="bind" aria-haspopup="dialog" aria-controls="rmRefPicker" aria-expanded="false">${icon("link")}<span class="ui-select-label"></span>${icon("chevron-down", "ui-select-chevron")}</button>`;
+    }
     let currentId, refs = new Map(), filters = resetFilters(), origin, editing, transfer;
     let staged = [], revealId, highlightTimer, revealFrame, reading = false;
     let panelOpen = false;
@@ -84,27 +303,20 @@
         <textarea rows="1" id="rmInput" maxlength="20000" placeholder="Записать замечание…" aria-label="Новое замечание" title="Enter — записать, Shift+Enter — новая строка"></textarea>
         <div class="rm-files"></div>
         <div class="rm-tools">
-          <label class="rm-bind">${icon("link")}<span></span>${icon("chevron-down")}<select id="rmRef" aria-label="Привязка замечания"></select></label>
+          ${bindingButton("rmRef", "rm-bind")}
           ${fileInput}${tool("attach", "paperclip", "Прикрепить файл")}${tool("submit", "arrow-up", "Записать замечание (Enter)")}
         </div>
       </div><div class="rm-announce" role="status"></div></div>`;
     const feed = $("rmFeed"), composer = $("rmInput"), binding = $("rmRef"), search = $("rmSearch");
 
-    function choices(ref) {
-      return option("", "Без привязки", ref) + report().sections.map(section => {
-        const key = refKey("section", section.id);
-        return '<optgroup label="' + esc(section.title || "Раздел") + '">' + option(key, "Весь раздел · " + refs.get(key).label, ref) +
-          section.rows.map(row => {
-            const id = refKey("row", row.id);
-            return option(id, refs.get(id).label, ref);
-          }).join("") + "</optgroup>";
-      }).join("");
-    }
-    function setRef(ref, rebuild = false) {
-      if (rebuild) binding.innerHTML = choices(ref);
-      binding.value = refs.has(ref) ? ref : "";
-      binding.parentElement.querySelector("span").textContent = refs.get(binding.value)?.label || "Без привязки";
-      binding.parentElement.classList.toggle("is-linked", Boolean(binding.value));
+    function setRef(ref, trigger = binding) {
+      const target = refs.get(ref);
+      trigger.value = target ? ref : "";
+      const label = target?.label || (trigger === binding ? "Привязать…" : "Без привязки");
+      trigger.querySelector(".ui-select-label").textContent = label;
+      trigger.title = target ? target.label : "Привязать к пункту или разделу";
+      trigger.setAttribute("aria-label", "Привязка замечания · " + (target?.label || "Без привязки"));
+      trigger.classList.toggle("is-linked", Boolean(target));
     }
     function resize() {
       composer.style.height = "auto";
@@ -208,7 +420,7 @@
         currentId = report().reportId;
         close(false);
         composer.value = ""; staged = []; reading = false;
-        renderFiles(panel, staged); binding.replaceChildren();
+        renderFiles(panel, staged); setRef("");
         filters = resetFilters();
       }
       back.hidden = !report().remarkSource;
@@ -216,7 +428,7 @@
       if (!panelOpen) return;
       refs = currentRefs();
       if (filters.ref && !refs.has(filters.ref)) filters.ref = null;
-      setRef(binding.value, true); renderList();
+      setRef(binding.value); renderList();
     }
     function layout() {
       const expand = panel.querySelector('[data-rm="expand"]');
@@ -228,6 +440,7 @@
       host.layout();
     }
     function open(anchor, ref = null, restrict = false) {
+      picker.close();
       host.flush();
       origin = anchor;
       filters = resetFilters();
@@ -239,7 +452,7 @@
       shortcut.setAttribute("aria-expanded", "true");
       widget.querySelector("button").setAttribute("aria-expanded", "true");
       refs = currentRefs();
-      setRef(ref === null && (composer.value || staged.length) ? binding.value : ref, true);
+      setRef(ref === null && (composer.value || staged.length) ? binding.value : ref);
       layout(); renderList(); resize();
       if (!wasOpen && !reduced.matches) panel.animate([
         { opacity: 0, transform: "translateX(36px) scale(.98)" }, { opacity: 1, transform: "none" },
@@ -250,6 +463,7 @@
       toggleHighlight(ref);
     }
     function close(restore = true) {
+      picker.close();
       if (dialog.open) dialog.close();
       if (!panelOpen) return;
       panelOpen = false; panel.hidden = true; panel.classList.remove("rm-wide");
@@ -280,6 +494,7 @@
       reveal(item.id);
     }
     function showDialog(title, body, actions, large = false) {
+      picker.close();
       dialog.classList.toggle("rm-large", large);
       dialog.innerHTML = `<div class="rm-head"><h2 id="rmTitle">${title}</h2>${tool("dismiss", "x", "Закрыть окно")}</div>
         <div class="rm-dialog-body">${body}</div><p class="rm-error" role="alert"></p><div class="rm-bottom">${actions}</div>`;
@@ -296,12 +511,13 @@
       showDialog("Замечание", `
         ${field("Что нужно исправить", '<textarea name="text" rows="3" maxlength="20000">' + esc(item.text) + "</textarea>")}
         ${field("Подробности", '<textarea name="details" rows="3" maxlength="20000" placeholder="Шаги, окружение, ожидаемый результат">' + esc(item.details) + "</textarea>")}
-        ${field("Привязка", select("Привязка", choices(item.ref)))}
+        ${field("Привязка", bindingButton("rmEditRef", "field-select-trigger"))}
         <div class="rm-fields">${field("Статус", select("Статус", Object.entries(states).map(([id, name]) => option(id, name, item.state)).join("")))}
         ${field("Исполнитель", '<input name="assignee" maxlength="150" placeholder="Имя" value="' + esc(item.assignee) + '">')}</div>
         <div><div class="rm-files"></div>${fileInput}${button("attach", "Добавить файл", "paperclip")}</div>
         ${item.bundle ? button("bundle", "Сохранить и открыть подборку", "external", "ghost") : ""}`,
         tool("delete", "trash", "Удалить замечание") + button("save-share", "На доработку", "send") + button("save", "Сохранить", "", "primary"));
+      setRef(item.ref, $("rmEditRef"));
       renderFiles(dialog, editing.files);
       input("text").focus();
     }
@@ -313,7 +529,7 @@
         throw new Error("Замечание изменилось. Откройте его заново.");
       }
       const next = { ...item, text: input("text").value.trim(), details: input("details").value.trim(),
-        state: input("Статус").value, assignee: input("assignee").value.trim(), ref: input("Привязка").value, evidence: renderEvidence(files) };
+        state: input("Статус").value, assignee: input("assignee").value.trim(), ref: $("rmEditRef").value, evidence: renderEvidence(files) };
       if (filters.ref !== null && filters.ref !== next.ref || filters.state && filters.state !== next.state || filters.search) resetFilter();
       save(items().map(n => n.id === item.id ? next : n));
       reveal(next.id);
@@ -438,6 +654,15 @@
         }
         case "add": open(el, ""); break;
         case "submit": submit(); break;
+        case "bind":
+          event.preventDefault();
+          host.flush();
+          refs = currentRefs();
+          picker.open(el, refs, ref => {
+            setRef(ref, el);
+            if (el === binding) composer.focus({ preventScroll: true });
+          });
+          break;
         case "all": case "new": case "free":
           if (!panelOpen) open(el);
           resetFilter();
@@ -534,7 +759,6 @@
       if (!dialog.open) { editing = transfer = null; dialog.replaceChildren(); }
     });
     dialog.addEventListener("input", () => { if (transfer && !transfer.busy) preview(); });
-    binding.addEventListener("change", () => { setRef(binding.value); composer.focus({ preventScroll: true }); });
     composer.addEventListener("input", resize);
     search.addEventListener("input", () => { filters.search = search.value; renderList(); feed.scrollTop = 0; });
     for (const container of [sections, feed]) {

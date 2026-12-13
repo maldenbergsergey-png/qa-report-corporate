@@ -39,16 +39,20 @@
       const sectionNumber = sectionNumbers.get(section.id) || "";
       result.set(refKey("section", section.id), {
         order: result.size, section, number: sectionNumber,
+        title: section.title || "Раздел",
         label: [sectionNumber, section.title || "Раздел"].filter(Boolean).join(". "),
       });
       const column = section.columns.find(c => c.id === "check") || section.columns.find(c => c.type !== "tags");
       for (const row of section.rows) {
         const number = (numbers.get(row.id) || "").replace(/\.$/, "");
+        let title;
         result.set(refKey("row", row.id), {
           order: result.size, section, row, number,
+          get title() {
+            return title ??= (column && toText(row.cells[column.id] || "")) || "Пункт без названия";
+          },
           get label() {
-            const name = column && toText(row.cells[column.id] || "").slice(0, 120);
-            return [number, name || "Пункт без названия"].filter(Boolean).join(" · ");
+            return [number, this.title.slice(0, 120)].filter(Boolean).join(" · ");
           },
         });
       }

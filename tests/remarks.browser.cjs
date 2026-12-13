@@ -79,10 +79,43 @@ async function main() {
       await page.locator('#rmFeed .rm-revealed .rm-text').filter({ hasText: text }).waitFor();
       assert.equal(await page.evaluate(() => document.activeElement.id), 'rmInput');
     };
+    await page.click('#remarksWidget [data-rm="toggle"]');
+    const pick = page.locator('#rmRefPicker');
+    const selectedRef = selector => page.locator(selector).evaluate(button => button.value);
+    const find = pick.getByRole('combobox');
+    const composerRef = page.locator('#rmRef');
+    await composerRef.click();
+    await find.waitFor();
+    assert.equal(await find.evaluate(input => input === document.activeElement), true);
+    await find.fill('1.2 смс');
+    await pick.getByText('Пункты и разделы не найдены').waitFor();
+    await find.fill('#1.2 sms');
+    await find.press('Enter');
+    assert.equal(await selectedRef('#rmRef'), 'row:two');
+    await pick.waitFor({ state: 'hidden' });
+    await composerRef.click();
+    await pick.getByRole('option', { name: 'Без привязки' }).click();
+    assert.equal(await selectedRef('#rmRef'), '');
+    await composerRef.click();
+    await find.fill('авторизация');
+    await pick.getByRole('option', { name: 'Весь раздел' }).click();
+    assert.equal(await selectedRef('#rmRef'), 'section:first');
+    await composerRef.click();
+    await find.press('Escape');
+    await pick.waitFor({ state: 'hidden' });
+    assert.equal(await composerRef.evaluate(button => button === document.activeElement), true);
+    await composerRef.click();
+    await find.waitFor();
+    await composerRef.click();
+    await pick.waitFor({ state: 'hidden' });
+    await composerRef.click();
+    await page.click('#rmInput');
+    await pick.waitFor({ state: 'hidden' });
+    await page.click('#remarksPanel [data-rm="close"]');
     const fromPoint = async () => {
       await page.click('tr[data-row-id="two"] .row-menu-button');
       await page.getByText('Добавить замечание', { exact: true }).click();
-      assert.equal(await page.inputValue('#rmRef'), 'row:two');
+      assert.equal(await selectedRef('#rmRef'), 'row:two');
     };
     await fromPoint();
     await add('На iPhone клавиатура перекрывает кнопку «Войти»');
@@ -148,7 +181,12 @@ async function main() {
     await page.click('#remarksPanel [data-rm="free"]');
     assert.equal(await page.locator('.rm-entry').count(), 18);
     await page.click('.rm-entry:last-child .rm-body');
-    await page.selectOption('.rm-dialog [name="Привязка"]', 'row:one');
+    const editRef = page.locator('#rmEditRef');
+    await editRef.click();
+    await find.fill('телефона');
+    await find.press('Enter');
+    assert.equal(await selectedRef('#rmEditRef'), 'row:one');
+    assert.equal(await page.locator('.rm-dialog').evaluate(dialog => dialog.open), true);
     await page.click('[data-rm="save"]');
     await page.waitForSelector('.rm-entry.rm-revealed[data-ref="row:one"]');
     assert.equal(await page.innerText('[data-rm-badge="row:one"]'), '1');
@@ -162,6 +200,35 @@ async function main() {
     await page.locator('#rmInput').waitFor();
     await page.waitForFunction(() => !document.querySelector('#remarksPanel').getAnimations().length);
     await capture('narrow');
+    await page.evaluate(() => {
+      const section = { ...draft.sections[0], id: 'large-checklist', title: 'Оформление заказа' };
+      const longText = 'Длинный заголовок для поиска по тексту. '.repeat(9);
+      section.rows = Array.from({ length: 140 }, (_, index) => ({
+        id: 'checkout-' + index,
+        status: 'НЕ ПРОВЕРЕНО',
+        cells: { check: longText + (index === 131 ? 'PO-77 Уведомление о заказе' : index + 1) },
+      }));
+      draft.sections.push(section);
+      renderSections();
+    });
+    await composerRef.click();
+    await find.waitFor();
+    assert.equal(await pick.locator('.rm-ref-results [role="option"]').count(), 50);
+    await pick.getByRole('button', { name: 'Показать ещё 50' }).click();
+    assert.equal(await pick.locator('.rm-ref-results [role="option"]').count(), 100);
+    await find.fill('оформление po-77');
+    const lateResult = pick.locator('.rm-ref-results [role="option"]');
+    assert.equal(await lateResult.count(), 1);
+    assert.match(await lateResult.textContent(), /^2\.132.*PO-77/);
+    assert.equal(await pick.evaluate(node => {
+      const rect = node.getBoundingClientRect();
+      return rect.left >= 0 && rect.right <= innerWidth && rect.top >= 0 && rect.bottom <= innerHeight;
+    }), true);
+    await capture('reference-search-mobile');
+    await find.press('Enter');
+    assert.equal(await selectedRef('#rmRef'), 'row:checkout-131');
+    await page.evaluate(() => { draft.sections.pop(); renderSections(); });
+    assert.equal(await selectedRef('#rmRef'), '');
     await page.click('[data-rm="share"]');
     await capture('narrow-transfer');
     await page.click('[data-rm="dismiss"]');

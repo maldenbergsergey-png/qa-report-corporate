@@ -71,6 +71,16 @@ async function main() {
       await page.screenshot({ animations: 'disabled', path: path.join(process.env.QA_REPORT_REMARKS_SCREENSHOTS, path.basename(root) + '-' + name + '.png') });
     }
   };
+  const checkWidgetBelowSummary = async () => {
+    await page.evaluate(() => scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
+    await page.waitForFunction(() => {
+      const widget = document.querySelector('#remarksWidget');
+      const summary = document.querySelector('#remarksRail .summary-card').getBoundingClientRect();
+      const { top, height } = widget.getBoundingClientRect();
+      const gap = parseFloat(getComputedStyle(widget).marginTop);
+      return height > 0 && Math.abs(top - summary.bottom - gap) <= 1;
+    });
+  };
   const checkWidgetAlignment = async () => {
     await page.evaluate(() => scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
     await page.waitForFunction(() => {
@@ -82,8 +92,12 @@ async function main() {
     });
   };
   page.on('pageerror', error => console.error(error));
-  await page.setViewportSize({ width: 1380, height: 820 });
   try {
+    await page.setViewportSize({ width: 1454, height: 746 });
+    await page.getByRole('button', { name: 'Новый отчёт', exact: true }).click();
+    await page.getByText('Создан новый отчёт', { exact: true }).waitFor();
+    await checkWidgetBelowSummary();
+    await page.setViewportSize({ width: 1380, height: 820 });
     const original = await page.evaluate(async () => {
       cloudHistoryEnabled = false;
       applyDraftLocally({ ...draft, numberingMode: 'hierarchical', environment: 'STAGE', intro: 'Служебный текст', sections: [
@@ -363,7 +377,7 @@ async function main() {
 
     await page.click('#remarksPanel [data-rm="close"]');
     await page.locator('#remarksWidget').getByRole('button', { name: 'Новое замечание', exact: true }).waitFor();
-    await checkWidgetAlignment();
+    await checkWidgetBelowSummary();
     await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
     const breakdown = page.locator('#rmSeverityMetrics');
     assert.equal(await breakdown.locator('button[data-severity="critical"] b').innerText(), '1');

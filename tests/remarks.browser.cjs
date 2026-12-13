@@ -192,8 +192,15 @@ async function main() {
       await themeToggle.click();
       await themeMenu.locator('[data-theme="' + theme + '"]').click({ timeout: 3000 });
       assert.equal(await page.locator('html').getAttribute('data-theme'), theme);
-      const themeColor = await detail.locator('#rmField-expected').evaluate(node => getComputedStyle(node).backgroundColor);
-      colors.add(themeColor);
+      const fieldColors = await detail.evaluate(card => {
+        const fields = [...card.querySelectorAll('#rmRemarkTitle, .rm-rich-editor')];
+        return [...new Set(fields.map(field => {
+          const style = getComputedStyle(field);
+          return style.backgroundColor + '/' + style.borderColor;
+        }))];
+      });
+      assert.equal(fieldColors.length, 1, theme + ' consistent remark fields');
+      colors.add(fieldColors[0]);
       const expected = detail.locator('#rmField-expected');
       await expected.focus();
       const palette = await rowRemark.evaluate(async node => {
@@ -287,18 +294,21 @@ async function main() {
     await saveNew('На демо обрезался заголовок');
 
     await page.waitForFunction(() => !document.querySelector('#remarksPanel').getAnimations().length);
-    await page.evaluate(() => scrollTo(0, 0));
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('#remarksPanel').getBoundingClientRect();
+      return Math.abs(innerHeight - panel.bottom - 12) <= 1;
+    });
     const shortLayout = await page.evaluate(() => {
-      const panel = document.querySelector('#remarksPanel'), feed = document.querySelector('#rmFeed');
+      const feed = document.querySelector('#rmFeed');
       const report = document.querySelector('#reportWorkspace > .report-card'), workspace = report.parentElement;
-      const bottomGap = innerHeight - panel.getBoundingClientRect().bottom;
       const footer = document.querySelector('.project-signature');
-      return { fillsRail: Math.abs(bottomGap - 12) <= 1,
+      return {
         shortListFits: feed.scrollHeight <= feed.clientHeight + 1,
         bothColumnsFillWorkspace: workspace.offsetHeight === report.offsetHeight,
         footerBelowViewport: !footer || footer.getBoundingClientRect().top >= innerHeight };
     });
-    assert.deepEqual(shortLayout, { fillsRail: true, shortListFits: true, bothColumnsFillWorkspace: true, footerBelowViewport: true });
+    assert.deepEqual(shortLayout, { shortListFits: true, bothColumnsFillWorkspace: true, footerBelowViewport: true });
     await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
     await page.waitForFunction(() => {
       const panel = document.querySelector('#remarksPanel').getBoundingClientRect();

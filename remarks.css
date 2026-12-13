@@ -419,11 +419,10 @@ button.rm-icon {
 }
 #rmChoiceList { z-index: 120; }
 body:has(#remarksPanel.rm-split) #linkPopover { z-index: 125; }
-#rmDetails :is(textarea, input:not([type=checkbox])) { background: var(--canvas); }
+#rmDetails :is(textarea, input:not([type=checkbox])) { background: var(--ui-field); }
 #rmDetails #rmRemarkTitle {
   min-height: 40px;
   resize: vertical;
-  background: var(--ui-field);
   border-color: var(--line);
   font-size: 15px;
   font-weight: 600;
@@ -495,8 +494,6 @@ body:has(#remarksPanel.rm-split) #linkPopover { z-index: 125; }
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
-  border-color: color-mix(in srgb, var(--line) 78%, var(--ui-outline));
-  background: color-mix(in srgb, var(--canvas) 76%, var(--ui-field));
 }
 .rm-create-mode #rmDetails .rm-results-grid .rm-rich-editor { height: clamp(144px, 20dvh, 176px); }
 #rmDetails .rm-results-grid .rm-field-editor { display: flex; flex-direction: column; }

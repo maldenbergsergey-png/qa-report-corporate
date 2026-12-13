@@ -653,8 +653,8 @@
         const severity = normalizeSeverity(item.severity);
         const info = bindingInfo(ref);
         const target = ref ? "Перейти к проверке · " + ref.label : "Изменить привязку";
-        return heading + `<article class="rm-entry" data-id="${esc(item.id)}" data-ref="${esc(item.ref)}">
-          <button type="button" data-rm="edit" class="rm-body" aria-controls="rmDetails"><span class="rm-text">${esc(item.text)}</span></button>
+        return heading + `<article class="rm-entry" data-rm="edit" data-id="${esc(item.id)}" data-ref="${esc(item.ref)}">
+          <button type="button" class="rm-body" aria-controls="rmDetails"><span class="rm-text">${esc(item.text)}</span></button>
           ${tool("more", "more", "Действия с замечанием")}
           <div class="rm-entry-meta"><button type="button" data-rm="${ref ? "jump" : "edit"}" data-kind="${info.kind}" class="rm-marker"
             aria-label="${esc(target)}" title="${esc(target)}">${icon(info.symbol)}<strong>${esc(info.type)}</strong>
@@ -1286,7 +1286,6 @@
         }
         case "more":
           host.menu(el, [
-            { label: "Открыть замечание", icon: "pencil", action: () => { void edit(item).catch(cause => error(cause.message)); } },
             { label: "На доработку", icon: "send", action: () => startTransfer(item) },
             { label: "Удалить", icon: "trash", danger: true, action: () => { void confirmDelete(item).catch(cause => error(cause.message)); } },
           ]);

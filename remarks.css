@@ -214,6 +214,7 @@ button.rm-icon {
 }
 .rm-entry {
   display: grid;
+  cursor: pointer;
   grid-template-columns: minmax(0, 1fr) 30px;
   align-items: start;
   gap: 6px 8px;

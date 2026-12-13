@@ -376,6 +376,19 @@ async function main() {
     await page.locator('#rmScope').click();
     assert.equal(await page.locator('.rm-entry').count(), 4);
 
+    const sectionRemark = page.locator('.rm-entry[data-ref="section:first"]');
+    await sectionRemark.click({ position: { x: 4, y: 35 } });
+    assert.equal(await detail.locator('[name="text"]').inputValue(), 'Уточнить тексты ошибок для всех способов входа');
+    await page.locator('#remarksPanel.rm-split').waitFor();
+    const criticalRemark = page.locator('.rm-entry').filter({ hasText: 'На демо обрезался заголовок' });
+    await criticalRemark.locator('[data-state]').click();
+    assert.equal(await detail.locator('[name="text"]').inputValue(), 'На демо обрезался заголовок');
+    await detail.getByRole('button', { name: 'Закрыть карточку' }).click();
+    await criticalRemark.getByRole('button', { name: 'Критичность · Критическая' }).click();
+    assert.equal(await detail.isHidden(), true);
+    assert.equal(await page.locator('.rm-entry').count(), 1);
+    await page.locator('#rmScope').click();
+
     const portable = await page.evaluate(async () => {
       const packed = await QaReportFile.pack(draft);
       const restored = await QaReportFile.unpack(packed.blob);
@@ -415,7 +428,7 @@ async function main() {
     await page.click('[data-rm-badge="row:two"]');
     assert.equal(await page.locator('.rm-entry').count(), 2);
     await page.click('[data-rm="all"]');
-    await page.click('.rm-entry[data-ref=""] .rm-body');
+    await page.locator('.rm-entry[data-ref=""] .rm-body').press('Enter');
     await detail.locator('.rm-secondary summary').click();
     const assignee = detail.getByRole('textbox', { name: 'Исполнитель' });
     await assignee.click();
@@ -595,7 +608,11 @@ async function main() {
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.evaluate(() => applyTheme('dark'));
     await page.click('.rm-entry[data-ref="row:two"] [data-rm="more"]');
-    await page.locator('.floating-context-menu').getByText('На доработку').click();
+    const remarkMenu = page.locator('.floating-context-menu');
+    await remarkMenu.getByRole('button', { name: 'Удалить', exact: true }).waitFor();
+    assert.equal(await remarkMenu.getByRole('button').count(), 2);
+    assert.equal(await detail.isHidden(), true);
+    await remarkMenu.getByRole('button', { name: 'На доработку', exact: true }).click();
     assert.equal(await page.innerText('#rmPicked'), 'Выбрано 1 из 1');
     await page.click('[data-rm="continue"]');
     await page.waitForSelector('#shareReportModal:not([hidden])');

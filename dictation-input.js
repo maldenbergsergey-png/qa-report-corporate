@@ -1,6 +1,21 @@
 (function () {
   "use strict";
-  function init({ api, capture, insert, setup, notify }) {
+  async function requestJob(api, path, payload, isCurrent) {
+    if (!isCurrent()) throw new Error("Диктовка отменена");
+    const queued = await api(path, { method: "POST", body: JSON.stringify(payload) });
+    const deadline = Date.now() + 180000;
+    while (isCurrent() && Date.now() < deadline) {
+      const value = await api(`/api/agent/jobs/${queued.jobId}`);
+      if (!isCurrent()) break;
+      if (value.job.status === "completed") return value.job.result;
+      if (["failed", "expired"].includes(value.job.status)) throw new Error(value.job.error || "Connect не завершил действие");
+      await new Promise(resolve => setTimeout(resolve, 1500));
+    }
+    if (!isCurrent()) throw new Error("Диктовка отменена");
+    throw new Error("Connect не завершил действие. Проверьте подключение и повторите диктовку.");
+  }
+
+  function init({ api, capture, insert, setup, notify, beforeStart = () => {} }) {
     const button = document.getElementById("dictationButton"), toolbar = button.closest(".editor-toolbar");
     const status = document.getElementById("dictationStatus");
     const meter = document.getElementById("dictationMeter"), time = document.getElementById("dictationTime");
@@ -43,18 +58,7 @@
       const action = offerSetup ? { label: "Настройки", icon: "settings", run: setup } : undefined;
       notify(message, offerSetup ? 8000 : 5000, action);
     }
-    async function job(path, payload, id) {
-      const queued = await api(path, { method: "POST", body: JSON.stringify(payload) });
-      const deadline = Date.now() + 180000;
-      while (id === attempt && Date.now() < deadline) {
-        const value = await api(`/api/agent/jobs/${queued.jobId}`);
-        if (id !== attempt) throw new Error("Диктовка отменена");
-        if (value.job.status === "completed") return value.job.result;
-        if (["failed", "expired"].includes(value.job.status)) throw new Error(value.job.error || "Connect не завершил действие");
-        await new Promise(resolve => setTimeout(resolve, 1500));
-      }
-      throw new Error("Connect не завершил действие. Проверьте подключение и повторите диктовку.");
-    }
+    const job = (path, payload, id) => requestJob(api, path, payload, () => id === attempt);
     async function clipboard(text) {
       try { await navigator.clipboard.writeText(text); return true; }
       catch { return false; }
@@ -111,6 +115,7 @@
       if (busy()) return;
       // An uncopied result must never be discarded by another recording.
       if (!recovery.hidden) { result.focus(); return; }
+      beforeStart();
       const id = ++attempt; target = candidate; target?.editor?.classList.add("dictation-target");
       state("starting");
       try {
@@ -166,5 +171,5 @@
     });
     return { cancel: abort };
   }
-  window.QaReportDictation = { init };
+  window.QaReportDictation = { init, requestJob };
 })();

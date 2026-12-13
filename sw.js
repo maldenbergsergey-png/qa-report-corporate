@@ -1,9 +1,9 @@
 // Corporate navigation ALWAYS reaches the server's existing session gate.
 // No editor HTML, user data, login responses or API results are cached.
-const CACHE_NAME = 'qa-report-corporate-assets-v361';
+const CACHE_NAME = 'qa-report-corporate-assets-v362';
 const SHELL = [
   "/popup-motion.css?v=1",
-  "/remarks.css?v=2", "/remarks.js?v=2", "/remarks-ui.js?v=2",
+  "/remarks.css?v=3", "/remarks.js?v=3", "/remarks-ui.js?v=3",
   "/share-exclusions.js?v=4", "/share-exclusions.css?v=5",
   "/checklist-tags.js?v=17", "/checklist-tags.css?v=21",
   "/history-controls.js?v=4", "/history-controls.css?v=5",
@@ -21,12 +21,12 @@ const SHELL = [
   "/vendor/jszip/jszip.min.js", "/vendor/pdfjs/pdf.min.mjs", "/vendor/pdfjs/pdf.worker.min.mjs",
   "/bug-wizard.css?v=28",
   "/jira-publication.js?v=8",
-  "/dictation-input.js?v=4",
+  "/dictation-input.js?v=5",
   "/bug-voice-input.js?v=5",
   "/draft-storage-worker.js?v=5",
   "/history-content.js?v=3",
   "/report-text-format.js?v=1",
-  "/report-file.js?v=15",
+  "/report-file.js?v=16",
   "/file-preview.js?v=4",
   "/import-options.js?v=8", "/import-wizard.js?v=9",
   "/attachment-limits.js?v=1",
@@ -35,9 +35,9 @@ const SHELL = [
   "/checklist-table.js?v=4",
   "/icons/icon-192.png?v=2", "/icons/icon-512.png?v=2",
   "/icons/brand-light.png?v=2", "/icons/brand-dark.png",
-  '/report-view.css?v=22', '/report-navigation.js?v=1', '/report-view.js?v=36', '/styles.css?v=224', '/app.js?v=269', '/pwa.js?v=7',
+  '/report-view.css?v=22', '/report-navigation.js?v=1', '/report-view.js?v=36', '/styles.css?v=224', '/app.js?v=270', '/pwa.js?v=7',
   '/jira-markup-import.js?v=15', '/checklist-selection.js?v=7',
-  '/checklist-numbering.js?v=4', '/release-notes.js?v=271',
+  '/checklist-numbering.js?v=4', '/release-notes.js?v=272',
   '/favicon.svg?v=2', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',
 ];
 self.addEventListener('install', event => {

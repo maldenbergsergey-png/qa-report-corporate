@@ -33,7 +33,7 @@ async function main() {
     child.once('exit', code => reject(Error(`Server exited: ${code}`)));
     setTimeout(() => reject(Error('Server startup timeout')), 10000).unref();
   });
-  browser = await chromium.launch({ headless: true });
+  browser = await chromium.launch({ headless: true, args: ["--use-fake-ui-for-media-stream", "--use-fake-device-for-media-stream"] });
   const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, serviceWorkers: 'block' });
   if (fs.existsSync(path.join(root, 'auth.js'))) {
     const { createSessionToken } = require(path.join(root, 'auth'));
@@ -47,6 +47,22 @@ async function main() {
     const url = new URL(route.request().url());
     return url.origin === origin ? route.continue() : route.abort();
   });
+  await page.addInitScript(() => {
+    window.SpeechRecognition = class {
+      start() { queueMicrotask(() => this.onstart()); }
+      stop() {
+        const result = [{ transcript: 'Надиктованный текст' }];
+        result.isFinal = true;
+        this.onresult({ resultIndex: 0, results: [result] });
+        this.onend();
+      }
+      abort() {}
+    };
+  });
+  await page.route('**/api/ai/profiles', route => route.fulfill({ status: 202, json: { jobId: 'remarks-voice-fixture' } }));
+  await page.route('**/api/agent/jobs/remarks-voice-fixture', route => route.fulfill({
+    json: { job: { status: 'completed', result: { speech: { mode: 'browser', available: true, language: 'ru' } } } },
+  }));
   page.setDefaultTimeout(10000);
   await page.goto(origin);
   await page.waitForSelector('#settingsButton');
@@ -72,63 +88,110 @@ async function main() {
     });
     assert.deepEqual(errors, []);
     if (process.env.QA_REPORT_REMARKS_SCREENSHOTS) await page.locator('#toast.visible').waitFor({ state: 'hidden' });
+    const sectionBadge = page.locator('[data-rm-badge="section:first"]');
+    assert.deepEqual(await sectionBadge.locator('.rm-badge-plus').evaluate(path => {
+      const box = path.getBBox();
+      return [box.x + box.width / 2, box.y + box.height / 2, getComputedStyle(path).display];
+    }), [14, 11, 'inline']);
+    if (process.env.QA_REPORT_REMARKS_SCREENSHOTS) {
+      await sectionBadge.screenshot({ path: path.join(process.env.QA_REPORT_REMARKS_SCREENSHOTS, path.basename(root) + '-remark-add.png') });
+    }
     await capture('widget');
-    const add = async text => {
-      await page.fill('#rmInput', text);
-      await page.press('#rmInput', 'Enter');
-      await page.locator('#rmFeed .rm-revealed .rm-text').filter({ hasText: text }).waitFor();
-      assert.equal(await page.evaluate(() => document.activeElement.id), 'rmInput');
-    };
-    await page.click('#remarksWidget [data-rm="toggle"]');
     const pick = page.locator('#rmRefPicker');
-    const selectedRef = selector => page.locator(selector).evaluate(button => button.value);
     const find = pick.getByRole('combobox');
-    const composerRef = page.locator('#rmRef');
-    await composerRef.click();
+    const detail = page.locator('#rmDetails');
+    const bind = page.locator('#rmEditRef');
+    const value = () => bind.evaluate(button => button.value);
+    const create = () => page.click('#remarksPanel .rm-head [data-rm="add"]');
+    const saveNew = async text => {
+      await detail.locator('[name="text"]').fill(text);
+      await detail.getByRole('button', { name: 'Создать', exact: true }).click();
+      await page.locator('#rmFeed .rm-revealed .rm-text').filter({ hasText: text }).waitFor();
+      assert.equal(await detail.isHidden(), true);
+    };
+    const attachFile = (name, file) => detail.locator('[data-detail-field="' + name + '"] [data-remark-files]').setInputFiles(file);
+    await page.click('#remarksWidget [data-rm="toggle"]');
+    await create();
+    await bind.click();
     await find.waitFor();
     assert.equal(await find.evaluate(input => input === document.activeElement), true);
     await find.fill('1.2 смс');
     await pick.getByText('Пункты и разделы не найдены').waitFor();
     await find.fill('#1.2 sms');
     await find.press('Enter');
-    assert.equal(await selectedRef('#rmRef'), 'row:two');
-    await pick.waitFor({ state: 'hidden' });
-    await composerRef.click();
+    assert.equal(await value(), 'row:two');
+    await bind.click();
     await pick.getByRole('option', { name: 'Без привязки' }).click();
-    assert.equal(await selectedRef('#rmRef'), '');
-    await composerRef.click();
+    assert.equal(await value(), '');
+    await bind.click();
     await find.fill('авторизация');
     await pick.getByRole('option', { name: 'Весь раздел' }).click();
-    assert.equal(await selectedRef('#rmRef'), 'section:first');
-    await composerRef.click();
+    assert.equal(await value(), 'section:first');
+    await bind.click();
     await find.press('Escape');
     await pick.waitFor({ state: 'hidden' });
-    assert.equal(await composerRef.evaluate(button => button === document.activeElement), true);
-    await composerRef.click();
+    assert.equal(await bind.evaluate(button => button === document.activeElement), true);
+    await bind.click();
     await find.waitFor();
-    await composerRef.click();
+    await bind.click();
     await pick.waitFor({ state: 'hidden' });
-    await composerRef.click();
-    await page.click('#rmInput');
+    await bind.click();
+    await detail.getByRole('heading', { name: 'Новое замечание' }).click();
     await pick.waitFor({ state: 'hidden' });
+    await saveNew('Уточнить тексты ошибок для всех способов входа');
+    assert.equal(await sectionBadge.locator('.rm-badge-plus').isHidden(), true);
+    assert.equal(await sectionBadge.innerText(), '1');
     await page.click('#remarksPanel [data-rm="close"]');
     const fromPoint = async () => {
       await page.click('tr[data-row-id="two"] .row-menu-button');
       await page.getByText('Добавить замечание', { exact: true }).click();
-      assert.equal(await selectedRef('#rmRef'), 'row:two');
+      await bind.waitFor();
+      assert.equal(await value(), 'row:two');
     };
     await fromPoint();
-    await add('На iPhone клавиатура перекрывает кнопку «Войти»');
+    await saveNew('На iPhone клавиатура перекрывает кнопку «Войти»');
     await fromPoint();
-    await add('Не приходит код после повторного запроса');
+    await saveNew('Не приходит код после повторного запроса');
     assert.equal(await page.innerText('[data-rm-badge="row:two"]'), '2');
-    await page.click('[data-rm-badge="section:first"]');
-    await add('Уточнить тексты ошибок для всех способов входа');
-    await page.setInputFiles('#remarksPanel [data-remark-files]', {
-      name: 'log.txt', mimeType: 'text/plain', buffer: Buffer.from('evidence'),
+
+    await create();
+    assert.equal(await value(), '');
+    await detail.locator('[name="text"]').fill('На демо обрезался заголовок');
+    await detail.locator('[name="details"]').fill('При увеличенном размере текста');
+    await detail.locator('.rm-bug-fields summary').click();
+    await detail.locator('[name="steps"]').fill('Увеличить размер текста');
+    await detail.locator('[name="actual"]').fill('Заголовок обрезан');
+    await detail.locator('[name="expected"]').fill('Заголовок помещается');
+    await attachFile('steps', { name: 'log.txt', mimeType: 'text/plain', buffer: Buffer.from('evidence') });
+    const picture = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    await detail.locator('[name="actual"]').evaluate((input, picture) => {
+      const bytes = Uint8Array.from(atob(picture), letter => letter.charCodeAt(0));
+      const data = new DataTransfer();
+      data.items.add(new File([bytes], 'capture.gif', { type: 'image/gif' }));
+      input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
+    }, picture);
+    await detail.locator('[data-detail-field="actual"] .rm-file img').waitFor();
+    await detail.locator('[name="expected"]').evaluate(input => {
+      const data = new DataTransfer();
+      data.items.add(new File(['layout'], 'layout.txt', { type: 'text/plain' }));
+      input.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
     });
-    await page.locator('#remarksPanel .rm-file').waitFor();
-    await add('На демо обрезался заголовок');
+    await detail.locator('[data-detail-field="expected"] .rm-file').waitFor();
+    await detail.getByRole('button', { name: 'Начать диктовку' }).click();
+    await detail.locator('.rm-voice-meter:not([hidden])').waitFor();
+    await page.waitForFunction(() => document.querySelector('.rm-voice-wave i').style.getPropertyValue('--level'));
+    await page.waitForFunction(() => document.querySelector('.rm-voice-meter time').textContent !== '0:00');
+    await detail.locator('.rm-detail-body').evaluate(node => { node.scrollTop = 0; });
+    await capture('voice');
+    await detail.getByRole('button', { name: 'Остановить диктовку' }).click();
+    await page.waitForFunction(() => document.querySelector('#rmField-details').value.includes('Надиктованный текст'));
+    assert.equal(await detail.locator('[name="steps"]').inputValue(), 'Увеличить размер текста');
+    await detail.getByRole('button', { name: 'Начать диктовку' }).click();
+    await detail.locator('.rm-voice-meter:not([hidden])').waitFor();
+    await detail.getByRole('button', { name: 'Отменить диктовку' }).click();
+    assert.equal((await detail.locator('[name="details"]').inputValue()).split('Надиктованный текст').length, 2);
+    await saveNew('На демо обрезался заголовок');
+
     await capture('feed');
     const portable = await page.evaluate(async () => {
       const packed = await QaReportFile.pack(draft);
@@ -138,11 +201,12 @@ async function main() {
         title: 'QA', toText: cellText, toCode: cellText, rowNumbers: ChecklistNumbering.rowNumbers(draft),
         sectionTitle: section => section.title, includeImages: true, includeFiles: true,
       });
-      return [restored.count, restored.document.remarks.length, restored.document.remarks[3].evidence.includes('log.txt'),
+      const note = restored.document.remarks[3];
+      return [restored.count, restored.document.remarks.length, note.steps, note.evidence.includes('data-remark-field="steps"'),
         cloud.assets.size, cloud.document.remarks[3].evidence.includes('report-asset:'), snapshot.files.length,
         JSON.stringify(snapshot).includes('На демо обрезался заголовок')];
     });
-    assert.deepEqual(portable, [1, 4, true, 1, true, 0, false]);
+    assert.deepEqual(portable, [3, 4, 'Увеличить размер текста', true, 3, true, 0, false]);
     await page.evaluate(() => setReportStatusFilter(new Set(['OK'])));
     assert.equal(await page.locator('tr[data-row-id="two"]').count(), 0);
     await page.click('.rm-entry[data-ref="row:two"] .rm-marker');
@@ -158,19 +222,31 @@ async function main() {
     assert.equal(await page.locator('.rm-entry').count(), 2);
     await page.click('[data-rm="all"]');
     await page.click('.rm-entry[data-ref=""] .rm-body');
-    await page.fill('.rm-dialog [name="details"]', 'При увеличенном размере текста');
-    await page.fill('.rm-dialog [name="assignee"]', 'Алексей');
-    await page.selectOption('.rm-dialog [name="Статус"]', 'sent');
+    await detail.locator('[name="assignee"]').fill('Алексей');
+    await detail.getByRole('combobox', { name: 'Статус' }).click();
+    await page.locator('#rmChoiceList').getByRole('option', { name: 'На доработке' }).click();
+    assert.equal(await detail.locator('[name="Статус"]').inputValue(), 'sent');
+    const [feedBox, detailsBox] = await Promise.all([page.locator('#rmFeed').boundingBox(), detail.boundingBox()]);
+    assert.ok(feedBox.x + feedBox.width <= detailsBox.x + 1);
+    assert.equal(await page.locator('dialog.rm-dialog[open]').count(), 0);
     await capture('details');
-    await page.click('[data-rm="save"]');
-    await page.click('[data-rm="share"]');
-    await capture('handoff');
+    await detail.getByRole('button', { name: 'Сохранить', exact: true }).click();
+    await detail.getByRole('button', { name: 'Закрыть карточку' }).click();
+    await page.click('#remarksPanel [data-rm="share"]');
+    await page.locator('.rm-dialog').getByRole('combobox', { name: 'Способ передачи' }).click();
+    await page.locator('#rmChoiceList').getByRole('option', { name: 'Баг или подзадача' }).waitFor();
+    await capture('handoff-select');
+    await page.locator('#rmChoiceList').getByRole('option', { name: 'QA Report · по ссылке' }).click();
     assert.equal(await page.innerText('#rmPicked'), 'Выбрано 3 из 4');
     await page.click('[data-rm="dismiss"]');
-    for (let i = 0; i < 16; i++) await add('Демо, запись №' + i);
+    for (let i = 0; i < 16; i++) {
+      await create();
+      await saveNew('Демо, запись №' + i);
+    }
     await page.evaluate(() => { document.querySelector('#rmFeed').scrollTop = 0; });
     const before = await page.evaluate(() => scrollY);
-    await add('Последнее без привязки');
+    await create();
+    await saveNew('Последнее без привязки');
     await page.waitForFunction(() => {
       const feed = document.querySelector('#rmFeed'), last = feed.lastElementChild;
       return last.classList.contains('rm-revealed') && feed.scrollTop > 0 &&
@@ -181,13 +257,12 @@ async function main() {
     await page.click('#remarksPanel [data-rm="free"]');
     assert.equal(await page.locator('.rm-entry').count(), 18);
     await page.click('.rm-entry:last-child .rm-body');
-    const editRef = page.locator('#rmEditRef');
-    await editRef.click();
+    await bind.click();
     await find.fill('телефона');
     await find.press('Enter');
-    assert.equal(await selectedRef('#rmEditRef'), 'row:one');
-    assert.equal(await page.locator('.rm-dialog').evaluate(dialog => dialog.open), true);
-    await page.click('[data-rm="save"]');
+    assert.equal(await value(), 'row:one');
+    assert.equal(await detail.isVisible(), true);
+    await detail.getByRole('button', { name: 'Сохранить', exact: true }).click();
     await page.waitForSelector('.rm-entry.rm-revealed[data-ref="row:one"]');
     assert.equal(await page.innerText('[data-rm-badge="row:one"]'), '1');
     await page.click('[data-rm="close"]');
@@ -197,7 +272,7 @@ async function main() {
     await page.setViewportSize({ width: 390, height: 844 });
     await capture('mobile');
     await page.click('#remarksShortcut');
-    await page.locator('#rmInput').waitFor();
+    await page.locator('#rmFeed').waitFor();
     await page.waitForFunction(() => !document.querySelector('#remarksPanel').getAnimations().length);
     await capture('narrow');
     await page.evaluate(() => {
@@ -211,7 +286,8 @@ async function main() {
       draft.sections.push(section);
       renderSections();
     });
-    await composerRef.click();
+    await create();
+    await bind.click();
     await find.waitFor();
     assert.equal(await pick.locator('.rm-ref-results [role="option"]').count(), 50);
     await pick.getByRole('button', { name: 'Показать ещё 50' }).click();
@@ -226,10 +302,17 @@ async function main() {
     }), true);
     await capture('reference-search-mobile');
     await find.press('Enter');
-    assert.equal(await selectedRef('#rmRef'), 'row:checkout-131');
+    assert.equal(await value(), 'row:checkout-131');
     await page.evaluate(() => { draft.sections.pop(); renderSections(); });
-    assert.equal(await selectedRef('#rmRef'), '');
-    await page.click('[data-rm="share"]');
+    assert.equal(await value(), '');
+    assert.equal(await page.locator('#rmFeed').isHidden(), true);
+    await capture('mobile-details');
+    await page.setViewportSize({ width: 320, height: 740 });
+    assert.equal(await detail.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
+    await page.setViewportSize({ width: 390, height: 844 });
+    await detail.getByRole('button', { name: 'К ленте замечаний' }).click();
+    await page.locator('#rmFeed').waitFor();
+    await page.click('#remarksPanel [data-rm="share"]');
     await capture('narrow-transfer');
     await page.click('[data-rm="dismiss"]');
     await page.click('[data-rm="close"]');
@@ -238,9 +321,11 @@ async function main() {
     await page.click('[data-rm="share"]');
     await page.click('[data-rm="select-none"]');
     await page.locator('.rm-pick').filter({ hasText: 'На демо обрезался заголовок' }).locator('input').check();
-    await page.selectOption('[name="Способ передачи"]', 'local');
+    await page.locator('.rm-dialog').getByRole('combobox', { name: 'Способ передачи' }).click();
+    await page.locator('#rmChoiceList').getByRole('option', { name: 'Отдельная подборка в истории' }).click();
     const preview = await page.innerText('#rmPreview');
-    assert.match(preview, /log.txt/);
+    assert.match(preview, /Шаги воспроизведения\nУвеличить размер текста\nlog.txt/);
+    assert.match(preview, /Фактический результат\nЗаголовок обрезан\ncapture.gif/);
     assert.doesNotMatch(preview, /Служебный текст|клавиатура/);
     const download = page.waitForEvent('download');
     await page.click('[data-rm="download"]');
@@ -303,7 +388,8 @@ async function main() {
       await page.click('[data-rm="share"]');
       const tracker = page.locator('[name="Способ передачи"]');
       assert.equal(await tracker.locator('[value="tracker"]').textContent(), provider + ' · QA-12');
-      await tracker.selectOption('tracker');
+      await page.locator('.rm-dialog').getByRole('combobox', { name: 'Способ передачи' }).click();
+      await page.locator('#rmChoiceList').getByRole('option', { name: provider + ' · QA-12' }).click();
       await page.click('[data-rm="select-none"]');
       await page.locator('.rm-pick input').first().check();
       await page.click('[data-rm="continue"]');
@@ -315,6 +401,39 @@ async function main() {
       await page.waitForSelector('#rmFeed');
       assert.equal(await page.evaluate(() => draft.remarks[0].state), 'new');
     }
+    await page.click('#remarksPanel [data-rm="close"]');
+    await page.click('#settingsButton');
+    const settings = page.locator('#jiraSettingsModal');
+    await settings.locator('[data-settings-section="remarks"]').click();
+    await settings.locator('[data-rm-setting="steps"]').uncheck();
+    await settings.getByRole('button', { name: 'Добавить текстовое поле' }).click();
+    await settings.locator('#rmCustomFields input').fill('Версия приложения');
+    await capture('field-settings');
+    await settings.locator('#saveJiraSettingsButton').click();
+    await page.waitForFunction(() => JSON.parse(localStorage.getItem('qa-report:remark-fields-v1')).custom.length === 1);
+    await page.click('#closeJiraSettingsButton');
+    await page.click('#remarksWidget [data-rm="toggle"]');
+    await create();
+    assert.equal(await detail.locator('[name="steps"]').count(), 0);
+    await detail.getByRole('textbox', { name: 'Версия приложения' }).fill('2.8.1');
+    const customFile = detail.locator('[data-detail-field^="custom-"] [data-remark-files]');
+    await customFile.setInputFiles({ name: 'build.txt', mimeType: 'text/plain', buffer: Buffer.from('2.8.1') });
+    await detail.locator('[data-detail-field^="custom-"] .rm-file').waitFor();
+    await saveNew('Замечание с версией приложения');
+    const custom = await page.evaluate(async () => {
+      const { blob } = await QaReportFile.pack(draft);
+      const { document } = await QaReportFile.unpack(blob);
+      const copy = document.remarks.at(-1);
+      return [copy.extra[0].title, copy.extra[0].text, copy.evidence.includes('data-remark-field="' + copy.extra[0].id + '"')];
+    });
+    assert.deepEqual(custom, ['Версия приложения', '2.8.1', true]);
+    await page.getByRole('button', { name: 'На демо обрезался заголовок', exact: true }).click();
+    assert.equal(await detail.getByRole('textbox', { name: 'Шаги воспроизведения' }).inputValue(), 'Увеличить размер текста');
+    await detail.locator('[name="text"]').fill('Несохранённые правки');
+    await detail.getByRole('button', { name: 'Закрыть карточку' }).click();
+    await page.getByRole('button', { name: 'Выйти без сохранения' }).click();
+    await detail.waitFor({ state: 'hidden' });
+    assert.equal(await page.evaluate(() => draft.remarks.some(item => item.text === 'Несохранённые правки')), false);
     assert.deepEqual(errors, []);
     console.log(path.basename(root), 'Remarks OK');
   } catch (error) {

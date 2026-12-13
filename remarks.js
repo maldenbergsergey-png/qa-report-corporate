@@ -2,11 +2,24 @@
 (function (root) {
   "use strict";
   const states = { new: "Новое", sent: "На доработке", fixed: "На ретесте", closed: "Закрыто" };
+  const bugFields = { steps: "Шаги воспроизведения", actual: "Фактический результат", expected: "Ожидаемый результат" };
+  const fieldTexts = value => Object.fromEntries(Object.keys(bugFields).flatMap(key =>
+    clean(value[key]).trim() ? [[key, value[key]]] : []));
   const escape = text => String(text ?? "").replace(/[&<>"']/g, key => ({
     "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;",
   })[key]);
   const clean = value => typeof value === "string" ? value : "";
   const refKey = (kind, id) => kind + ":" + id;
+  const customFieldId = value => /^custom-[a-z0-9-]{1,64}$/.test(clean(value));
+  const isEvidenceField = key => Object.hasOwn(bugFields, key) || customFieldId(key);
+  function extraFields(value) {
+    const fields = new Map();
+    for (const field of (Array.isArray(value?.extra) ? value.extra : []).slice(0, 40)) {
+      if (!customFieldId(field?.id) || !clean(field.title).trim()) continue;
+      fields.set(field.id, { id: field.id, title: field.title.trim().slice(0, 80), text: clean(field.text).slice(0, 20000) });
+    }
+    return [...fields.values()];
+  }
 
   function normalize(list, sections, portable = false) {
     if (!Array.isArray(list)) return [];
@@ -22,10 +35,12 @@
         continue;
       }
       seen.add(item.id);
+      const extra = extraFields(item);
       result.push({
-        id: item.id, text: item.text, details: clean(item.details), assignee: clean(item.assignee),
+        id: item.id, text: item.text, details: clean(item.details), ...fieldTexts(item), assignee: clean(item.assignee),
         ref: refs.has(item.ref) ? item.ref : "", state: Object.hasOwn(states, clean(item.state)) ? item.state : "new",
         createdAt: clean(item.createdAt), evidence: clean(item.evidence),
+        ...(extra.length ? { extra } : {}),
         ...(!portable && clean(item.bundle) ? { bundle: item.bundle } : {}),
       });
     }
@@ -63,7 +78,7 @@
   function filter(items, refs, { ref = null, state = "", search = "", order = "list" } = {}) {
     const query = search.trim().toLocaleLowerCase();
     const result = items.filter(item => (ref === null || item.ref === ref) && (!state || item.state === state)
-      && (!query || [item.text, item.details, item.assignee, refs.get(item.ref)?.label].join(" ").toLocaleLowerCase().includes(query)));
+      && (!query || [item.text, item.details, ...Object.values(fieldTexts(item)), ...extraFields(item).map(field => field.text), item.assignee, refs.get(item.ref)?.label].join(" ").toLocaleLowerCase().includes(query)));
     if (order === "recent") return result.reverse();
     if (order === "old") return result;
     const rank = item => refs.get(item.ref)?.order ?? refs.size;
@@ -76,16 +91,29 @@
     return items.map(item => {
       const ref = refs.get(item.ref);
       return {
-        text: item.text, details: item.details, assignee: assignee || item.assignee,
-        context: context && ref ? (ref.row ? ref.section.title + " / " : "") + ref.label : "",
+        text: item.text, details: item.details, ...fieldTexts(item), assignee: assignee || item.assignee,
+        extra: extraFields(item), context: context && ref ? (ref.row ? ref.section.title + " / " : "") + ref.label : "",
         files: files && item.evidence ? readFiles(item.evidence) : [],
       };
     });
   }
 
-  const lines = item => [item.text, item.details, item.context, item.assignee && "Исполнитель — " + item.assignee].filter(Boolean);
+  function parts(item) {
+    const definitions = [...Object.entries(bugFields).map(([id, title]) => ({ id, title, text: item[id] })), ...extraFields(item)];
+    const fields = definitions.map(field => {
+      const files = item.files.filter(file => file.field === field.id);
+      return { text: [field.title, field.text].filter(Boolean).join("\n"), files, visible: Boolean(field.text) || files.length };
+    });
+    const knownFields = new Set(definitions.map(field => field.id));
+    return [
+      { text: [item.text, item.details].filter(Boolean).join("\n"), files: item.files.filter(file => !knownFields.has(file.field)) },
+      ...fields.filter(field => field.visible),
+      { text: [item.context, item.assignee && "Исполнитель — " + item.assignee].filter(Boolean).join("\n"), files: [] },
+    ].filter(part => part.text || part.files.length);
+  }
   function plain(items) {
-    return items.map((item, index) => (index + 1) + ". " + [...lines(item), ...item.files.map(file => file.name)].join("\n")).join("\n\n");
+    return items.map((item, index) => (index + 1) + ". " +
+      parts(item).map(part => [part.text, ...part.files.map(file => file.name)].filter(Boolean).join("\n")).join("\n\n")).join("\n\n");
   }
   function asSection(items, uuid, renderFile) {
     return {
@@ -93,7 +121,7 @@
       columns: [{ id: "check", title: "Замечание", width: 520 }],
       rows: items.map(item => ({
         id: uuid(), status: "НЕ ОК",
-        cells: { check: lines(item).map(escape).join("\n").replace(/\r?\n/g, "<br>") + item.files.map(renderFile).join("") },
+        cells: { check: parts(item).map(part => escape(part.text).replace(/\r?\n/g, "<br>") + part.files.map(renderFile).join("")).join("<br><br>") },
       })),
     };
   }
@@ -102,13 +130,13 @@
       '<meta http-equiv="Content-Security-Policy" content="default-src \'none\'; style-src \'unsafe-inline\'; img-src data:">' +
       '<title>' + escape(title) + '</title><style>body{margin:4vh auto;padding:0 20px;max-width:760px;color:#172b4d;font:16px/1.5 system-ui;overflow-wrap:anywhere}' +
       'li{padding:14px 0;white-space:pre-wrap;border-top:1px solid #dfe1e6;break-inside:avoid}a,img{display:block;max-width:100%}img{max-height:360px}</style>' +
-      '<h1>' + escape(title) + '</h1><ol>' + items.map(item => '<li>' + escape(lines(item).join("\n")) +
-        item.files.map(file => '<a download="' + escape(file.name) + '" href="' + escape(file.dataUrl) + '">' +
+      '<h1>' + escape(title) + '</h1><ol>' + items.map(item => '<li>' + parts(item).map(part => escape(part.text) +
+        part.files.map(file => '<a download="' + escape(file.name) + '" href="' + escape(file.dataUrl) + '">' +
           (file.type.startsWith("image/") ? '<img alt="" src="' + escape(file.dataUrl) + '">' : "") +
-          escape(file.name) + '</a>').join("") + '</li>').join("") + '</ol></html>';
+          escape(file.name) + '</a>').join("")).join("\n\n") + '</li>').join("") + '</ol></html>';
   }
 
-  const api = { states, escape, refKey, normalize, references, filter, selection, plain, asSection, html };
+  const api = { states, bugFields, fieldTexts, extraFields, isEvidenceField, escape, refKey, normalize, references, filter, selection, plain, asSection, html };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.QaRemarks = api;
 })(typeof window === "undefined" ? globalThis : window);

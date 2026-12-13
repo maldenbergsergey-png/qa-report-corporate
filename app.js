@@ -4702,7 +4702,7 @@ function markSettingsDirty() {
 }
 
 function setSettingsSection(section) {
-  const selected = ["checklist", "columns", "tags", "projects", "environments", "connect", "jira", "appearance"].includes(section) ? section : "checklist";
+  const selected = ["checklist", "columns", "remarks", "tags", "projects", "environments", "connect", "jira", "appearance"].includes(section) ? section : "checklist";
   if (selected === "tags") showTagLibrarySettings();
   if (selected === "projects" && !projectSettingsLoaded) fillProjectSettingsForm();
   elements.jiraSettingsModal.querySelectorAll("[data-settings-section]").forEach((button) => {
@@ -4904,6 +4904,7 @@ function openJiraSettings() {
   if (elements.jiraSettingsModal.hidden) settingsReturnFocus = document.activeElement;
   tagLibrarySettings = null;
   fillChecklistSettingsForm();
+  remarksUI?.fillSettings();
   fillEnvironmentSettingsForm();
   fillPinnedColumnsForm();
   resetProjectSettingsForm();
@@ -4936,6 +4937,7 @@ function saveJiraSettings() {
     saveChecklistSettings();
     savePinnedColumns();
     saveTagLibrarySettings();
+    remarksUI?.saveSettings();
     setSettingsSavedState(true);
   } catch (error) {
     setSettingsSavedState(false);
@@ -13742,7 +13744,9 @@ function revealRemarkSource(sectionId, rowId) {
 
 remarksUI = window.QaRemarksUI.init({
   report: () => draft, flush: flushDraftFromDom, tracker: publicationTrackerTarget,
-  layout: scheduleStickySectionUpdate, menu: showFloatingMenu, toast: showToast,
+  layout: scheduleStickySectionUpdate, menu: showFloatingMenu, toast: showToast, confirm: askConfirmation,
+  voiceApi: dictationConnectApi, settingsChanged: markSettingsDirty,
+  cancelEditorVoice: () => editorDictation.cancel(false),
   limits: getLocalAttachmentLimits, read: readFileAsDataUrl, prepare: prepareRemarkBundle,
   openReport: openRemarkReport, jump: revealRemarkSource,
   save(items) {
@@ -14016,7 +14020,10 @@ function insertDictationText(target, text) {
   if (after !== before) { undoStack.push(before); historyCurrent = after; redoStack = []; updateHistoryButtons(); }
   return true;
 }
-window.QaReportDictation.init({ api: dictationConnectApi, capture: captureDictationTarget, insert: insertDictationText, setup: openDictationConnectSetup, notify: showToast });
+const editorDictation = window.QaReportDictation.init({
+  api: dictationConnectApi, capture: captureDictationTarget, insert: insertDictationText,
+  setup: openDictationConnectSetup, notify: showToast, beforeStart: () => remarksUI.cancelVoice(),
+});
 
 async function dictationConnectApi(path, options = {}) {
   if (options.method === "POST") {

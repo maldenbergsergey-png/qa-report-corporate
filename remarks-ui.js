@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
   const model = root.QaRemarks;
-  const { escape: esc, states, refKey } = model;
+  const { escape: esc, states, refKey, bugFields, fieldTexts, extraFields, isEvidenceField } = model;
   const icon = (name, className = "") => `<svg class="ui-icon${className ? " " + className : ""}" aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
   const tool = (action, name, label, extra = "") =>
     `<button type="button" class="rm-icon ${extra}" data-rm="${action}" title="${esc(label)}" aria-label="${esc(label)}">${icon(name)}</button>`;
@@ -11,11 +11,12 @@
   const option = (value, label, selected) =>
     `<option value="${esc(value)}"${value === selected ? " selected" : ""}>${esc(label)}</option>`;
   const field = (title, markup) => `<label class="rm-field"><span>${title}</span>${markup}</label>`;
-  const select = (name, content) => `<span class="rm-select"><select aria-label="${name}" name="${name}">${content}</select>${icon("chevron-down")}</span>`;
+  const select = (name, content) => `<select aria-label="${name}" name="${name}">${content}</select>`;
   const fileInput = '<input type="file" multiple hidden data-remark-files>';
   const uuid = () => crypto.randomUUID();
   const fileMarkup = file => root.QaReportAttachments.render(file);
-  const renderEvidence = files => files.map(fileMarkup).join("");
+  const renderEvidence = files => files.map(file => isEvidenceField(file.field)
+    ? '<div data-remark-field="' + file.field + '">' + fileMarkup(file) + '</div>' : fileMarkup(file)).join("");
   const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
   const resetFilters = () => ({ ref: null, state: "", search: "", order: "list" });
 
@@ -29,7 +30,8 @@
       if (!mime) return null;
       return { id: node.dataset.attachmentId || uuid(), name: node.dataset.fileName || "Вложение",
         type: /^image\/(png|jpeg|gif|webp)$/i.test(mime) ? mime : "application/octet-stream",
-        size: Number(node.dataset.fileSize) || 0, dataUrl };
+        size: Number(node.dataset.fileSize) || 0, dataUrl,
+        field: node.closest("[data-remark-field]")?.dataset.remarkField || "details" };
     }).filter(Boolean);
   }
 
@@ -255,6 +257,184 @@
     return { open, close };
   }
 
+  function voiceTools() {
+    return '<div class="rm-voice" data-voice-group>' +
+      tool("voice", "format-mic", "Начать диктовку") +
+      '<span class="rm-voice-meter" hidden aria-hidden="true"><span class="rm-voice-wave">' +
+      "<i></i>".repeat(16) + '</span><time>0:00</time></span>' +
+      '<span class="rm-voice-status" role="status"></span>' + tool("voice-cancel", "x", "Отменить диктовку", "rm-voice-cancel") + '</div>';
+  }
+
+  function createVoice(host) {
+    const phases = {
+      starting: "Подключаем микрофон…",
+      recording: "Идёт запись…",
+      stopping: "Завершаем запись…",
+      transcribing: "Распознавание…",
+      processing: "Обрабатываем текст…",
+    };
+    let active;
+    function update(current, phase, text = "") {
+      const { group, field, trigger } = current;
+      const busy = Boolean(phases[phase]);
+      group.dataset.phase = phase;
+      group.querySelector(".rm-voice-status").textContent = phases[phase] || text;
+      group.querySelector(".rm-voice-meter").hidden = phase !== "recording";
+      trigger.innerHTML = phase === "recording"
+        ? '<span class="rm-voice-stop" aria-hidden="true"></span>' : icon("format-mic");
+      trigger.setAttribute("aria-label", phase === "recording" ? "Остановить диктовку" : "Начать диктовку");
+      trigger.title = trigger.getAttribute("aria-label");
+      trigger.disabled = busy && phase !== "recording";
+      field.readOnly = busy;
+      field.closest(".rm-field-editor").classList.toggle("rm-recording", phase === "recording");
+      if (!busy) {
+        active = null;
+        if (document.activeElement === group.querySelector(".rm-voice-cancel")) trigger.focus({ preventScroll: true });
+      }
+    }
+
+    function cancel(notice = "") {
+      if (!active) return false;
+      const current = active;
+      current.voice?.cancel();
+      update(current, "idle", notice);
+      return true;
+    }
+
+    async function toggle(trigger, field) {
+      if (active?.trigger === trigger) {
+        active.voice?.stop();
+        return;
+      }
+      cancel();
+      host.cancelEditorVoice();
+      const group = trigger.closest("[data-voice-group]");
+      const current = active = { trigger, group, field };
+      const start = field.selectionStart, end = field.selectionEnd;
+      const time = group.querySelector("time");
+      const bars = [...group.querySelectorAll(".rm-voice-wave i")];
+      time.textContent = "0:00";
+      for (const bar of bars) bar.style.removeProperty("--level");
+      const isCurrent = () => active === current;
+      const job = (path, payload) => root.QaReportDictation.requestJob(host.voiceApi, path, payload, isCurrent);
+      current.voice = new root.QaReportVoiceInput.VoiceInput({
+        onText(text) {
+          if (!isCurrent() || !field.isConnected) return;
+          const before = field.value.slice(0, start), after = field.value.slice(end);
+          const leading = before && !/\s$/.test(before) ? " " : "";
+          const trailing = after && !/^\s/.test(after) ? " " : "";
+          const fragment = leading + text.trim() + trailing;
+          if (before.length + fragment.length + after.length > field.maxLength) {
+            throw new Error("Текст слишком длинный. Сократите описание и повторите диктовку.");
+          }
+          field.setRangeText(fragment, start, end, "end");
+          field.dispatchEvent(new Event("input", { bubbles: true }));
+        },
+        onState({ phase, text }) { if (isCurrent()) update(current, phase, text); },
+        onMeter({ elapsed, levels, available }) {
+          if (!isCurrent()) return;
+          const seconds = Math.min(180, Math.floor(elapsed));
+          time.textContent = Math.floor(seconds / 60) + ":" + String(seconds % 60).padStart(2, "0");
+          if (available) levels.slice(-bars.length).forEach((level, index) => {
+            bars[index].style.setProperty("--level", 0.18 + level * 0.82);
+          });
+        },
+        transcribe: (audio, selection) => job("/api/ai/transcribe", { audio, selection }),
+        transform: async (text, selection) => (await job("/api/ai/refine", { text, selection })).text,
+      });
+      update(current, "starting");
+      try {
+        const { speech } = await job("/api/ai/profiles", {});
+        if (!isCurrent()) return;
+        if (!speech?.available) throw new Error(speech?.reason || "Настройте распознавание речи в Connect.");
+        if (speech.processingAvailable === false) throw new Error("Выберите модель ИИ для обработки диктовки в Connect.");
+        await current.voice.start(speech);
+      } catch (cause) {
+        if (isCurrent()) update(current, "error", cause.message);
+      }
+    }
+
+    return { toggle, cancel, active: () => Boolean(active) };
+  }
+
+  function createFieldSettings(host) {
+    const key = "qa-report:remark-fields-v1";
+    const labels = { details: "Описание", ...bugFields };
+    const container = document.getElementById("rmFieldsSettings");
+    const list = document.getElementById("rmCustomFields");
+    const add = document.getElementById("rmAddField");
+
+    function load() {
+      let config;
+      try { config = JSON.parse(localStorage.getItem(key) || "{}"); }
+      catch { config = {}; }
+      return {
+        enabled: Object.fromEntries(Object.keys(labels).map(id => [id, config?.enabled?.[id] !== false])),
+        custom: extraFields({ extra: config?.custom }),
+      };
+    }
+
+    function append(field) {
+      const row = document.createElement("div");
+      row.className = "rm-settings-field";
+      row.dataset.fieldId = field.id;
+      row.innerHTML = '<label class="field"><span>Название поля</span><input type="text" maxlength="80"></label>' +
+        '<button type="button" class="icon-button" aria-label="Убрать поле">' + icon("trash") + '</button>';
+      const entry = row.querySelector("input");
+      entry.value = field.title;
+      row.querySelector("button").addEventListener("click", () => {
+        row.remove();
+        add.disabled = false;
+        add.focus();
+        host.settingsChanged();
+      });
+      list.append(row);
+      add.disabled = list.childElementCount >= 20;
+      return entry;
+    }
+
+    function fill() {
+      const config = load();
+      container.innerHTML = Object.entries(labels).map(([id, label]) =>
+        '<label class="settings-toggle-card"><input type="checkbox" data-rm-setting="' + id + '" ' +
+        (config.enabled[id] ? "checked" : "") + '><span><strong>' + label + '</strong></span></label>').join("");
+      list.replaceChildren();
+      add.disabled = false;
+      for (const field of config.custom) append(field);
+    }
+
+    function save() {
+      const enabled = Object.fromEntries([...container.querySelectorAll("input")].map(box => [box.dataset.rmSetting, box.checked]));
+      const custom = [...list.children].map(row => {
+        const input = row.querySelector("input");
+        const title = input.value.trim();
+        if (!title) { input.focus(); throw new Error("Укажите название дополнительного поля."); }
+        return { id: row.dataset.fieldId, title };
+      });
+      localStorage.setItem(key, JSON.stringify({ enabled, custom }));
+    }
+
+    add.addEventListener("click", () => {
+      append({ id: "custom-" + uuid(), title: "" }).focus();
+      host.settingsChanged();
+    });
+
+    function forRemark(item, files) {
+      const config = load();
+      const saved = extraFields(item), savedById = new Map(saved.map(field => [field.id, field]));
+      const ids = new Set(config.custom.map(field => field.id));
+      const stored = id => Boolean(item[id] || files.some(file => file.field === id));
+      return {
+        description: config.enabled.details || stored("details"),
+        bugFields: Object.entries(bugFields).filter(([id]) => config.enabled[id] || stored(id)),
+        custom: [...config.custom.map(field => ({ ...field, text: savedById.get(field.id)?.text || "" })),
+          ...saved.filter(field => !ids.has(field.id))],
+      };
+    }
+
+    return { fill, save, forRemark };
+  }
+
   function init(host) {
     const $ = id => document.getElementById(id);
     const workspace = $("reportWorkspace"), widget = $("remarksWidget");
@@ -267,12 +447,19 @@
     dialog.className = "rm-dialog"; dialog.setAttribute("aria-labelledby", "rmTitle");
     document.body.append(dialog);
     const report = host.report, items = () => report().remarks || [];
-    const picker = createRefPicker();
+    const picker = createRefPicker(), voice = createVoice(host), fieldSettings = createFieldSettings(host);
+    const choiceList = root.QaReportSelect.create({ id: "rmChoiceList" });
+    const enhanceSelect = element => choiceList.enhance(element, { variant: "field-select-trigger", minWidth: 260 });
+    window.addEventListener("resize", choiceList.layout);
+    window.addEventListener("scroll", event => {
+      if (event.target !== choiceList.list) choiceList.layout();
+    }, true);
+    window.addEventListener("pagehide", () => voice.cancel());
     function bindingButton(id, variant) {
-      return `<button type="button" id="${id}" class="ui-select-trigger ${variant}" data-rm="bind" aria-haspopup="dialog" aria-controls="rmRefPicker" aria-expanded="false">${icon("link")}<span class="ui-select-label"></span>${icon("chevron-down", "ui-select-chevron")}</button>`;
+      return `<button type="button" id="${id}" class="ui-select-trigger ${variant}" data-rm="bind" aria-haspopup="dialog" aria-controls="rmRefPicker" aria-expanded="false"><span class="rm-binding-icon"></span><span class="rm-binding-text"><span class="rm-binding-type"></span><span class="ui-select-label"></span></span>${icon("chevron-down", "ui-select-chevron")}</button>`;
     }
     let currentId, refs = new Map(), filters = resetFilters(), origin, editing, transfer;
-    let staged = [], revealId, highlightTimer, revealFrame, reading = false;
+    let revealId, highlightTimer, revealFrame;
     let panelOpen = false;
     const small = matchMedia("(max-width: 900px)");
     const reduced = matchMedia("(prefers-reduced-motion: reduce)");
@@ -289,9 +476,11 @@
       <div class="rm-metrics"><button type="button" data-rm="new">Новые <b></b></button><button type="button" data-rm="free">Без привязки <b></b></button></div>
       ${button("add", "Записать замечание", "plus")}`;
     panel.innerHTML = `
+      <div class="rm-list-pane">
       <div class="rm-head">
         <h2 id="rmHeading">Замечания <b data-rm-count></b></h2>
-        <div>${button("share", "На доработку", "send", "primary")}${tool("expand", "focus", "Развернуть ленту")}${tool("close", "x", "Закрыть замечания")}</div>
+        <div><button type="button" class="button button-primary" data-rm="add" aria-label="Новое замечание">${icon("plus")}Новое</button>
+          ${tool("share", "send", "На доработку")}${tool("expand", "focus", "Развернуть ленту")}${tool("close", "x", "Закрыть замечания")}</div>
       </div>
       <div class="rm-tabs"><button type="button" data-rm="all">Все</button><button type="button" data-rm="new">Новые</button><button type="button" data-rm="free">Без привязки</button>
         ${tool("search", "search", "Поиск замечаний")}${tool("sort", "history-sort", "Сортировка и статусы")}
@@ -299,33 +488,35 @@
       <input id="rmSearch" type="search" hidden aria-label="Поиск замечаний" placeholder="Найти замечание">
       <button type="button" id="rmScope" data-rm="all" hidden><span></span>${icon("x")}</button>
       <div id="rmFeed" tabindex="-1" aria-label="Лента замечаний"></div>
-      <div class="rm-footer"><div class="rm-composer">
-        <textarea rows="1" id="rmInput" maxlength="20000" placeholder="Записать замечание…" aria-label="Новое замечание" title="Enter — записать, Shift+Enter — новая строка"></textarea>
-        <div class="rm-files"></div>
-        <div class="rm-tools">
-          ${bindingButton("rmRef", "rm-bind")}
-          ${fileInput}${tool("attach", "paperclip", "Прикрепить файл")}${tool("submit", "arrow-up", "Записать замечание (Enter)")}
-        </div>
-      </div><div class="rm-announce" role="status"></div></div>`;
-    const feed = $("rmFeed"), composer = $("rmInput"), binding = $("rmRef"), search = $("rmSearch");
+      <div class="rm-announce" role="status"></div>
+      </div><aside id="rmDetails" aria-labelledby="rmDetailsTitle" hidden></aside>`;
+    const feed = $("rmFeed"), search = $("rmSearch"), detail = $("rmDetails");
+    const compactDetails = matchMedia("(max-width: 760px)");
+    const detailInput = name => detail.querySelector('[name="' + name + '"]');
 
-    function setRef(ref, trigger = binding) {
-      const target = refs.get(ref);
-      trigger.value = target ? ref : "";
-      const label = target?.label || (trigger === binding ? "Привязать…" : "Без привязки");
-      trigger.querySelector(".ui-select-label").textContent = label;
-      trigger.title = target ? target.label : "Привязать к пункту или разделу";
-      trigger.setAttribute("aria-label", "Привязка замечания · " + (target?.label || "Без привязки"));
-      trigger.classList.toggle("is-linked", Boolean(target));
+    function bindingInfo(target) {
+      if (!target) return { kind: "none", symbol: "unlink", type: "Без привязки", name: "" };
+      return {
+        kind: target.row ? "row" : "section",
+        symbol: target.row ? "link" : "layers",
+        type: [target.row ? "Пункт" : "Раздел", target.number].filter(Boolean).join(" "),
+        name: target.title,
+      };
     }
-    function resize() {
-      composer.style.height = "auto";
-      composer.style.height = composer.scrollHeight + "px";
-      panel.querySelector('[data-rm="submit"]').disabled = !composer.value.trim() || reading;
+    function setRef(ref, trigger = $("rmEditRef")) {
+      const target = refs.get(ref);
+      const info = bindingInfo(target);
+      trigger.value = target ? ref : "";
+      trigger.dataset.kind = info.kind;
+      trigger.querySelector(".rm-binding-icon").innerHTML = icon(info.symbol);
+      trigger.querySelector(".rm-binding-type").textContent = info.type;
+      trigger.querySelector(".ui-select-label").textContent = info.name;
+      trigger.title = [info.type, info.name].filter(Boolean).join(" · ");
+      trigger.setAttribute("aria-label", "Привязка замечания · " + trigger.title);
     }
     function renderFiles(container, files) {
-      container.querySelector(".rm-files").innerHTML = files.map((file, i) =>
-        `<div class="rm-file" data-index="${i}"><a href="${esc(file.dataUrl)}" download="${esc(file.name)}" title="${esc(file.name)}">${file.type.startsWith("image/") ? '<img alt="" src="' + esc(file.dataUrl) + '">' : icon("paperclip")}<span>${esc(file.name)}</span></a>${tool("remove", "x", "Убрать файл")}</div>`).join("");
+      container.querySelector(".rm-files").innerHTML = files.map(file =>
+        `<div class="rm-file" data-file-id="${esc(file.id)}"><a href="${esc(file.dataUrl)}" download="${esc(file.name)}" title="${esc(file.name)}">${file.type.startsWith("image/") ? '<img alt="" src="' + esc(file.dataUrl) + '">' : icon("paperclip")}<span>${esc(file.name)}</span></a>${tool("remove", "x", "Убрать файл")}</div>`).join("");
     }
     function toggleHighlight(key) {
       for (const highlighted of workspace.querySelectorAll(".rm-linked")) highlighted.classList.remove("rm-linked");
@@ -334,7 +525,7 @@
       const target = ref.row ? 'tr[data-row-id="' + CSS.escape(ref.row.id) + '"]'
         : '.check-section[data-section-id="' + CSS.escape(ref.section.id) + '"] .section-header';
       sections.querySelector(target)?.classList.add("rm-linked");
-      for (const node of feed.querySelectorAll("[data-ref]")) if (node.dataset.ref === key) node.classList.add("rm-linked");
+
     }
     function badges() {
       const counts = new Map();
@@ -343,8 +534,9 @@
         const count = counts.get(badge.dataset.rmBadge) || 0;
         const label = count ? "Показать замечания · " + count : "Добавить замечание к разделу";
         badge.hidden = !count && badge.dataset.rmBadge.startsWith("row:");
+        badge.toggleAttribute("data-rm-add", !count);
         badge.title = label; badge.setAttribute("aria-label", label);
-        badge.querySelector("span").textContent = count > 99 ? "99+" : count || "+";
+        badge.querySelector("span").textContent = count > 99 ? "99+" : count || "";
       }
       for (const section of sections.querySelectorAll(".check-section")) {
         section.classList.toggle("rm-has-counts", !!section.querySelector("tr [data-rm-badge]:not([hidden])"));
@@ -358,7 +550,10 @@
     function badge(key) {
       const el = document.createElement("button");
       el.type = "button"; el.className = "rm-badge"; el.dataset.rmBadge = key;
-      el.innerHTML = icon("remark-count") + "<span></span>";
+      el.innerHTML = `<svg class="ui-icon" viewBox="0 0 28 26" aria-hidden="true">
+        <use href="#icon-remark-count"></use>
+        <path class="rm-badge-plus" d="M10 11h8M14 7v8" fill="none"></path>
+      </svg><span></span>`;
       el.addEventListener("click", event => {
         event.stopPropagation();
         if (items().some(item => item.ref === key)) open(el, key, true);
@@ -384,18 +579,20 @@
         const heading = group !== section && filters.order === "list" ? "<h3>" + esc(section ? section.title || "Раздел" : "Без привязки") + "</h3>" : "";
         group = section;
         const date = new Date(item.createdAt);
-        const mark = ref ? (ref.row ? "" : icon("layers")) + esc(ref.number || (ref.row ? "№" : "")) : icon("unlink");
-        const target = ref ? "К проверке · " + ref.label : "Изменить привязку";
-        const next = item.ref && item.ref === list[index + 1]?.ref;
-        return heading + `<article class="rm-entry${next ? " rm-chain" : ""}" data-id="${esc(item.id)}" data-ref="${esc(item.ref)}">
-          <button type="button" data-rm="${ref ? "jump" : "edit"}" class="rm-marker" aria-label="${esc(target)}" title="${esc(target)}">${mark}</button>
-          <button type="button" data-rm="edit" class="rm-body"><span class="rm-text">${esc(item.text)}</span>
+        const info = bindingInfo(ref);
+        const target = ref ? "Перейти к проверке · " + ref.label : "Изменить привязку";
+        return heading + `<article class="rm-entry" data-id="${esc(item.id)}" data-ref="${esc(item.ref)}">
+          <button type="button" data-rm="edit" class="rm-body" aria-controls="rmDetails"><span class="rm-text">${esc(item.text)}</span></button>
+          ${tool("more", "more", "Действия с замечанием")}
+          <div class="rm-entry-meta"><button type="button" data-rm="${ref ? "jump" : "edit"}" data-kind="${info.kind}" class="rm-marker"
+            aria-label="${esc(target)}" title="${esc(target)}">${icon(info.symbol)}<strong>${esc(info.type)}</strong>
+            ${info.name ? '<span>' + esc(info.name) + '</span>' : ""}</button>
           <span class="rm-meta"><span data-state="${item.state}">${states[item.state]}</span>
           ${item.assignee ? "<span>" + esc(item.assignee) + "</span>" : ""}${item.evidence ? icon("paperclip") : ""}
-          ${Number.isFinite(date.getTime()) ? '<time title="' + esc(date.toLocaleString("ru-RU")) + '">' + time.format(date) + "</time>" : ""}</span></button>
-          ${tool("more", "more", "Действия с замечанием")}</article>`;
+          ${Number.isFinite(date.getTime()) ? '<time title="' + esc(date.toLocaleString("ru-RU")) + '">' + time.format(date) + "</time>" : ""}</span></div></article>`;
       }).join("") || `<div class="rm-empty">${icon("comment")}<strong>${items().length ? "Ничего не найдено" : "Замечаний пока нет"}</strong>
         ${items().length ? button("all", "Показать все") : "Запишите замечание здесь или добавьте его через меню пункта."}</div>`;
+      markSelected();
     }
 
     function reveal(id) {
@@ -419,8 +616,6 @@
       if (currentId !== report().reportId) {
         currentId = report().reportId;
         close(false);
-        composer.value = ""; staged = []; reading = false;
-        renderFiles(panel, staged); setRef("");
         filters = resetFilters();
       }
       back.hidden = !report().remarkSource;
@@ -428,13 +623,20 @@
       if (!panelOpen) return;
       refs = currentRefs();
       if (filters.ref && !refs.has(filters.ref)) filters.ref = null;
-      setRef(binding.value); renderList();
+      if (editing) {
+        if (editing.isNew || items().some(item => item.id === editing.item.id)) {
+          setRef($("rmEditRef").value);
+          updateDetailReference();
+        } else closeDetail(false);
+      }
+      renderList();
     }
     function layout() {
       const expand = panel.querySelector('[data-rm="expand"]');
+      expand.hidden = !detail.hidden;
       expand.title = panel.classList.contains("rm-wide") ? "Вернуться к чек-листу" : "Развернуть ленту";
       expand.setAttribute("aria-label", expand.title);
-      const overlay = panelOpen && (small.matches || panel.classList.contains("rm-wide"));
+      const overlay = panelOpen && (small.matches || panel.classList.contains("rm-wide") || !detail.hidden);
       workspace.classList.toggle("rm-overlay", overlay);
       workspace.querySelector(".report-card").inert = overlay;
       host.layout();
@@ -452,18 +654,20 @@
       shortcut.setAttribute("aria-expanded", "true");
       widget.querySelector("button").setAttribute("aria-expanded", "true");
       refs = currentRefs();
-      setRef(ref === null && (composer.value || staged.length) ? binding.value : ref);
-      layout(); renderList(); resize();
+      layout(); renderList();
       if (!wasOpen && !reduced.matches) panel.animate([
         { opacity: 0, transform: "translateX(36px) scale(.98)" }, { opacity: 1, transform: "none" },
       ], { duration: 310, easing: "cubic-bezier(.32,.72,0,1)" });
       feed.scrollTop = 0;
-      if (ref !== null && !restrict) composer.focus({ preventScroll: true });
+      if (ref !== null && !restrict) void createRemark(ref).catch(cause => error(cause.message));
       else feed.focus({ preventScroll: true });
       toggleHighlight(ref);
     }
     function close(restore = true) {
+      closeDetail(false);
+      voice.cancel();
       picker.close();
+      choiceList.close();
       if (dialog.open) dialog.close();
       if (!panelOpen) return;
       panelOpen = false; panel.hidden = true; panel.classList.remove("rm-wide");
@@ -474,7 +678,6 @@
       if (restore) (origin?.getClientRects().length ? origin : shortcut).focus({ preventScroll: true });
     }
     function resetFilter() {
-      if (filters.ref !== null && !composer.value && !staged.length) setRef("");
       filters = { ...resetFilters(), order: filters.order }; search.value = ""; search.hidden = true;
     }
     function save(next) {
@@ -482,56 +685,197 @@
       host.save(next);
       badges(); refs = currentRefs(); renderList();
     }
-    function submit() {
-      if (reading || !composer.value.trim()) return;
-      const item = { id: uuid(), createdAt: new Date().toISOString(), ref: binding.value, text: composer.value.trim(),
-        state: "new", details: "", assignee: "", evidence: renderEvidence(staged) };
-      if (filters.search || filters.state && filters.state !== "new" || filters.ref !== null && filters.ref !== item.ref) resetFilter();
-      save([...items(), item]);
-      staged = []; composer.value = ""; renderFiles(panel, staged); setRef(filters.ref || ""); resize();
-      composer.focus({ preventScroll: true });
-      panel.querySelector(".rm-announce").textContent = "Добавлено замечание. " + item.text;
-      reveal(item.id);
-    }
     function showDialog(title, body, actions, large = false) {
       picker.close();
+      choiceList.close();
       dialog.classList.toggle("rm-large", large);
       dialog.innerHTML = `<div class="rm-head"><h2 id="rmTitle">${title}</h2>${tool("dismiss", "x", "Закрыть окно")}</div>
         <div class="rm-dialog-body">${body}</div><p class="rm-error" role="alert"></p><div class="rm-bottom">${actions}</div>`;
       if (!dialog.open) dialog.showModal();
     }
-    function confirmDelete(item) {
-      editing = { item };
-      showDialog("Удалить замечание?", "<p>" + esc(item.text) + "</p>", button("dismiss", "Отмена") + button("confirm-delete", "Удалить", "trash", "danger"));
-    }
-    function edit(item) {
-      host.flush();
-      editing = { item, files: evidence(item.evidence) };
-      refs = currentRefs();
-      showDialog("Замечание", `
-        ${field("Что нужно исправить", '<textarea name="text" rows="3" maxlength="20000">' + esc(item.text) + "</textarea>")}
-        ${field("Подробности", '<textarea name="details" rows="3" maxlength="20000" placeholder="Шаги, окружение, ожидаемый результат">' + esc(item.details) + "</textarea>")}
-        ${field("Привязка", bindingButton("rmEditRef", "field-select-trigger"))}
-        <div class="rm-fields">${field("Статус", select("Статус", Object.entries(states).map(([id, name]) => option(id, name, item.state)).join("")))}
-        ${field("Исполнитель", '<input name="assignee" maxlength="150" placeholder="Имя" value="' + esc(item.assignee) + '">')}</div>
-        <div><div class="rm-files"></div>${fileInput}${button("attach", "Добавить файл", "paperclip")}</div>
-        ${item.bundle ? button("bundle", "Сохранить и открыть подборку", "external", "ghost") : ""}`,
-        tool("delete", "trash", "Удалить замечание") + button("save-share", "На доработку", "send") + button("save", "Сохранить", "", "primary"));
-      setRef(item.ref, $("rmEditRef"));
-      renderFiles(dialog, editing.files);
-      input("text").focus();
-    }
-    function commitEdit() {
-      const { item, files } = editing;
-      if (!input("text").value.trim()) throw new Error("Введите текст замечания.");
-      if (reading) throw new Error("Дождитесь загрузки вложений.");
-      if (!unchanged(item)) {
-        throw new Error("Замечание изменилось. Откройте его заново.");
+    function markSelected() {
+      for (const row of feed.querySelectorAll(".rm-entry")) {
+        const selected = editing?.item.id === row.dataset.id;
+        row.classList.toggle("rm-selected", selected);
+        row.querySelector(".rm-body").setAttribute("aria-expanded", String(selected));
       }
-      const next = { ...item, text: input("text").value.trim(), details: input("details").value.trim(),
-        state: input("Статус").value, assignee: input("assignee").value.trim(), ref: $("rmEditRef").value, evidence: renderEvidence(files) };
+    }
+
+    function fieldEditor(name, title, value, placeholder = "") {
+      const id = "rmField-" + name;
+      return '<div class="rm-field rm-field-editor" data-detail-field="' + name + '">' +
+        '<label for="' + id + '">' + esc(title) + '</label>' +
+        '<textarea id="' + id + '" name="' + name + '" maxlength="20000" rows="' + (name === "details" ? 4 : 2) +
+        '" placeholder="' + esc(placeholder) + '">' + esc(value) + '</textarea>' +
+        '<div class="rm-files"></div><div class="rm-field-tools">' +
+        fileInput + tool("attach", "paperclip", "Прикрепить файл · " + title) +
+        (name === "details" ? voiceTools() : "") + '</div></div>';
+    }
+
+    function renderDetailFiles() {
+      for (const field of detail.querySelectorAll("[data-detail-field]")) {
+        renderFiles(field, editing.files.filter(file => file.field === field.dataset.detailField));
+      }
+    }
+
+    function readDetail() {
+      const value = {};
+      for (const name of ["text", "details", "assignee", ...Object.keys(bugFields)]) {
+        value[name] = detailInput(name)?.value.trim() || "";
+      }
+      value.extra = editing.fields.custom.flatMap(field => {
+        const text = detailInput(field.id).value.trim();
+        return text || editing.files.some(file => file.field === field.id) ? [{ id: field.id, title: field.title, text }] : [];
+      });
+      value.state = detailInput("Статус").value;
+      value.ref = $("rmEditRef").value;
+      return value;
+    }
+
+    function hasDetailChanges() {
+      if (!editing) return false;
+      const value = readDetail();
+      return Object.keys(value).some(name => name !== "extra" && value[name] !== (editing.item[name] || "")) ||
+        JSON.stringify(value.extra) !== JSON.stringify(extraFields(editing.item)) ||
+        editing.files.length !== editing.savedFiles.length ||
+        editing.files.some((file, index) => file.id !== editing.savedFiles[index]?.id);
+    }
+
+    async function allowLeavingDetail() {
+      if (!hasDetailChanges() && !editing?.pendingFiles && !voice.active()) return true;
+      return host.confirm("Несохранённый текст, вложения или текущая диктовка могут потеряться.", {
+        title: "Выйти из карточки?", confirmText: "Выйти без сохранения",
+      });
+    }
+
+    async function dismissDetail() {
+      if (await allowLeavingDetail()) closeDetail(true);
+    }
+
+    function closeDetail(restore) {
+      if (detail.hidden) return;
+      const selectedId = editing?.item.id;
+      picker.close();
+      choiceList.close();
+      voice.cancel();
+      editing = null;
+      detail.hidden = true;
+      detail.replaceChildren();
+      panel.classList.remove("rm-split");
+      markSelected();
+      layout();
+      if (restore) (feed.querySelector('[data-id="' + CSS.escape(selectedId) + '"] .rm-body') || feed).focus({ preventScroll: true });
+    }
+
+    async function confirmDelete(item) {
+      if (!await host.confirm("Замечание будет удалено из ленты.", {
+        title: "Удалить замечание?", confirmText: "Удалить", danger: true,
+      })) return;
+      if (!unchanged(item)) throw new Error("Замечание изменилось. Откройте его заново.");
+      if (editing?.item.id === item.id) closeDetail(true);
+      save(items().filter(note => note.id !== item.id));
+    }
+
+    function createRemark(ref = "") {
+      return edit({ id: uuid(), ref, text: "", details: "", state: "new", assignee: "", evidence: "" }, true);
+    }
+
+    async function edit(item, isNew = false) {
+      if (editing?.item.id === item.id) {
+        $("rmDetailsTitle").focus({ preventScroll: true });
+        return;
+      }
+      if (editing && !await allowLeavingDetail()) return;
+      if (!panelOpen) return;
+      closeDetail(false);
+      voice.cancel();
+      host.flush();
+      refs = currentRefs();
+      const files = evidence(item.evidence).map(file => ({
+        ...file, field: isEvidenceField(file.field) ? file.field : "details",
+      }));
+      const fields = fieldSettings.forRemark(item, files);
+      editing = { item, files, fields, isNew, pendingFiles: 0, savedFiles: files.slice() };
+      const expandedFields = Boolean(Object.keys(fieldTexts(item)).length || files.some(file => Object.hasOwn(bugFields, file.field)));
+      detail.innerHTML = `<div class="rm-head rm-detail-head">
+          ${tool("detail-close", compactDetails.matches ? "arrow-left" : "x", compactDetails.matches ? "К ленте замечаний" : "Закрыть карточку", "rm-detail-close")}
+          <h2 id="rmDetailsTitle" tabindex="-1">${isNew ? "Новое замечание" : "Замечание"}</h2>
+        </div>
+        <div class="rm-detail-body">
+          <div class="rm-field rm-field-editor"><label for="rmRemarkTitle">Заголовок</label>
+            <textarea name="text" id="rmRemarkTitle" rows="2" maxlength="20000" placeholder="Что нужно исправить?">${esc(item.text)}</textarea>
+            ${fields.description ? "" : '<div class="rm-field-tools">' + voiceTools() + '</div>'}</div>
+          <div class="rm-detail-context">
+            <div class="rm-field"><span>Привязка к чек-листу</span>
+              <div class="rm-detail-binding">
+                ${bindingButton("rmEditRef", "field-select-trigger")}
+                ${tool("detail-jump", "external", "Открыть проверку в чек-листе")}
+              </div>
+            </div>
+            ${field("Статус", select("Статус", Object.entries(states).map(([id, name]) => option(id, name, item.state)).join("")))}
+          </div>
+          ${fields.description ? fieldEditor("details", "Описание", item.details, "Опишите проблему или надиктуйте её…") : ""}
+          ${fields.bugFields.length ? `<details class="rm-bug-fields"${expandedFields ? " open" : ""}>
+            <summary>Шаги и результаты ${icon("chevron-down")}</summary>
+            <div>${fields.bugFields.map(([key, title]) => fieldEditor(key, title, item[key] || "")).join("")}</div>
+          </details>` : ""}
+          ${fields.custom.map(field => fieldEditor(field.id, field.title, field.text)).join("")}
+          ${field("Исполнитель", '<input name="assignee" maxlength="150" placeholder="Имя" value="' + esc(item.assignee) + '">')}
+          ${item.bundle ? button("bundle", "Сохранить и открыть подборку", "external", "ghost") : ""}
+        </div>
+        <p class="rm-error" role="alert"></p>
+        <div class="rm-bottom">
+          ${isNew ? button("detail-close", "Отмена", "", "ghost") : tool("delete", "trash", "Удалить замечание")}
+          <span class="rm-saved" role="status"></span>
+          ${isNew ? "" : button("save-share", "На доработку", "send")}${button("save", isNew ? "Создать" : "Сохранить", "", "primary")}
+        </div>`;
+      detail.hidden = false;
+      panel.classList.add("rm-split");
+      setRef(item.ref, $("rmEditRef"));
+      enhanceSelect(detailInput("Статус"));
+      renderDetailFiles();
+      updateDetailReference();
+      markSelected();
+      layout();
+      if (!reduced.matches) detail.animate([{ opacity: .45 }, { opacity: 1 }], { duration: 150, easing: "ease-out" });
+      if (isNew && !compactDetails.matches) detailInput("text").focus({ preventScroll: true });
+      else $("rmDetailsTitle").focus({ preventScroll: true });
+    }
+
+    function updateDetailReference() {
+      if (!editing) return;
+      detail.querySelector('[data-rm="detail-jump"]').hidden = !$("rmEditRef").value;
+    }
+
+    function commitEdit() {
+      const { item, files, isNew } = editing;
+      host.flush();
+      const value = readDetail();
+      if (!value.text) {
+        detailInput("text").setAttribute("aria-invalid", "true");
+        detailInput("text").focus();
+        throw new Error("Введите заголовок замечания.");
+      }
+      if (editing.pendingFiles || voice.active()) throw new Error("Дождитесь завершения загрузки или диктовки.");
+      if (!isNew && !unchanged(item)) throw new Error("Замечание изменилось. Откройте его заново.");
+      const next = { ...item, ...value, evidence: renderEvidence(files) };
+      if (!next.extra.length) delete next.extra;
+      if (isNew) next.createdAt = new Date().toISOString();
+      for (const key of Object.keys(bugFields)) if (!next[key]) delete next[key];
       if (filters.ref !== null && filters.ref !== next.ref || filters.state && filters.state !== next.state || filters.search) resetFilter();
-      save(items().map(n => n.id === item.id ? next : n));
+      if (isNew) {
+        closeDetail(false);
+        save([...items(), next]);
+        const entry = feed.querySelector('[data-id="' + CSS.escape(next.id) + '"] .rm-body');
+        (entry || feed).focus({ preventScroll: true });
+        panel.querySelector(".rm-announce").textContent = "Добавлено замечание. " + next.text;
+      } else {
+        editing.item = next;
+        editing.savedFiles = files.slice();
+        save(items().map(n => n.id === item.id ? next : n));
+        detail.querySelector(".rm-error").textContent = "";
+        detail.querySelector(".rm-saved").textContent = "Сохранено";
+      }
       reveal(next.id);
       return next;
     }
@@ -543,7 +887,6 @@
       const tracker = host.tracker();
       const provider = tracker?.provider === "eva" ? "EVA" : "Jira";
       transfer = { list, reportId: currentId, issueUrl: report().issueUrl, tracker };
-      editing = null;
       showDialog("Передать на доработку", `<div class="rm-options">
         <div class="rm-pick-head"><strong id="rmPicked"></strong>${button("select-all", "Все", "", "ghost")}${button("select-none", "Снять", "", "ghost")}</div>
         ${list.map(n => `<label class="rm-pick"><input type="checkbox" value="${esc(n.id)}" ${single || scoped() || n.state === "new" ? "checked" : ""}>
@@ -557,6 +900,7 @@
         <label><input type="checkbox" name="files" checked> Вложения замечаний</label>
         <div id="rmPreview"></div><small id="rmExplain"></small></div>`,
         button("copy", "Копировать", "copy") + button("download", "Скачать HTML", "file-down") + button("continue", "Продолжить", "", "primary"), true);
+      enhanceSelect(input("Способ передачи"));
       preview();
     }
     function selection() {
@@ -578,9 +922,9 @@
     async function runTransfer(action) {
       const { ids, rows } = selection();
       if (!rows.length || transfer.busy) return;
-      if (action === "continue" && (composer.value.trim() || staged.length || reading)) {
-        throw new Error("В поле ввода осталось замечание. Сохраните его перед переходом в подборку.");
-      }
+      if (voice.active()) throw new Error("Завершите диктовку перед передачей.");
+      if (action === "continue" && hasDetailChanges()) throw new Error("Сохраните изменения в карточке перед переходом.");
+      if (action === "continue" && editing?.pendingFiles) throw new Error("Дождитесь загрузки вложений.");
       const current = new Map(items().map(n => [n.id, n]));
       if (transfer.reportId !== report().reportId || transfer.issueUrl !== report().issueUrl ||
           transfer.list.some(n => ids.has(n.id) && !unchanged(n, current.get(n.id)))) {
@@ -612,26 +956,28 @@
 
     function error(message) {
       if (dialog.open) dialog.querySelector(".rm-error").textContent = message;
+      else if (!detail.hidden) detail.querySelector(".rm-error").textContent = message;
       else host.toast(message, 7000);
     }
     async function attach(files, holder) {
-      if (reading || !files.length) return;
-      const id = currentId, filesAtStart = holder === panel ? staged : editing?.files;
-      if (!filesAtStart) return;
-      reading = true; resize();
+      const target = editing;
+      if (!target || !files.length) return;
+      target.pendingFiles++;
       try {
         for (const file of files) {
           const limit = root.QaReportAttachmentLimits.fileError(file, host.limits());
           if (limit) throw new Error(limit);
           const dataUrl = await host.read(file);
-          if (id !== currentId || filesAtStart !== (holder === panel ? staged : editing?.files)) return;
-          const data = { id: uuid(), name: file.name, type: file.type || "application/octet-stream", size: file.size, dataUrl };
+          if (target !== editing) return;
+          const data = { id: uuid(), name: file.name, type: file.type || "application/octet-stream", size: file.size,
+            dataUrl, field: holder.dataset.detailField };
           fileMarkup(data);
-          filesAtStart.push(data);
-          renderFiles(holder, filesAtStart);
+          target.files.push(data);
+          renderDetailFiles();
+          detail.querySelector(".rm-saved").textContent = "";
         }
-      } catch (cause) { error(cause.message); }
-      finally { if (id === currentId) { reading = false; resize(); } }
+      } catch (cause) { if (target === editing) error(cause.message); }
+      finally { target.pendingFiles--; }
     }
     async function handle(event) {
       const el = event.target.closest("[data-rm]");
@@ -640,34 +986,39 @@
       const row = el.closest(".rm-entry");
       const item = row && items().find(n => n.id === row.dataset.id);
       const action = el.dataset.rm;
-      const holder = dialog.contains(el) ? dialog : panel;
+      const field = el.closest(".rm-field-editor");
       if (transfer?.busy) return;
       switch (action) {
         case "source":
           await host.openReport(report().remarkSource);
           open(small.matches ? shortcut : widget.querySelector("button"));
           break;
-        case "toggle": if (panelOpen) close(); else open(el); break;
-        case "close": close(); break;
-        case "expand": {
-          panel.classList.toggle("rm-wide"); layout(); resize(); break;
-        }
-        case "add": open(el, ""); break;
-        case "submit": submit(); break;
+        case "toggle":
+          if (!panelOpen) open(el);
+          else if (await allowLeavingDetail()) close();
+          break;
+        case "close": if (await allowLeavingDetail()) close(); break;
+        case "detail-close": await dismissDetail(); break;
+        case "expand": panel.classList.toggle("rm-wide"); layout(); break;
+        case "add":
+          if (!panelOpen) open(el);
+          await createRemark(filters.ref || "");
+          break;
         case "bind":
           event.preventDefault();
           host.flush();
           refs = currentRefs();
           picker.open(el, refs, ref => {
-            setRef(ref, el);
-            if (el === binding) composer.focus({ preventScroll: true });
+            setRef(ref);
+            updateDetailReference();
+            detail.querySelector(".rm-saved").textContent = "";
           });
           break;
         case "all": case "new": case "free":
           if (!panelOpen) open(el);
           resetFilter();
           if (action === "new") filters.state = "new";
-          if (action === "free") { filters.ref = ""; if (!composer.value) setRef(""); }
+          if (action === "free") filters.ref = "";
           renderList(); feed.scrollTop = 0; break;
         case "search":
           search.hidden = !search.hidden;
@@ -686,37 +1037,36 @@
             ...Object.entries(states).map(([key, label]) => choose(label, "state", key))]);
           break;
         }
-        case "jump": {
-          const ref = refs.get(item.ref);
-          if (!ref) break;
+        case "jump": case "detail-jump": {
+          const ref = refs.get(item?.ref ?? $("rmEditRef").value);
+          if (!ref || !await allowLeavingDetail()) break;
           if (small.matches) close(false);
-          else { panel.classList.remove("rm-wide"); layout(); }
+          else { closeDetail(false); panel.classList.remove("rm-wide"); layout(); }
           host.jump(ref.section.id, ref.row?.id);
           toggleHighlight(item.ref);
           break;
         }
         case "more":
           host.menu(el, [
-            { label: "Изменить", icon: "pencil", action: () => edit(item) },
+            { label: "Открыть замечание", icon: "pencil", action: () => { void edit(item).catch(cause => error(cause.message)); } },
             { label: "На доработку", icon: "send", action: () => startTransfer(item) },
-            { label: "Удалить", icon: "trash", danger: true, action: () => confirmDelete(item) },
+            { label: "Удалить", icon: "trash", danger: true, action: () => { void confirmDelete(item).catch(cause => error(cause.message)); } },
           ]);
           break;
-        case "edit": edit(item); break;
-        case "save": case "save-share": {
-          const saved = commitEdit();
-          if (action === "save") dialog.close(); else startTransfer(saved); break;
-        }
-        case "delete": confirmDelete(editing.item); break;
-        case "confirm-delete":
-          if (!unchanged(editing.item)) throw new Error("Замечание изменилось. Откройте его заново.");
-          save(items().filter(n => n.id !== editing.item.id)); dialog.close(); break;
+        case "edit": await edit(item); break;
+        case "save": commitEdit(); break;
+        case "save-share": startTransfer(commitEdit()); break;
+        case "delete": await confirmDelete(editing.item); break;
         case "dismiss": dialog.close(); break;
-        case "attach": holder.querySelector("[data-remark-files]").click(); break;
+        case "attach": field.querySelector("[data-remark-files]").click(); break;
+        case "voice": await voice.toggle(el, field.querySelector("textarea")); break;
+        case "voice-cancel": voice.cancel("Диктовка отменена"); break;
         case "remove": {
-          const files = holder === panel ? staged : editing.files;
-          files.splice(Number(el.closest("[data-index]").dataset.index), 1);
-          renderFiles(holder, files); break;
+          const id = el.closest(".rm-file").dataset.fileId;
+          editing.files = editing.files.filter(file => file.id !== id);
+          renderDetailFiles();
+          detail.querySelector(".rm-saved").textContent = "";
+          break;
         }
         case "share": startTransfer(); break;
         case "select-all": case "select-none":
@@ -731,35 +1081,64 @@
     }
     const click = event => handle(event).catch(cause => error(cause.message));
     for (const holder of [dialog, panel, widget, shortcut, back]) holder.addEventListener("click", click);
-    for (const holder of [dialog, panel]) {
-      holder.addEventListener("change", event => {
-        if (event.target.matches("[data-remark-files]")) {
-          void attach(Array.from(event.target.files), holder); event.target.value = "";
-        }
-      });
-      holder.addEventListener("paste", event => {
-        if (!event.clipboardData.files.length || !event.target.matches("textarea")) return;
-        event.stopPropagation(); event.preventDefault();
-        void attach([...event.clipboardData.files], holder);
-      });
-      holder.addEventListener("keydown", event => {
-        event.stopPropagation();
-        if (event.isComposing) return;
-        if (holder === panel && event.key === "Escape") {
-          event.preventDefault();
-          if (!search.hidden) { filters.search = search.value = ""; search.hidden = true; renderList(); }
-          else close();
-        } else if (event.key === "Enter" && !event.shiftKey && event.target === composer) {
-          event.preventDefault(); submit();
-        }
-      });
-    }
+    detail.addEventListener("change", event => {
+      if (!event.target.matches("[data-remark-files]")) return;
+      void attach([...event.target.files], event.target.closest("[data-detail-field]"));
+      event.target.value = "";
+    });
+    detail.addEventListener("input", event => {
+      if (!event.target.closest("#rmRefPicker")) {
+        event.target.removeAttribute("aria-invalid");
+        detail.querySelector(".rm-saved").textContent = "";
+      }
+    });
+    detail.addEventListener("paste", event => {
+      const field = event.target.closest("[data-detail-field]");
+      const files = [...event.clipboardData.files];
+      if (!field || !files.length) return;
+      event.stopPropagation();
+      event.preventDefault();
+      void attach(files, field);
+    });
+    detail.addEventListener("dragover", event => {
+      const field = event.target.closest("[data-detail-field]");
+      if (!field || !event.dataTransfer.types.includes("Files")) return;
+      event.preventDefault();
+      field.classList.add("rm-file-drop");
+    });
+    detail.addEventListener("dragleave", event => {
+      const field = event.target.closest(".rm-file-drop");
+      if (field && !field.contains(event.relatedTarget)) field.classList.remove("rm-file-drop");
+    });
+    detail.addEventListener("drop", event => {
+      const field = event.target.closest("[data-detail-field]");
+      if (!field || !event.dataTransfer.files.length) return;
+      event.preventDefault();
+      event.stopPropagation();
+      field.classList.remove("rm-file-drop");
+      void attach([...event.dataTransfer.files], field);
+    });
+    for (const holder of [dialog, panel]) holder.addEventListener("keydown", event => {
+      event.stopPropagation();
+      if (event.isComposing) return;
+      if (holder !== panel) return;
+      if (event.key === "Escape") {
+        event.preventDefault();
+        if (voice.cancel("Диктовка отменена")) return;
+        if (editing) void dismissDetail().catch(cause => error(cause.message));
+        else if (!search.hidden) { filters.search = search.value = ""; search.hidden = true; renderList(); }
+        else close();
+      }
+      if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && detail.contains(event.target)) {
+        event.preventDefault();
+        try { commitEdit(); } catch (cause) { error(cause.message); }
+      }
+    });
     dialog.addEventListener("cancel", event => { if (transfer?.busy) event.preventDefault(); });
     dialog.addEventListener("close", () => {
-      if (!dialog.open) { editing = transfer = null; dialog.replaceChildren(); }
+      if (!dialog.open) { choiceList.close(); transfer = null; dialog.replaceChildren(); }
     });
     dialog.addEventListener("input", () => { if (transfer && !transfer.busy) preview(); });
-    composer.addEventListener("input", resize);
     search.addEventListener("input", () => { filters.search = search.value; renderList(); feed.scrollTop = 0; });
     for (const container of [sections, feed]) {
       container.addEventListener("pointerover", e => {
@@ -771,8 +1150,17 @@
         if (panelOpen && el && !el.contains(e.relatedTarget)) toggleHighlight("");
       });
     }
-    small.addEventListener("change", () => { if (panelOpen) { layout(); resize(); } });
-    return { sync, badge, open, close };
+    small.addEventListener("change", () => { if (panelOpen) layout(); });
+    compactDetails.addEventListener("change", () => {
+      if (!editing) return;
+      const button = detail.querySelector(".rm-detail-close");
+      const label = compactDetails.matches ? "К ленте замечаний" : "Закрыть карточку";
+      button.title = label;
+      button.setAttribute("aria-label", label);
+      button.innerHTML = icon(compactDetails.matches ? "arrow-left" : "x");
+      if (compactDetails.matches && !detail.contains(document.activeElement)) $("rmDetailsTitle").focus({ preventScroll: true });
+    });
+    return { sync, badge, open, close, cancelVoice: voice.cancel, fillSettings: fieldSettings.fill, saveSettings: fieldSettings.save };
   }
   root.QaRemarksUI = { init };
 })(window);

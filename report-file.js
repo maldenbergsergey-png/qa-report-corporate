@@ -152,7 +152,7 @@
   function sanitize(html) {
     const template = document.createElement("template"); template.innerHTML = html;
     const format = root.QaReportTextFormat;
-    const attributes = new Set("alt class contenteditable data-align data-attachment-id data-file-extension data-file-name data-file-size data-jira-id data-jira-name data-jira-thumbnail data-jira-options data-jira-url data-jira-source-issue data-jira-source-hash data-jira-kind data-jira-exact-url data-language data-mime-type data-qa-code-snippet data-data-url href rel src style target title".split(" "));
+    const attributes = new Set("alt class contenteditable data-align data-attachment-id data-file-extension data-file-name data-file-size data-jira-id data-jira-name data-jira-thumbnail data-jira-options data-jira-url data-jira-source-issue data-jira-source-hash data-jira-kind data-jira-exact-url data-language data-mime-type data-qa-code-snippet data-remark-field data-data-url href rel src style target title".split(" "));
     for (const original of template.content.querySelectorAll("*")) {
       if (!template.content.contains(original)) continue;
       if (["script", "style", "iframe", "object", "embed", "svg", "math", "template"].includes(original.localName)) { original.remove(); continue; }

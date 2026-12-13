@@ -192,6 +192,24 @@ async function main() {
     assert.equal((await detail.locator('[name="details"]').inputValue()).split('Надиктованный текст').length, 2);
     await saveNew('На демо обрезался заголовок');
 
+    await page.waitForFunction(() => !document.querySelector('#remarksPanel').getAnimations().length);
+    const shortLayout = await page.evaluate(() => {
+      const panel = document.querySelector('#remarksPanel'), feed = document.querySelector('#rmFeed');
+      const report = document.querySelector('#reportWorkspace > .report-card'), workspace = report.parentElement;
+      const bottomGap = panel.getBoundingClientRect().bottom - feed.lastElementChild.getBoundingClientRect().bottom;
+      return { contentSized: bottomGap >= 0 && bottomGap <= 18 && feed.scrollHeight <= feed.clientHeight + 1,
+        noExtraScroll: workspace.offsetHeight <= report.offsetHeight + 1 };
+    });
+    assert.deepEqual(shortLayout, { contentSized: true, noExtraScroll: true });
+    await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
+    await page.waitForFunction(() => {
+      const panel = document.querySelector('#remarksPanel').getBoundingClientRect();
+      const topbar = document.querySelector('.topbar').getBoundingClientRect();
+      const toggle = document.querySelector('#reportHeaderToggle').getBoundingClientRect();
+      return panel.top >= Math.max(topbar.bottom, toggle.bottom) + 3 && panel.bottom <= innerHeight - 8;
+    });
+    await capture('feed-at-page-bottom');
+    await page.evaluate(() => scrollTo(0, 0));
     await capture('feed');
     const portable = await page.evaluate(async () => {
       const packed = await QaReportFile.pack(draft);
@@ -306,6 +324,7 @@ async function main() {
     await page.evaluate(() => { draft.sections.pop(); renderSections(); });
     assert.equal(await value(), '');
     assert.equal(await page.locator('#rmFeed').isHidden(), true);
+    assert.equal(await detail.evaluate(node => node.getBoundingClientRect().top >= document.querySelector('.topbar').getBoundingClientRect().bottom + 4), true);
     await capture('mobile-details');
     await page.setViewportSize({ width: 320, height: 740 });
     assert.equal(await detail.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
@@ -351,7 +370,14 @@ async function main() {
     await capture('light');
     for (const width of [1024, 912, 768, 360, 320]) {
       await page.setViewportSize({ width, height: 740 });
-      await page.waitForFunction(() => document.querySelector('#reportWorkspace').classList.contains('rm-overlay') === (innerWidth <= 900));
+      await page.waitForFunction(() => {
+        const overlay = document.querySelector('#reportWorkspace').classList.contains('rm-overlay');
+        if (overlay !== (innerWidth <= 900)) return false;
+        if (overlay) return true;
+        const panel = document.querySelector('#remarksPanel').getBoundingClientRect();
+        const rail = document.querySelector('#remarksRail').getBoundingClientRect();
+        return Math.abs(panel.left - rail.left) < 1 && Math.abs(panel.width - rail.width) < 1;
+      });
       const fits = await page.locator('#remarksPanel').evaluate(panel => {
         const box = panel.getBoundingClientRect();
         return box.left >= 0 && box.right <= innerWidth + 1 &&

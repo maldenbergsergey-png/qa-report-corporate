@@ -2930,6 +2930,7 @@ function updateStickyOffsets() {
   const dockTop = Math.ceil(topbar.bottom) + (toggleHeight ? toggleHeight + 4 : 16);
   editorDock.style.setProperty("--report-dock-top", `${dockTop}px`);
   document.documentElement.style.setProperty("--summary-sticky-top", `${dockTop}px`);
+  remarksUI?.fitFeed(dockTop);
   const dock = editorDock.getBoundingClientRect();
   if (dock.width) {
     reportHeaderToggle.style.right = `${topbar.right - editorTopbar.clientLeft - dock.right}px`;

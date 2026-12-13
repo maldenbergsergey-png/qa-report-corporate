@@ -438,7 +438,7 @@
   function init(host) {
     const $ = id => document.getElementById(id);
     const workspace = $("reportWorkspace"), widget = $("remarksWidget");
-    const panel = $("remarksPanel"), shortcut = $("remarksShortcut"), sections = $("sections");
+    const panel = $("remarksPanel"), rail = $("remarksRail"), shortcut = $("remarksShortcut"), sections = $("sections");
     const back = document.createElement("button");
     back.type = "button"; back.id = "rmSource"; back.className = "report-status-filter-trigger";
     back.dataset.rm = "source"; back.hidden = true; back.textContent = "К чек-листу";
@@ -631,6 +631,15 @@
       }
       renderList();
     }
+    function fitFeed(headerBottom) {
+      if (!panelOpen || workspace.classList.contains("rm-overlay")) return;
+      const railBox = rail.getBoundingClientRect();
+      const top = Math.max(headerBottom, railBox.top);
+      rail.style.setProperty("--rm-feed-top", top + "px");
+      rail.style.setProperty("--rm-feed-left", railBox.left + "px");
+      rail.style.setProperty("--rm-feed-width", railBox.width + "px");
+    }
+
     function layout() {
       const expand = panel.querySelector('[data-rm="expand"]');
       expand.hidden = !detail.hidden;
@@ -639,6 +648,8 @@
       const overlay = panelOpen && (small.matches || panel.classList.contains("rm-wide") || !detail.hidden);
       workspace.classList.toggle("rm-overlay", overlay);
       workspace.querySelector(".report-card").inert = overlay;
+      const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--summary-sticky-top")) || 72;
+      fitFeed(top);
       host.layout();
     }
     function open(anchor, ref = null, restrict = false) {
@@ -1160,7 +1171,7 @@
       button.innerHTML = icon(compactDetails.matches ? "arrow-left" : "x");
       if (compactDetails.matches && !detail.contains(document.activeElement)) $("rmDetailsTitle").focus({ preventScroll: true });
     });
-    return { sync, badge, open, close, cancelVoice: voice.cancel, fillSettings: fieldSettings.fill, saveSettings: fieldSettings.save };
+    return { sync, badge, open, close, fitFeed, cancelVoice: voice.cancel, fillSettings: fieldSettings.fill, saveSettings: fieldSettings.save };
   }
   root.QaRemarksUI = { init };
 })(window);

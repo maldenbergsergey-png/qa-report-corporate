@@ -288,8 +288,18 @@ async function main() {
     assert.equal(await page.locator('tr[data-row-id="two"]').count(), 0);
     await page.click('.rm-entry[data-ref="row:two"] .rm-marker');
     await page.waitForSelector('tr[data-row-id="two"].rm-linked .rm-badge:focus');
-    await page.click('[data-rm="sort"]');
-    await page.getByText('Сначала новые', { exact: true }).last().click();
+    const activeTab = page.locator('.rm-tabs button[aria-pressed="true"]');
+    assert.equal(await activeTab.evaluate(tab => getComputedStyle(tab, '::after').backgroundColor), 'rgb(239, 68, 68)');
+    const marker = page.locator('.rm-entry[data-ref="row:two"] .rm-marker').first();
+    assert.equal(await marker.evaluate(node => getComputedStyle(node).color), 'rgb(255, 107, 107)');
+    const sort = page.locator('[data-rm="sort"]');
+    await sort.click();
+    const menu = page.locator('.rm-sort-menu');
+    const checked = menu.getByRole('button', { name: 'По чек-листу', exact: true });
+    assert.equal(await checked.evaluate(button =>
+      button.querySelector('.ui-icon').getBoundingClientRect().left > button.querySelector('span').getBoundingClientRect().right), true);
+    await capture('sort-menu');
+    await menu.getByRole('button', { name: 'Сначала новые', exact: true }).click();
     assert.equal(await page.locator('.rm-entry').first().getAttribute('data-ref'), '');
     await page.click('[data-rm="search"]');
     await page.fill('#rmSearch', 'повторного запроса');

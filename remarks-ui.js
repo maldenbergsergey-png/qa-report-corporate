@@ -1145,14 +1145,14 @@
           break;
         case "sort": {
           const choose = (label, key, value) => ({
-            label, icon: filters[key] === value ? "check" : "", action() {
+            label, trailingIcon: filters[key] === value ? "check" : "", action() {
               if (key === "state") resetFilter();
               filters[key] = value; renderList(); feed.scrollTop = 0;
             },
           });
           host.menu(el, [choose("По чек-листу", "order", "list"), choose("Сначала новые", "order", "recent"),
             choose("Сначала ранние", "order", "old"), { separator: true },
-            ...Object.entries(states).map(([key, label]) => choose(label, "state", key))]);
+            ...Object.entries(states).map(([key, label]) => choose(label, "state", key))], "rm-sort-menu");
           break;
         }
         case "jump": case "detail-jump": {

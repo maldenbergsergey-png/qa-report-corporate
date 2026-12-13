@@ -1,6 +1,6 @@
 // Corporate navigation ALWAYS reaches the server's existing session gate.
 // No editor HTML, user data, login responses or API results are cached.
-const CACHE_NAME = 'qa-report-corporate-assets-v376';
+const CACHE_NAME = 'qa-report-corporate-assets-v377';
 const SHELL = [
   "/popup-motion.css?v=1",
   "/remarks.css?v=16", "/remarks.js?v=6", "/remarks-ui.js?v=11",
@@ -11,7 +11,7 @@ const SHELL = [
   "/personal-mcp-settings.js?v=5",
   "/project-mcp-settings.js?v=5",
   "/corporate-profile.js?v=1",
-  "/dialog-controls.css?v=3", "/ui-radius.css?v=1", "/ui-kit.css?v=16", "/ui-select.js?v=4", "/mcp-settings.css?v=7", "/mcp-settings.js?v=6", "/shared-mcp-setup.js?v=11",
+  "/dialog-controls.css?v=3", "/ui-radius.css?v=1", "/ui-kit.css?v=17", "/ui-select.js?v=4", "/mcp-settings.css?v=7", "/mcp-settings.js?v=6", "/shared-mcp-setup.js?v=11",
   "/personal-cloud-client.js?v=3",
   "/shared-table-layout.js?v=10", "/shared-comment-editor.js?v=6", "/retest.js?v=12", "/retest-timeline.css?v=1",
   "/status-palette.css?v=2",

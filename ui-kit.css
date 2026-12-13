@@ -674,7 +674,12 @@
 .qa-ui .check-table tbody tr:not(.row-selected, .row-dragging):hover > td {
   background-color: var(--ui-hover);
 }
-.qa-ui .editor-cell:focus-within { box-shadow: inset 0 0 0 1px var(--ui-focus); }
+.qa-ui .editor-cell:focus-within {
+  outline: 1px solid var(--ui-focus);
+  /* Leave room for the divider beneath the sticky column headers. */
+  outline-offset: -2px;
+  box-shadow: none;
+}
 .qa-ui .status-select:focus { box-shadow: 0 0 0 1px var(--ui-focus); }
 
 .qa-ui .toast {

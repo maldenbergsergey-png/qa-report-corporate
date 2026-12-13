@@ -36,8 +36,9 @@ for (const engine of (process.env.QA_REPORT_SCROLL_BROWSERS || 'chromium').split
       applyDraftLocally(normalizeDraft({
         ...clone(DEFAULT_DRAFT), sections, pinnedColumns: { number: true, status: true },
       }));
+      applyTheme('graphite');
     }, sections);
-    await scroll.evaluate(node => node.scrollIntoView({ block: 'center', inline: 'nearest' }));
+    await page.evaluate(() => window.scrollTo(0, 0));
     await otherScroll.evaluate(node => { node.scrollLeft = 75; });
 
     const geometry = field => field.evaluate(node => {
@@ -80,6 +81,27 @@ for (const engine of (process.env.QA_REPORT_SCROLL_BROWSERS || 'chromium').split
     };
 
     await clickClippedFromLeft();
+    const focusedCell = editor(0).locator('..');
+    const cellBox = await focusedCell.boundingBox();
+    const sampleX = Math.floor(cellBox.x + cellBox.width / 2);
+    const sampleY = Math.floor(cellBox.y);
+    const screenshot = await page.screenshot({ scale: 'css' });
+    const topEdgeRows = await page.evaluate(async ({ png, x, y }) => {
+      const bytes = Uint8Array.from(atob(png), byte => byte.charCodeAt(0));
+      const image = await createImageBitmap(new Blob([bytes], { type: 'image/png' }));
+      const canvas = new OffscreenCanvas(1, 4);
+      const context = canvas.getContext('2d');
+      context.drawImage(image, x, y, 1, 4, 0, 0, 1, 4);
+      image.close();
+      const pixels = context.getImageData(0, 0, 1, 4).data;
+      let accentRows = 0;
+      for (let offset = 0; offset < pixels.length; offset += 4) {
+        const [red, green, blue] = pixels.subarray(offset, offset + 3);
+        if (red > green + 100 && red > blue + 100) accentRows++;
+      }
+      return accentRows;
+    }, { png: screenshot.toString('base64'), x: sampleX, y: sampleY });
+    assert.equal(topEdgeRows, 1, 'The first row paints its 1px focus outline below the sticky header');
     await page.keyboard.insertText('Текст в ячейке');
     assert.equal(await editor(0).innerText(), 'Текст в ячейке');
     // A manual scroll can clip a cell that already owns focus.

@@ -57,13 +57,13 @@ test('handoff includes only selected content and escapes plain text in editor an
   const selected = { ...doc.remarks[1], text: '<script>text</script>', details: 'Шаги\nЕщё', severity: 'blocker', evidence: 'file' };
   const rows = remarks.selection([selected], references(doc), { files: false, context: false, assignee: 'Тест' }, () => assert.fail());
   assert.doesNotMatch(remarks.plain(rows), /Вход|Проверка|Замечание 0/);
-  assert.match(remarks.plain(rows), /Критичность — Блокирующая/);
+  assert.match(remarks.plain(rows), /Уровень — Блокирующий/);
   assert.match(remarks.plain(rows), /Исполнитель — Тест/);
   const section = remarks.asSection(rows, () => 'id', () => assert.fail());
   assert.equal(section.rows.length, 1);
   assert.equal(section.rows[0].status, 'НЕ ОК');
   assert.match(section.rows[0].cells.check, /&lt;script&gt;.*Шаги<br>Ещё/);
-  assert.match(section.rows[0].cells.check, /Критичность — Блокирующая/);
+  assert.match(section.rows[0].cells.check, /Уровень — Блокирующий/);
   const withFiles = remarks.selection([selected], references(doc), { context: true, files: true },
     () => [{ type: 'text/plain', dataUrl: 'data:text/plain;base64,YQ==', name: 'demo.txt' }]);
   const html = remarks.html(withFiles, 'Демо');

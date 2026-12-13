@@ -23,7 +23,7 @@
     <link rel="stylesheet" href="/ui-radius.css?v=1" />
     <link rel="stylesheet" href="/ui-kit.css?v=15" />
     <link rel="stylesheet" href="/popup-motion.css?v=1" />
-    <link rel="stylesheet" href="/remarks.css?v=15" />
+    <link rel="stylesheet" href="/remarks.css?v=16" />
   </head>
   <body class="qa-ui">
     <svg class="icon-sprite" aria-hidden="true">
@@ -412,7 +412,7 @@
                   <button id="resetReportStatusFilter" type="button" class="report-filter-clear" title="Сбросить фильтры статусов и меток" aria-label="Сбросить всё" disabled><svg class="ui-icon" aria-hidden="true"><use href="#icon-x"></use></svg><span>Сбросить всё</span></button>
                 </div>
                 <div class="report-filter-trailing"><span id="reportStatusFilterSummary" role="status" aria-live="polite" aria-atomic="true"></span>
-                  <button type="button" id="remarksShortcut" class="report-status-filter-trigger" data-rm="toggle" aria-controls="remarksPanel" aria-expanded="false" aria-label="Замечания"><svg class="ui-icon" aria-hidden="true"><use href="#icon-comment"></use></svg><b data-rm-count>0</b></button>
+                  <button type="button" id="remarksShortcut" class="report-status-filter-trigger" data-rm="open-wide" aria-controls="remarksPanel" aria-label="Открыть ленту замечаний на весь экран"><svg class="ui-icon" aria-hidden="true"><use href="#icon-comment"></use></svg><b data-rm-count>0</b></button>
                   <button type="button" id="selectionToggle" class="report-status-filter-trigger" title="Выделение строк" aria-label="Выделение строк" aria-pressed="false" aria-controls="selectionToolbar">
                     <span>Выбрать строки</span>
                   </button>
@@ -1622,14 +1622,14 @@
     </template>
 
     <script src="/share-exclusions.js?v=4"></script>
-    <script src="/remarks.js?v=5"></script>
-    <script src="/remarks-ui.js?v=10"></script>
+    <script src="/remarks.js?v=6"></script>
+    <script src="/remarks-ui.js?v=11"></script>
     <script src="/checklist-tags.js?v=17"></script>
     <script src="/jira-markup-import.js?v=15"></script>
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
     <script src="/checklist-numbering.js?v=4"></script>
-    <script src="/release-notes.js?v=275"></script>
+    <script src="/release-notes.js?v=276"></script>
     <script src="/jira-upload-client.js?v=1"></script>
     <script src="/jira-attachment-reuse.js?v=5"></script>
     <script src="/attachment-limits.js?v=1"></script>

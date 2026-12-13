@@ -530,11 +530,14 @@
     const currentRefs = () => model.references(report(), root.ChecklistNumbering, pointTitle);
 
     widget.innerHTML = `
-      <button type="button" class="rm-widget-title" data-rm="toggle" aria-controls="remarksPanel" aria-expanded="false">${icon("comment")}<span>Замечания</span>${icon("arrow-right")}<b data-rm-count></b></button>
-      <div class="rm-metrics"><button type="button" data-rm="new">Новые <b></b></button><button type="button" data-rm="free">Без привязки <b></b></button></div>
-      <div id="rmSeverityMetrics" class="rm-severity-metrics" role="group" aria-label="Замечания по критичности" hidden>
-        <div class="rm-severity-chart" aria-hidden="true">${severityLevels.map(([level]) => `<span data-severity="${level}" hidden></span>`).join("")}</div>
-        <div class="rm-metrics">${severityLevels.map(([level, label]) => `<button type="button" data-rm="severity" data-severity="${level}" hidden><span>${label}</span><b></b></button>`).join("")}</div>
+      <button type="button" class="summary-heading rm-widget-title" data-rm="toggle" aria-controls="remarksPanel" aria-expanded="false">${icon("comment")}<span>Замечания</span>${icon("arrow-right")}<b class="summary-total" data-rm-count></b></button>
+      <div class="summary-list rm-metrics">
+        <button type="button" class="summary-row" data-rm="new"><span class="summary-label">Новые</span><b class="summary-count"></b></button>
+        <button type="button" class="summary-row" data-rm="free"><span class="summary-label">Без привязки</span><b class="summary-count"></b></button>
+      </div>
+      <div id="rmSeverityMetrics" class="rm-severity-metrics" role="group" aria-label="Замечания по уровням" hidden>
+        <div class="summary-chart rm-severity-chart" aria-hidden="true">${severityLevels.map(([level]) => `<span data-severity="${level}" hidden></span>`).join("")}</div>
+        <div class="summary-list">${severityLevels.map(([level, label]) => `<button type="button" class="summary-row" data-rm="severity" data-severity="${level}" hidden><span class="summary-color" aria-hidden="true"></span><span class="summary-label">${label}</span><b class="summary-count"></b></button>`).join("")}</div>
       </div>
       ${button("add", "Новое замечание", "plus")}`;
     panel.innerHTML = `
@@ -614,7 +617,7 @@
         if (marker.matches("button")) marker.querySelector("b").textContent = count;
         else marker.style.flexGrow = count;
       }
-      shortcut.title = "Замечания · " + notes.length;
+      shortcut.title = shortcut.getAttribute("aria-label") + " · " + notes.length;
       host.layout();
     }
     function badge(key) {
@@ -635,7 +638,7 @@
     function renderList() {
       const list = filtered();
       const scope = $("rmScope");
-      const label = filters.severity ? "Критичность · " + severities[filters.severity]
+      const label = filters.severity ? "Уровень · " + severities[filters.severity]
         : filters.ref ? refs.get(filters.ref)?.label : states[filters.state];
       scope.hidden = !label || (!filters.severity && !filters.ref && filters.state === "new");
       scope.firstElementChild.textContent = label || "";
@@ -661,7 +664,7 @@
             ${info.name ? '<span>' + esc(info.name) + '</span>' : ""}</button>
           <span class="rm-meta"><span data-state="${item.state}">${states[item.state]}</span>
           <button type="button" class="rm-severity-chip" data-rm="severity" data-severity="${severity}"
-            aria-label="Критичность · ${severities[severity]}" title="Показать замечания этой критичности">${severities[severity]}</button>
+            aria-label="Уровень · ${severities[severity]}" title="Показать замечания этого уровня">${severities[severity]}</button>
           ${item.assignee ? "<span>" + esc(item.assignee) + "</span>" : ""}${/\bcell-(?:image|file)\b/.test(item.evidence) ? icon("paperclip") : ""}
           ${Number.isFinite(date.getTime()) ? '<time title="' + esc(date.toLocaleString("ru-RU")) + '">' + time.format(date) + "</time>" : ""}</span></div></article>`;
       }).join("") || `<div class="rm-empty">${icon("comment")}<strong>${items().length ? "Ничего не найдено" : "Замечаний пока нет"}</strong>
@@ -802,7 +805,6 @@
       const wasOpen = panelOpen;
       panelOpen = true; workspace.classList.add("rm-open");
       panel.hidden = false;
-      shortcut.setAttribute("aria-expanded", "true");
       widget.querySelector("button").setAttribute("aria-expanded", "true");
       refs = currentRefs();
       layout(); renderList();
@@ -823,7 +825,6 @@
       if (!panelOpen) return;
       panelOpen = false; panel.hidden = true; panel.classList.remove("rm-wide");
       workspace.classList.remove("rm-open"); toggleHighlight("");
-      shortcut.setAttribute("aria-expanded", "false");
       widget.querySelector("button").setAttribute("aria-expanded", "false");
       layout();
       if (restore) (origin?.getClientRects().length ? origin : shortcut).focus({ preventScroll: true });
@@ -943,7 +944,7 @@
       value.extra = editing.fields.custom.flatMap(field => html.has(field.id)
         ? [{ id: field.id, title: field.title, text: fieldText(html.get(field.id)) }] : []);
       value.state = detailInput("Статус").value;
-      value.severity = normalizeSeverity(detailInput("Критичность").value);
+      value.severity = normalizeSeverity(detailInput("Уровень").value);
       value.ref = $("rmEditRef").value;
       return value;
     }
@@ -954,7 +955,7 @@
       return detailInput("text").value.trim() !== item.text ||
         detailInput("assignee").value.trim() !== item.assignee ||
         detailInput("Статус").value !== item.state || $("rmEditRef").value !== item.ref ||
-        detailInput("Критичность").value !== normalizeSeverity(item.severity) ||
+        detailInput("Уровень").value !== normalizeSeverity(item.severity) ||
         [...editing.histories].some(([editor, history]) => host.cleanEditor(editor) !== history.initial);
     }
 
@@ -1031,7 +1032,7 @@
             <div class="rm-field rm-field-editor rm-title-field"><label for="rmRemarkTitle">Заголовок</label>
               <textarea name="text" id="rmRemarkTitle" rows="1" maxlength="20000" placeholder="Что нужно исправить?">${esc(item.text)}</textarea>
               ${fields.description || steps ? "" : '<div class="rm-title-actions">' + voiceTools() + '</div>'}</div>
-            ${field("Критичность", select("Критичность",
+            ${field("Уровень", select("Уровень",
               severityLevels.map(([id, name]) => option(id, name, normalizeSeverity(item.severity))).join("")))}
           </div>
           ${switchable ? `<div class="rm-context-editor">
@@ -1067,7 +1068,7 @@
       panel.classList.toggle("rm-create-mode", isNew);
       setRef(item.ref, $("rmEditRef"));
       enhanceSelect(detailInput("Статус"));
-      enhanceSelect(detailInput("Критичность"));
+      enhanceSelect(detailInput("Уровень"));
       mountEditors(item, files, rich);
       updateDetailReference();
       markSelected();
@@ -1227,6 +1228,14 @@
         case "toggle":
           if (!panelOpen) open(el);
           else if (await allowLeavingDetail()) close();
+          break;
+        case "open-wide":
+          panel.classList.add("rm-wide");
+          if (!panelOpen) open(el);
+          else {
+            layout();
+            feed.focus({ preventScroll: true });
+          }
           break;
         case "close": if (await allowLeavingDetail()) close(); break;
         case "detail-close": await dismissDetail(); break;

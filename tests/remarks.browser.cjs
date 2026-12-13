@@ -178,11 +178,11 @@ async function main() {
     assert.equal(await value(), '');
     await detail.locator('[name="text"]').fill('На демо обрезался заголовок');
     await detail.locator('[name="details"]').fill('При увеличенном размере текста');
-    const severityControl = detail.getByRole('combobox', { name: 'Критичность' });
-    assert.match(await severityControl.innerText(), /Средняя/);
+    const severityControl = detail.getByRole('combobox', { name: 'Уровень' });
+    assert.match(await severityControl.innerText(), /Средний/);
     await severityControl.click();
-    await page.locator('#rmChoiceList').getByRole('option', { name: 'Критическая', exact: true }).click();
-    assert.equal(await detail.locator('[name="Критичность"]').inputValue(), 'critical');
+    await page.locator('#rmChoiceList').getByRole('option', { name: 'Критический', exact: true }).click();
+    assert.equal(await detail.locator('[name="Уровень"]').inputValue(), 'critical');
     assert.equal(await page.locator('#reportWorkspace').evaluate(node => getComputedStyle(node, '::before').backdropFilter), 'blur(4px)');
     const [expectedBounds, actualBounds] = await Promise.all([
       detail.locator('[name="expected"]').boundingBox(), detail.locator('[name="actual"]').boundingBox(),
@@ -370,9 +370,31 @@ async function main() {
     assert.equal(await breakdown.locator('button[data-severity="medium"] b').innerText(), '3');
     assert.equal(await breakdown.locator('button[data-severity="blocker"]').isHidden(), true);
     await capture('widget-severity');
-    await breakdown.getByRole('button', { name: 'Критическая 1' }).click();
-    assert.match(await page.locator('#rmScope').innerText(), /Критичность · Критическая/);
+    assert.deepEqual(await page.locator('#remarksRail').evaluate(rail => {
+      const compare = (first, second, props) => {
+        const a = getComputedStyle(rail.querySelector(first));
+        const b = getComputedStyle(rail.querySelector(second));
+        return props.every(prop => a[prop] === b[prop]);
+      };
+      const font = ['fontFamily', 'fontSize', 'fontWeight', 'letterSpacing'];
+      return [
+        compare('#reportSummaryHeading', '.rm-widget-title', font),
+        compare('.summary-card .summary-label', '#remarksWidget .summary-label', font),
+        compare('.summary-card .summary-count', '#remarksWidget .summary-count', font),
+        compare('#summaryChart', '.rm-severity-chart', ['height', 'borderRadius', 'columnGap']),
+      ];
+    }), [true, true, true, true]);
+    await breakdown.getByRole('button', { name: 'Критический 1' }).click();
+    assert.match(await page.locator('#rmScope').innerText(), /Уровень · Критический/);
     assert.equal(await page.locator('.rm-entry').count(), 1);
+    assert.equal(await page.locator('#reportWorkspace.rm-overlay').count(), 0);
+    await page.getByRole('button', { name: 'Открыть ленту замечаний на весь экран' }).click();
+    await page.locator('#reportWorkspace.rm-overlay #remarksPanel.rm-wide').waitFor();
+    assert.match(await page.locator('#rmScope').innerText(), /Уровень · Критический/);
+    assert.equal(await page.locator('.rm-entry').count(), 1);
+    assert.equal(await page.locator('#rmFeed').evaluate(feed => document.activeElement === feed), true);
+    await page.getByRole('button', { name: 'Вернуться к чек-листу' }).click();
+    assert.equal(await page.locator('#reportWorkspace.rm-overlay').count(), 0);
     await page.locator('#rmScope').click();
     assert.equal(await page.locator('.rm-entry').count(), 4);
 
@@ -384,7 +406,7 @@ async function main() {
     await criticalRemark.locator('[data-state]').click();
     assert.equal(await detail.locator('[name="text"]').inputValue(), 'На демо обрезался заголовок');
     await detail.getByRole('button', { name: 'Закрыть карточку' }).click();
-    await criticalRemark.getByRole('button', { name: 'Критичность · Критическая' }).click();
+    await criticalRemark.getByRole('button', { name: 'Уровень · Критический' }).click();
     assert.equal(await detail.isHidden(), true);
     assert.equal(await page.locator('.rm-entry').count(), 1);
     await page.locator('#rmScope').click();
@@ -494,7 +516,7 @@ async function main() {
     await page.setViewportSize({ width: 390, height: 844 });
     await capture('mobile');
     await page.click('#remarksShortcut');
-    await page.locator('#rmFeed').waitFor();
+    await page.locator('#reportWorkspace.rm-overlay #remarksPanel.rm-wide #rmFeed').waitFor();
     await page.waitForFunction(() => !document.querySelector('#remarksPanel').getAnimations().length);
     await capture('narrow');
     await page.evaluate(() => {
@@ -624,7 +646,7 @@ async function main() {
     await page.click('[data-rm="close"]');
     await page.evaluate(() => setFocusMode(true));
     await page.click('#remarksShortcut');
-    await page.waitForSelector('#rmFeed');
+    await page.locator('#reportWorkspace.rm-overlay #remarksPanel.rm-wide #rmFeed').waitFor();
     await page.evaluate(() => setFocusMode(false));
     // Stop at the real scope picker. Only fixture connections are available.
     await page.route(origin + '/api/jira/connections', route => route.fulfill({

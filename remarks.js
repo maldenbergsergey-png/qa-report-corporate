@@ -3,7 +3,7 @@
   "use strict";
   const states = { new: "Новое", sent: "На доработке", fixed: "На ретесте", closed: "Закрыто" };
   const severities = {
-    blocker: "Блокирующая", critical: "Критическая", high: "Высокая", medium: "Средняя", low: "Низкая",
+    blocker: "Блокирующий", critical: "Критический", high: "Высокий", medium: "Средний", low: "Низкий",
   };
   const defaultSeverity = "medium";
   const bugFields = { steps: "Шаги воспроизведения", expected: "Ожидаемый результат", actual: "Фактический результат" };
@@ -118,7 +118,7 @@
       { id: "details", label: item.text, text: [item.text, item.details].filter(Boolean).join("\n"),
         files: item.files.filter(file => !knownFields.has(file.field)) },
       ...fields.filter(field => field.visible),
-      { text: ["Критичность — " + severities[normalizeSeverity(item.severity)], item.context,
+      { text: ["Уровень — " + severities[normalizeSeverity(item.severity)], item.context,
         item.assignee && "Исполнитель — " + item.assignee].filter(Boolean).join("\n"), files: [] },
     ].filter(part => part.text || part.files.length);
   }

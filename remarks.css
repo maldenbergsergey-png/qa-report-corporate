@@ -71,7 +71,6 @@ button.rm-badge:hover { background: var(--rm-tint); color: var(--rm-accent); }
 .focus-mode #remarksShortcut, .rm-open #remarksShortcut { display: inline-flex; align-items: center; gap: 6px; }
 #remarksPanel {
   display: flex; flex-direction: column; min-height: 0; overflow: hidden;
-  max-height: calc(100dvh - var(--rm-feed-top, var(--summary-sticky-top, 72px)) - 12px);
   border: 1px solid color-mix(in srgb, var(--line) 92%, var(--ink));
   border-radius: var(--radius-dialog);
   background: linear-gradient(135deg, color-mix(in srgb, var(--rm-accent) 7%, transparent),transparent 30%),
@@ -85,6 +84,7 @@ button.rm-badge:hover { background: var(--rm-tint); color: var(--rm-accent); }
   position: fixed;
   z-index: 75;
   top: var(--rm-feed-top);
+  bottom: 12px;
   left: var(--rm-feed-left);
   width: var(--rm-feed-width);
 }

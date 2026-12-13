@@ -253,17 +253,18 @@ async function main() {
     const shortLayout = await page.evaluate(() => {
       const panel = document.querySelector('#remarksPanel'), feed = document.querySelector('#rmFeed');
       const report = document.querySelector('#reportWorkspace > .report-card'), workspace = report.parentElement;
-      const bottomGap = panel.getBoundingClientRect().bottom - feed.lastElementChild.getBoundingClientRect().bottom;
-      return { contentSized: bottomGap >= 0 && bottomGap <= 18 && feed.scrollHeight <= feed.clientHeight + 1,
+      const bottomGap = innerHeight - panel.getBoundingClientRect().bottom;
+      return { fillsRail: Math.abs(bottomGap - 12) <= 1,
+        shortListFits: feed.scrollHeight <= feed.clientHeight + 1,
         noExtraScroll: workspace.offsetHeight <= report.offsetHeight + 1 };
     });
-    assert.deepEqual(shortLayout, { contentSized: true, noExtraScroll: true });
+    assert.deepEqual(shortLayout, { fillsRail: true, shortListFits: true, noExtraScroll: true });
     await page.evaluate(() => scrollTo(0, document.documentElement.scrollHeight));
     await page.waitForFunction(() => {
       const panel = document.querySelector('#remarksPanel').getBoundingClientRect();
       const topbar = document.querySelector('.topbar').getBoundingClientRect();
       const toggle = document.querySelector('#reportHeaderToggle').getBoundingClientRect();
-      return panel.top >= Math.max(topbar.bottom, toggle.bottom) + 3 && panel.bottom <= innerHeight - 8;
+      return panel.top >= Math.max(topbar.bottom, toggle.bottom) + 3 && Math.abs(innerHeight - panel.bottom - 12) <= 1;
     });
     await capture('feed-at-page-bottom');
     await page.evaluate(() => scrollTo(0, 0));

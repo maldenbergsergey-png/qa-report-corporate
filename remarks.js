@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
   const states = { new: "Новое", sent: "На доработке", fixed: "На ретесте", closed: "Закрыто" };
-  const bugFields = { steps: "Шаги воспроизведения", actual: "Фактический результат", expected: "Ожидаемый результат" };
+  const bugFields = { steps: "Шаги воспроизведения", expected: "Ожидаемый результат", actual: "Фактический результат" };
   const fieldTexts = value => Object.fromEntries(Object.keys(bugFields).flatMap(key =>
     clean(value[key]).trim() ? [[key, value[key]]] : []));
   const escape = text => String(text ?? "").replace(/[&<>"']/g, key => ({
@@ -87,13 +87,14 @@
 
   // Always use an allowlist here. No raw document, link credentials, unselected
   // rows, unrelated attachments or local publication metadata leave the board.
-  function selection(items, refs, { context, files, assignee }, readFiles) {
+  function selection(items, refs, { context, files, assignee }, readFiles, readContent = () => new Map()) {
     return items.map(item => {
       const ref = refs.get(item.ref);
       return {
         text: item.text, details: item.details, ...fieldTexts(item), assignee: assignee || item.assignee,
         extra: extraFields(item), context: context && ref ? (ref.row ? ref.section.title + " / " : "") + ref.label : "",
         files: files && item.evidence ? readFiles(item.evidence) : [],
+        rich: item.evidence ? readContent(item.evidence, files) : new Map(),
       };
     });
   }
@@ -102,11 +103,13 @@
     const definitions = [...Object.entries(bugFields).map(([id, title]) => ({ id, title, text: item[id] })), ...extraFields(item)];
     const fields = definitions.map(field => {
       const files = item.files.filter(file => file.field === field.id);
-      return { text: [field.title, field.text].filter(Boolean).join("\n"), files, visible: Boolean(field.text) || files.length };
+      return { id: field.id, label: field.title, text: [field.title, field.text].filter(Boolean).join("\n"), files,
+        visible: Boolean(field.text) || files.length || item.rich?.has(field.id) };
     });
     const knownFields = new Set(definitions.map(field => field.id));
     return [
-      { text: [item.text, item.details].filter(Boolean).join("\n"), files: item.files.filter(file => !knownFields.has(file.field)) },
+      { id: "details", label: item.text, text: [item.text, item.details].filter(Boolean).join("\n"),
+        files: item.files.filter(file => !knownFields.has(file.field)) },
       ...fields.filter(field => field.visible),
       { text: [item.context, item.assignee && "Исполнитель — " + item.assignee].filter(Boolean).join("\n"), files: [] },
     ].filter(part => part.text || part.files.length);
@@ -121,7 +124,11 @@
       columns: [{ id: "check", title: "Замечание", width: 520 }],
       rows: items.map(item => ({
         id: uuid(), status: "НЕ ОК",
-        cells: { check: parts(item).map(part => escape(part.text).replace(/\r?\n/g, "<br>") + part.files.map(renderFile).join("")).join("<br><br>") },
+        cells: { check: parts(item).map(part => {
+          const rich = item.rich?.get(part.id);
+          return rich ? "<p>" + escape(part.label) + "</p>" + rich
+            : escape(part.text).replace(/\r?\n/g, "<br>") + part.files.map(renderFile).join("");
+        }).join("<br><br>") },
       })),
     };
   }

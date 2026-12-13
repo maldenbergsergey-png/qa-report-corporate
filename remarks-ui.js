@@ -2,7 +2,7 @@
 (function (root) {
   "use strict";
   const model = root.QaRemarks;
-  const { escape: esc, states, refKey, bugFields, fieldTexts, extraFields, isEvidenceField } = model;
+  const { escape: esc, states, refKey, bugFields, extraFields, isEvidenceField } = model;
   const icon = (name, className = "") => `<svg class="ui-icon${className ? " " + className : ""}" aria-hidden="true"><use href="#icon-${name}"></use></svg>`;
   const tool = (action, name, label, extra = "") =>
     `<button type="button" class="rm-icon ${extra}" data-rm="${action}" title="${esc(label)}" aria-label="${esc(label)}">${icon(name)}</button>`;
@@ -15,12 +15,10 @@
   const fileInput = '<input type="file" multiple hidden data-remark-files>';
   const uuid = () => crypto.randomUUID();
   const fileMarkup = file => root.QaReportAttachments.render(file);
-  const renderEvidence = files => files.map(file => isEvidenceField(file.field)
-    ? '<div data-remark-field="' + file.field + '">' + fileMarkup(file) + '</div>' : fileMarkup(file)).join("");
   const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
   const resetFilters = () => ({ ref: null, state: "", search: "", order: "list" });
 
-  // Never mount markup supplied by a document. Only reconstruct local evidence.
+  // Extract attachment metadata without mounting the source document.
   function evidence(html) {
     const template = document.createElement("template");
     template.innerHTML = html;
@@ -33,6 +31,29 @@
         size: Number(node.dataset.fileSize) || 0, dataUrl,
         field: node.closest("[data-remark-field]")?.dataset.remarkField || "details" };
     }).filter(Boolean);
+  }
+
+  const safeEditorHtml = html => root.QaReportFile.sanitize(html, { localEditor: true });
+  const remarkField = key => key === "details" || isEvidenceField(key);
+
+  function richContent(html, includeFiles = true) {
+    const template = document.createElement("template");
+    template.innerHTML = html;
+    const fields = new Map();
+    for (const block of template.content.children) {
+      const name = block.dataset.remarkField;
+      if (!block.hasAttribute("data-remark-content") || !remarkField(name)) continue;
+      if (!includeFiles) {
+        block.querySelectorAll(".cell-image, .cell-file, img").forEach(node => node.remove());
+        if (!block.textContent.trim() && !block.querySelector("pre.cell-code-block")) continue;
+      }
+      fields.set(name, safeEditorHtml(block.innerHTML));
+    }
+    return fields;
+  }
+
+  function textMarkup(value) {
+    return esc(value).replace(/\r?\n/g, "<br>");
   }
 
   function pointTitle(html) {
@@ -285,7 +306,8 @@
       trigger.setAttribute("aria-label", phase === "recording" ? "Остановить диктовку" : "Начать диктовку");
       trigger.title = trigger.getAttribute("aria-label");
       trigger.disabled = busy && phase !== "recording";
-      field.readOnly = busy;
+      if (field.matches(".rm-rich-editor")) field.contentEditable = String(!busy);
+      else field.readOnly = busy;
       field.closest(".rm-field-editor").classList.toggle("rm-recording", phase === "recording");
       if (!busy) {
         active = null;
@@ -310,6 +332,10 @@
       host.cancelEditorVoice();
       const group = trigger.closest("[data-voice-group]");
       const current = active = { trigger, group, field };
+      const rich = field.matches(".rm-rich-editor");
+      const selection = window.getSelection();
+      const range = rich && selection?.rangeCount && field.contains(selection.anchorNode) && field.contains(selection.focusNode)
+        ? selection.getRangeAt(0).cloneRange() : null;
       const start = field.selectionStart, end = field.selectionEnd;
       const time = group.querySelector("time");
       const bars = [...group.querySelectorAll(".rm-voice-wave i")];
@@ -320,6 +346,19 @@
       current.voice = new root.QaReportVoiceInput.VoiceInput({
         onText(text) {
           if (!isCurrent() || !field.isConnected) return;
+          if (rich) {
+            const value = field.textContent;
+            if (value.length + text.length > 20000) throw new Error("Текст слишком длинный. Сократите описание и повторите диктовку.");
+            const prefix = range ? (() => {
+              const left = document.createRange();
+              left.selectNodeContents(field);
+              left.setEnd(range.startContainer, range.startOffset);
+              return left.toString();
+            })() : value;
+            field.contentEditable = "true";
+            host.insertVoiceText(field, (prefix && !/\s$/.test(prefix) ? " " : "") + text.trim(), range);
+            return;
+          }
           const before = field.value.slice(0, start), after = field.value.slice(end);
           const leading = before && !/\s$/.test(before) ? " " : "";
           const trailing = after && !/^\s/.test(after) ? " " : "";
@@ -419,14 +458,14 @@
       host.settingsChanged();
     });
 
-    function forRemark(item, files) {
+    function forRemark(item, files, rich) {
       const config = load();
       const saved = extraFields(item), savedById = new Map(saved.map(field => [field.id, field]));
       const ids = new Set(config.custom.map(field => field.id));
-      const stored = id => Boolean(item[id] || files.some(file => file.field === id));
+      const stored = id => Boolean(item[id] || rich.has(id) || files.some(file => file.field === id));
       return {
         description: config.enabled.details || stored("details"),
-        bugFields: Object.entries(bugFields).filter(([id]) => config.enabled[id] || stored(id)),
+        bugFields: ["steps", "expected", "actual"].filter(id => config.enabled[id] || stored(id)).map(id => [id, bugFields[id]]),
         custom: [...config.custom.map(field => ({ ...field, text: savedById.get(field.id)?.text || "" })),
           ...saved.filter(field => !ids.has(field.id))],
       };
@@ -514,10 +553,6 @@
       trigger.title = [info.type, info.name].filter(Boolean).join(" · ");
       trigger.setAttribute("aria-label", "Привязка замечания · " + trigger.title);
     }
-    function renderFiles(container, files) {
-      container.querySelector(".rm-files").innerHTML = files.map(file =>
-        `<div class="rm-file" data-file-id="${esc(file.id)}"><a href="${esc(file.dataUrl)}" download="${esc(file.name)}" title="${esc(file.name)}">${file.type.startsWith("image/") ? '<img alt="" src="' + esc(file.dataUrl) + '">' : icon("paperclip")}<span>${esc(file.name)}</span></a>${tool("remove", "x", "Убрать файл")}</div>`).join("");
-    }
     function toggleHighlight(key) {
       for (const highlighted of workspace.querySelectorAll(".rm-linked")) highlighted.classList.remove("rm-linked");
       const ref = refs.get(key);
@@ -588,7 +623,7 @@
             aria-label="${esc(target)}" title="${esc(target)}">${icon(info.symbol)}<strong>${esc(info.type)}</strong>
             ${info.name ? '<span>' + esc(info.name) + '</span>' : ""}</button>
           <span class="rm-meta"><span data-state="${item.state}">${states[item.state]}</span>
-          ${item.assignee ? "<span>" + esc(item.assignee) + "</span>" : ""}${item.evidence ? icon("paperclip") : ""}
+          ${item.assignee ? "<span>" + esc(item.assignee) + "</span>" : ""}${/\bcell-(?:image|file)\b/.test(item.evidence) ? icon("paperclip") : ""}
           ${Number.isFinite(date.getTime()) ? '<time title="' + esc(date.toLocaleString("ru-RU")) + '">' + time.format(date) + "</time>" : ""}</span></div></article>`;
       }).join("") || `<div class="rm-empty">${icon("comment")}<strong>${items().length ? "Ничего не найдено" : "Замечаний пока нет"}</strong>
         ${items().length ? button("all", "Показать все") : "Запишите замечание здесь или добавьте его через меню пункта."}</div>`;
@@ -712,32 +747,96 @@
       }
     }
 
-    function fieldEditor(name, title, value, placeholder = "") {
+    function fieldEditor(name, title, placeholder = "", { dictation = false, contextTab = false, hidden = false } = {}) {
       const id = "rmField-" + name;
-      return '<div class="rm-field rm-field-editor" data-detail-field="' + name + '">' +
-        '<label for="' + id + '">' + esc(title) + '</label>' +
-        '<textarea id="' + id + '" name="' + name + '" maxlength="20000" rows="' + (name === "details" ? 4 : 2) +
-        '" placeholder="' + esc(placeholder) + '">' + esc(value) + '</textarea>' +
-        '<div class="rm-files"></div><div class="rm-field-tools">' +
-        fileInput + tool("attach", "paperclip", "Прикрепить файл · " + title) +
-        (name === "details" ? voiceTools() : "") + '</div></div>';
+      return `<div class="rm-field rm-field-editor${contextTab ? " rm-context-field" : ""}" data-detail-field="${name}"${hidden ? " hidden" : ""}>
+        <div class="rm-field-heading"><span id="${id}-label"${contextTab ? ' class="pwa-sr-only"' : ""}>${esc(title)}</span>
+          <div class="rm-field-actions">${dictation ? voiceTools() : ""}
+            ${fileInput}${tool("snippet", "code", "Вставить сниппет · " + title)}
+            ${tool("attach", "paperclip", "Прикрепить файл · " + title)}
+          </div>
+        </div>
+        <div id="${id}" name="${name}" class="cell-editor rm-rich-editor" contenteditable="true"
+          role="textbox" aria-multiline="true" aria-labelledby="${id}-label" data-placeholder="${esc(placeholder)}"></div>
+      </div>`;
     }
 
-    function renderDetailFiles() {
-      for (const field of detail.querySelectorAll("[data-detail-field]")) {
-        renderFiles(field, editing.files.filter(file => file.field === field.dataset.detailField));
+    function fieldText(html) {
+      const template = document.createElement("template");
+      template.innerHTML = html;
+      template.content.querySelectorAll(".cell-file, .cell-image, img").forEach(node => node.remove());
+      return host.editorText(template.innerHTML);
+    }
+
+    function mountEditors(item, files, rich) {
+      const custom = new Map(editing.fields.custom.map(field => [field.id, field.text]));
+      for (const editor of detail.querySelectorAll(".rm-rich-editor")) {
+        const key = editor.getAttribute("name");
+        const html = rich.get(key) ?? (textMarkup(custom.get(key) ?? item[key]) +
+          files.filter(file => file.field === key).map(fileMarkup).join(""));
+        editor.innerHTML = safeEditorHtml(html);
+        host.enhanceEditor(editor);
+        const value = host.cleanEditor(editor);
+        updatePlaceholder(editor);
+        editing.histories.set(editor, { initial: value, undo: [value], redo: [], lastType: "", lastTime: 0 });
       }
     }
 
-    function readDetail() {
+    function updatePlaceholder(editor) {
+      editor.toggleAttribute("data-empty", !editor.textContent.trim() && !editor.querySelector(".cell-image, .cell-file, .cell-code-block"));
+    }
+
+    function checkpoint(editor, type) {
+      updatePlaceholder(editor);
+      const history = editing?.histories.get(editor);
+      if (!history) return;
+      const value = host.cleanEditor(editor);
+      if (value === history.undo.at(-1)) return;
+      const now = performance.now();
+      const typing = ["insertText", "deleteContentBackward", "deleteContentForward"].includes(type);
+      if (typing && history.lastType === type && now - history.lastTime < 450 && history.undo.length > 1) history.undo.pop();
+      history.undo.push(value);
+      if (history.undo.length > 18) history.undo.shift();
+      history.redo.length = 0;
+      history.lastType = type;
+      history.lastTime = now;
+    }
+
+    function editorHistory(editor, redo) {
+      const history = editing?.histories.get(editor);
+      if (!history) return;
+      checkpoint(editor, "");
+      if (redo && history.redo.length) history.undo.push(history.redo.pop());
+      else if (!redo && history.undo.length > 1) history.redo.push(history.undo.pop());
+      else return;
+      editor.innerHTML = history.undo.at(-1);
+      host.enhanceEditor(editor);
+      updatePlaceholder(editor);
+      editor.focus({ preventScroll: true });
+      const selection = window.getSelection(), caret = document.createRange();
+      caret.selectNodeContents(editor);
+      caret.collapse(false);
+      selection.removeAllRanges();
+      selection.addRange(caret);
+      history.lastType = "";
+      detail.querySelector(".rm-saved").textContent = "";
+    }
+
+    function readEditors() {
+      const html = new Map();
+      for (const editor of detail.querySelectorAll(".rm-rich-editor")) {
+        const content = host.cleanEditor(editor);
+        if (fieldText(content) || /\bcell-(?:image|file|code-block)\b/.test(content)) html.set(editor.getAttribute("name"), content);
+      }
+      return html;
+    }
+
+    function readDetail(html = readEditors()) {
       const value = {};
-      for (const name of ["text", "details", "assignee", ...Object.keys(bugFields)]) {
-        value[name] = detailInput(name)?.value.trim() || "";
-      }
-      value.extra = editing.fields.custom.flatMap(field => {
-        const text = detailInput(field.id).value.trim();
-        return text || editing.files.some(file => file.field === field.id) ? [{ id: field.id, title: field.title, text }] : [];
-      });
+      for (const name of ["text", "assignee"]) value[name] = detailInput(name).value.trim();
+      for (const name of ["details", ...Object.keys(bugFields)]) value[name] = fieldText(html.get(name) || "");
+      value.extra = editing.fields.custom.flatMap(field => html.has(field.id)
+        ? [{ id: field.id, title: field.title, text: fieldText(html.get(field.id)) }] : []);
       value.state = detailInput("Статус").value;
       value.ref = $("rmEditRef").value;
       return value;
@@ -745,11 +844,11 @@
 
     function hasDetailChanges() {
       if (!editing) return false;
-      const value = readDetail();
-      return Object.keys(value).some(name => name !== "extra" && value[name] !== (editing.item[name] || "")) ||
-        JSON.stringify(value.extra) !== JSON.stringify(extraFields(editing.item)) ||
-        editing.files.length !== editing.savedFiles.length ||
-        editing.files.some((file, index) => file.id !== editing.savedFiles[index]?.id);
+      const { item } = editing;
+      return detailInput("text").value.trim() !== item.text ||
+        detailInput("assignee").value.trim() !== item.assignee ||
+        detailInput("Статус").value !== item.state || $("rmEditRef").value !== item.ref ||
+        [...editing.histories].some(([editor, history]) => host.cleanEditor(editor) !== history.initial);
     }
 
     async function allowLeavingDetail() {
@@ -772,7 +871,7 @@
       editing = null;
       detail.hidden = true;
       detail.replaceChildren();
-      panel.classList.remove("rm-split");
+      panel.classList.remove("rm-split", "rm-create-mode");
       markSelected();
       layout();
       if (restore) (feed.querySelector('[data-id="' + CSS.escape(selectedId) + '"] .rm-body') || feed).focus({ preventScroll: true });
@@ -803,35 +902,47 @@
       host.flush();
       refs = currentRefs();
       const files = evidence(item.evidence).map(file => ({
-        ...file, field: isEvidenceField(file.field) ? file.field : "details",
+        ...file, field: remarkField(file.field) ? file.field : "details",
       }));
-      const fields = fieldSettings.forRemark(item, files);
-      editing = { item, files, fields, isNew, pendingFiles: 0, savedFiles: files.slice() };
-      const expandedFields = Boolean(Object.keys(fieldTexts(item)).length || files.some(file => Object.hasOwn(bugFields, file.field)));
+      const rich = richContent(item.evidence);
+      const fields = fieldSettings.forRemark(item, files, rich);
+      editing = { item, fields, isNew, pendingFiles: 0, histories: new Map() };
+      const steps = fields.bugFields.some(([key]) => key === "steps");
+      const results = fields.bugFields.filter(([key]) => key !== "steps");
+      const switchable = fields.description && steps;
+      const activeTab = switchable && !item.details && !rich.has("details") && (item.steps || rich.has("steps")) ? "steps" : "details";
       detail.innerHTML = `<div class="rm-head rm-detail-head">
           ${tool("detail-close", compactDetails.matches ? "arrow-left" : "x", compactDetails.matches ? "К ленте замечаний" : "Закрыть карточку", "rm-detail-close")}
           <h2 id="rmDetailsTitle" tabindex="-1">${isNew ? "Новое замечание" : "Замечание"}</h2>
+          <div class="rm-detail-binding">
+            ${bindingButton("rmEditRef", "field-select-trigger")}
+            ${tool("detail-jump", "external", "Открыть проверку в чек-листе")}
+          </div>
         </div>
         <div class="rm-detail-body">
-          <div class="rm-field rm-field-editor"><label for="rmRemarkTitle">Заголовок</label>
-            <textarea name="text" id="rmRemarkTitle" rows="2" maxlength="20000" placeholder="Что нужно исправить?">${esc(item.text)}</textarea>
-            ${fields.description ? "" : '<div class="rm-field-tools">' + voiceTools() + '</div>'}</div>
-          <div class="rm-detail-context">
-            <div class="rm-field"><span>Привязка к чек-листу</span>
-              <div class="rm-detail-binding">
-                ${bindingButton("rmEditRef", "field-select-trigger")}
-                ${tool("detail-jump", "external", "Открыть проверку в чек-листе")}
-              </div>
+          <div class="rm-field rm-field-editor rm-title-field"><label for="rmRemarkTitle">Заголовок</label>
+            <textarea name="text" id="rmRemarkTitle" rows="1" maxlength="20000" placeholder="Что нужно исправить?">${esc(item.text)}</textarea>
+            ${fields.description || steps ? "" : '<div class="rm-title-actions">' + voiceTools() + '</div>'}</div>
+          ${switchable ? `<div class="rm-context-editor">
+            <div class="rm-context-tabs" role="group" aria-label="Описание и шаги">
+              <button type="button" data-rm="context-tab" value="details" aria-pressed="${activeTab === "details"}" aria-controls="rmField-details">Описание</button>
+              <button type="button" data-rm="context-tab" value="steps" aria-pressed="${activeTab === "steps"}" aria-controls="rmField-steps" aria-label="Шаги воспроизведения"><span>Шаги</span><span class="rm-steps-full"> воспроизведения</span></button>
             </div>
-            ${field("Статус", select("Статус", Object.entries(states).map(([id, name]) => option(id, name, item.state)).join("")))}
-          </div>
-          ${fields.description ? fieldEditor("details", "Описание", item.details, "Опишите проблему или надиктуйте её…") : ""}
-          ${fields.bugFields.length ? `<details class="rm-bug-fields"${expandedFields ? " open" : ""}>
-            <summary>Шаги и результаты ${icon("chevron-down")}</summary>
-            <div>${fields.bugFields.map(([key, title]) => fieldEditor(key, title, item[key] || "")).join("")}</div>
-          </details>` : ""}
-          ${fields.custom.map(field => fieldEditor(field.id, field.title, field.text)).join("")}
-          ${field("Исполнитель", '<input name="assignee" maxlength="150" placeholder="Имя" value="' + esc(item.assignee) + '">')}
+            ${fieldEditor("details", "Описание", "Опишите проблему или надиктуйте её…", { dictation: true, contextTab: true, hidden: activeTab !== "details" })}
+            ${fieldEditor("steps", bugFields.steps, "Как воспроизвести проблему?", { dictation: true, contextTab: true, hidden: activeTab !== "steps" })}
+          </div>` : fields.description
+            ? fieldEditor("details", "Описание", "Опишите проблему или надиктуйте её…", { dictation: true })
+            : steps ? fieldEditor("steps", bugFields.steps, "Как воспроизвести проблему?", { dictation: true }) : ""}
+          ${results.length ? `<div class="rm-results-grid">${results.map(([key, title]) =>
+            fieldEditor(key, title, key === "expected" ? "Что должно произойти?" : "Что происходит?")).join("")}</div>` : ""}
+          <details class="rm-secondary">
+            <summary>Дополнительно ${icon("chevron-down")}</summary>
+            <div class="rm-secondary-fields">
+              ${field("Статус", select("Статус", Object.entries(states).map(([id, name]) => option(id, name, item.state)).join("")))}
+              ${field("Исполнитель", '<input name="assignee" maxlength="150" placeholder="Имя" value="' + esc(item.assignee) + '">')}
+              ${fields.custom.map(field => fieldEditor(field.id, field.title)).join("")}
+            </div>
+          </details>
           ${item.bundle ? button("bundle", "Сохранить и открыть подборку", "external", "ghost") : ""}
         </div>
         <p class="rm-error" role="alert"></p>
@@ -842,9 +953,10 @@
         </div>`;
       detail.hidden = false;
       panel.classList.add("rm-split");
+      panel.classList.toggle("rm-create-mode", isNew);
       setRef(item.ref, $("rmEditRef"));
       enhanceSelect(detailInput("Статус"));
-      renderDetailFiles();
+      mountEditors(item, files, rich);
       updateDetailReference();
       markSelected();
       layout();
@@ -859,9 +971,10 @@
     }
 
     function commitEdit() {
-      const { item, files, isNew } = editing;
+      const { item, isNew } = editing;
       host.flush();
-      const value = readDetail();
+      const html = readEditors();
+      const value = readDetail(html);
       if (!value.text) {
         detailInput("text").setAttribute("aria-invalid", "true");
         detailInput("text").focus();
@@ -869,7 +982,13 @@
       }
       if (editing.pendingFiles || voice.active()) throw new Error("Дождитесь завершения загрузки или диктовки.");
       if (!isNew && !unchanged(item)) throw new Error("Замечание изменилось. Откройте его заново.");
-      const next = { ...item, ...value, evidence: renderEvidence(files) };
+      for (const name of ["details", ...Object.keys(bugFields)]) {
+        if (value[name].length > 20000) throw new Error("Сократите текст поля до 20 000 символов.");
+      }
+      if (value.extra.some(field => field.text.length > 20000)) throw new Error("Сократите текст поля до 20 000 символов.");
+      const evidence = [...html].map(([key, value]) =>
+        '<div data-remark-field="' + key + '" data-remark-content>' + safeEditorHtml(value) + '</div>').join("");
+      const next = { ...item, ...value, evidence };
       if (!next.extra.length) delete next.extra;
       if (isNew) next.createdAt = new Date().toISOString();
       for (const key of Object.keys(bugFields)) if (!next[key]) delete next[key];
@@ -882,7 +1001,7 @@
         panel.querySelector(".rm-announce").textContent = "Добавлено замечание. " + next.text;
       } else {
         editing.item = next;
-        editing.savedFiles = files.slice();
+        for (const [editor, history] of editing.histories) history.initial = host.cleanEditor(editor);
         save(items().map(n => n.id === item.id ? next : n));
         detail.querySelector(".rm-error").textContent = "";
         detail.querySelector(".rm-saved").textContent = "Сохранено";
@@ -919,7 +1038,7 @@
       const chosen = transfer.list.filter(n => ids.has(n.id));
       return { ids, rows: model.selection(chosen, refs, {
         context: input("context").checked, files: input("files").checked, assignee: input("owner").value.trim(),
-      }, evidence) };
+      }, evidence, richContent) };
     }
     function preview() {
       const { rows } = selection(), mode = input("Способ передачи").value;
@@ -970,24 +1089,12 @@
       else if (!detail.hidden) detail.querySelector(".rm-error").textContent = message;
       else host.toast(message, 7000);
     }
-    async function attach(files, holder) {
+    async function withFiles(editor, insert) {
       const target = editing;
-      if (!target || !files.length) return;
+      if (!target?.histories.has(editor)) return;
       target.pendingFiles++;
-      try {
-        for (const file of files) {
-          const limit = root.QaReportAttachmentLimits.fileError(file, host.limits());
-          if (limit) throw new Error(limit);
-          const dataUrl = await host.read(file);
-          if (target !== editing) return;
-          const data = { id: uuid(), name: file.name, type: file.type || "application/octet-stream", size: file.size,
-            dataUrl, field: holder.dataset.detailField };
-          fileMarkup(data);
-          target.files.push(data);
-          renderDetailFiles();
-          detail.querySelector(".rm-saved").textContent = "";
-        }
-      } catch (cause) { if (target === editing) error(cause.message); }
+      try { await insert(); }
+      catch (cause) { if (target === editing) error(cause.message); }
       finally { target.pendingFiles--; }
     }
     async function handle(event) {
@@ -1069,16 +1176,16 @@
         case "save-share": startTransfer(commitEdit()); break;
         case "delete": await confirmDelete(editing.item); break;
         case "dismiss": dialog.close(); break;
-        case "attach": field.querySelector("[data-remark-files]").click(); break;
-        case "voice": await voice.toggle(el, field.querySelector("textarea")); break;
-        case "voice-cancel": voice.cancel("Диктовка отменена"); break;
-        case "remove": {
-          const id = el.closest(".rm-file").dataset.fileId;
-          editing.files = editing.files.filter(file => file.id !== id);
-          renderDetailFiles();
-          detail.querySelector(".rm-saved").textContent = "";
+        case "context-tab":
+          if (voice.active() || editing.pendingFiles) throw new Error("Дождитесь завершения диктовки или загрузки.");
+          for (const tab of detail.querySelectorAll('[data-rm="context-tab"]')) tab.setAttribute("aria-pressed", String(tab === el));
+          for (const editor of detail.querySelectorAll(".rm-context-field")) editor.hidden = editor.dataset.detailField !== el.value;
+          detail.querySelector(".rm-error").textContent = "";
           break;
-        }
+        case "attach": field.querySelector("[data-remark-files]").click(); break;
+        case "snippet": host.insertCode(field.querySelector(".rm-rich-editor")); break;
+        case "voice": await voice.toggle(el, field.querySelector(".rm-rich-editor, textarea")); break;
+        case "voice-cancel": voice.cancel("Диктовка отменена"); break;
         case "share": startTransfer(); break;
         case "select-all": case "select-none":
           for (const box of dialog.querySelectorAll(".rm-pick input")) box.checked = action === "select-all";
@@ -1094,55 +1201,45 @@
     for (const holder of [dialog, panel, widget, shortcut, back]) holder.addEventListener("click", click);
     detail.addEventListener("change", event => {
       if (!event.target.matches("[data-remark-files]")) return;
-      void attach([...event.target.files], event.target.closest("[data-detail-field]"));
+      const editor = event.target.closest("[data-detail-field]").querySelector(".rm-rich-editor");
+      const files = [...event.target.files];
       event.target.value = "";
+      if (files.length) void host.insertFiles(editor, files).catch(cause => error(cause.message));
     });
     detail.addEventListener("input", event => {
       if (!event.target.closest("#rmRefPicker")) {
         event.target.removeAttribute("aria-invalid");
         detail.querySelector(".rm-saved").textContent = "";
+        if (event.target.matches(".rm-rich-editor")) checkpoint(event.target, event.inputType || "");
       }
     });
-    detail.addEventListener("paste", event => {
-      const field = event.target.closest("[data-detail-field]");
-      const files = [...event.clipboardData.files];
-      if (!field || !files.length) return;
-      event.stopPropagation();
-      event.preventDefault();
-      void attach(files, field);
-    });
-    detail.addEventListener("dragover", event => {
-      const field = event.target.closest("[data-detail-field]");
-      if (!field || !event.dataTransfer.types.includes("Files")) return;
-      event.preventDefault();
-      field.classList.add("rm-file-drop");
-    });
-    detail.addEventListener("dragleave", event => {
-      const field = event.target.closest(".rm-file-drop");
-      if (field && !field.contains(event.relatedTarget)) field.classList.remove("rm-file-drop");
-    });
-    detail.addEventListener("drop", event => {
-      const field = event.target.closest("[data-detail-field]");
-      if (!field || !event.dataTransfer.files.length) return;
-      event.preventDefault();
-      event.stopPropagation();
-      field.classList.remove("rm-file-drop");
-      void attach([...event.dataTransfer.files], field);
+    detail.addEventListener("mousedown", event => {
+      if (event.target.closest('[data-rm="attach"], [data-rm="snippet"], [data-rm="voice"]')) event.preventDefault();
     });
     for (const holder of [dialog, panel]) holder.addEventListener("keydown", event => {
-      event.stopPropagation();
+      if (holder !== panel) { event.stopPropagation(); return; }
       if (event.isComposing) return;
-      if (holder !== panel) return;
       if (event.key === "Escape") {
+        event.stopPropagation();
         event.preventDefault();
         if (voice.cancel("Диктовка отменена")) return;
         if (editing) void dismissDetail().catch(cause => error(cause.message));
         else if (!search.hidden) { filters.search = search.value = ""; search.hidden = true; renderList(); }
         else close();
       }
-      if (event.key === "Enter" && (event.metaKey || event.ctrlKey) && detail.contains(event.target)) {
+      const command = event.metaKey || event.ctrlKey;
+      if (event.key === "Enter" && command && detail.contains(event.target)) {
         event.preventDefault();
+        event.stopPropagation();
         try { commitEdit(); } catch (cause) { error(cause.message); }
+      }
+      if (command && ["KeyZ", "KeyY"].includes(event.code) && detail.contains(event.target)) {
+        event.stopPropagation();
+        const editor = event.target.closest(".rm-rich-editor");
+        if (editor) {
+          event.preventDefault();
+          editorHistory(editor, event.code === "KeyY" || event.shiftKey);
+        }
       }
     });
     dialog.addEventListener("cancel", event => { if (transfer?.busy) event.preventDefault(); });
@@ -1171,7 +1268,8 @@
       button.innerHTML = icon(compactDetails.matches ? "arrow-left" : "x");
       if (compactDetails.matches && !detail.contains(document.activeElement)) $("rmDetailsTitle").focus({ preventScroll: true });
     });
-    return { sync, badge, open, close, fitFeed, cancelVoice: voice.cancel, fillSettings: fieldSettings.fill, saveSettings: fieldSettings.save };
+    return { sync, badge, open, close, fitFeed, withFiles, editorHistory,
+      cancelVoice: voice.cancel, fillSettings: fieldSettings.fill, saveSettings: fieldSettings.save };
   }
   root.QaRemarksUI = { init };
 })(window);

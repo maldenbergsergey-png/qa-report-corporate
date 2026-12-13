@@ -149,17 +149,34 @@
     for (let offset = 0; offset < bytes.length; offset += 32768) chunks.push(String.fromCharCode(...bytes.subarray(offset, offset + 32768)));
     return `data:${type};base64,${btoa(chunks.join(""))}`;
   }
-  function sanitize(html) {
+  function sanitize(html, { localEditor = false } = {}) {
     const template = document.createElement("template"); template.innerHTML = html;
     const format = root.QaReportTextFormat;
-    const attributes = new Set("alt class contenteditable data-align data-attachment-id data-file-extension data-file-name data-file-size data-jira-id data-jira-name data-jira-thumbnail data-jira-options data-jira-url data-jira-source-issue data-jira-source-hash data-jira-kind data-jira-exact-url data-language data-mime-type data-qa-code-snippet data-remark-field data-data-url href rel src style target title".split(" "));
+    const attributes = new Set("alt class contenteditable data-align data-attachment-id data-file-extension data-file-name data-file-size data-jira-id data-jira-name data-jira-thumbnail data-jira-options data-jira-url data-jira-source-issue data-jira-source-hash data-jira-kind data-jira-exact-url data-language data-mime-type data-qa-code-snippet data-remark-field data-remark-content data-data-url href rel src style target title".split(" "));
     for (const original of template.content.querySelectorAll("*")) {
       if (!template.content.contains(original)) continue;
       if (["script", "style", "iframe", "object", "embed", "svg", "math", "template"].includes(original.localName)) { original.remove(); continue; }
       const node = format.normalizeLegacyFont(original);
       if (!format.isTextElement(node) && !["FIGURE", "IMG", "PRE"].includes(node.tagName)) { node.replaceWith(...node.childNodes); continue; }
       const styles = format.readStyles(node);
-      for (const attr of [...node.attributes]) if (!attributes.has(attr.name)) node.removeAttribute(attr.name);
+      if (localEditor && node.hasAttribute("data-editor-ui")) { node.remove(); continue; }
+      for (const attr of [...node.attributes]) {
+        if (!attributes.has(attr.name) || (localEditor && attr.name.startsWith("data-jira-"))) node.removeAttribute(attr.name);
+      }
+      if (localEditor) {
+        const classes = ["file-type-badge", "file-card-body", "file-card-name", "file-card-meta"];
+        if (node.tagName === "FIGURE") classes.push("cell-image", "cell-file");
+        if (node.tagName === "PRE") classes.push("cell-code-block");
+        const classNames = classes.filter(name => node.classList.contains(name));
+        if (classNames.length) node.className = classNames.join(" ");
+        else node.removeAttribute("class");
+        if (node.matches("figure.cell-file, figure.cell-image, pre.cell-code-block")) node.contentEditable = "false";
+        else node.removeAttribute("contenteditable");
+        if (node.matches("figure.cell-file") && !/^data:[\w.+-]+\/[\w.+-]+;base64,[a-z0-9+/=]*$/i.test(node.dataset.dataUrl || "")) {
+          node.replaceWith(document.createTextNode(node.dataset.fileName || "Вложение"));
+          continue;
+        }
+      }
       for (const attr of ["href", "data-jira-url", "data-jira-source-issue"]) if (node.hasAttribute(attr)) {
         try { const url = new URL(node.getAttribute(attr)); if (!["http:", "https:", ...(attr === "href" ? ["mailto:"] : [])].includes(url.protocol) || url.username || url.password) throw Error(); }
         catch { node.removeAttribute(attr); }
@@ -176,8 +193,21 @@
       }
       format.applyStyles(node, styles);
       // A portable file must not initiate external image/file requests on open.
-      if (node.hasAttribute("src") && (node.tagName !== "IMG" || !/^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i.test(node.getAttribute("src")))) fail("Изображение не включено в полную копию или имеет неподдерживаемый формат.");
-      if (node.hasAttribute("data-data-url") && !/^data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,[a-z0-9+/=]*$/i.test(node.dataset.dataUrl)) fail("Файл не включён в полную копию.");
+      const localImage = /^data:image\/[a-z0-9.+-]+;base64,[a-z0-9+/=]+$/i;
+      const portableImage = /^data:image\/(png|jpeg|gif|webp);base64,[a-z0-9+/=]+$/i;
+      if (localEditor && node.tagName === "IMG" && !localImage.test(node.getAttribute("src") || "")) {
+        const figure = node.closest("figure.cell-image") || node;
+        figure.replaceWith(document.createTextNode(node.dataset.fileName || node.alt || "Изображение"));
+        continue;
+      }
+      if (node.hasAttribute("src") && (node.tagName !== "IMG" || !(localEditor ? localImage : portableImage).test(node.getAttribute("src")))) {
+        if (!localEditor) fail("Изображение не включено в полную копию или имеет неподдерживаемый формат.");
+        node.removeAttribute("src");
+      }
+      if (node.hasAttribute("data-data-url") && !/^data:[a-z0-9.+-]+\/[a-z0-9.+-]+;base64,[a-z0-9+/=]*$/i.test(node.dataset.dataUrl)) {
+        if (!localEditor) fail("Файл не включён в полную копию.");
+        node.removeAttribute("data-data-url");
+      }
     }
     return template.innerHTML;
   }
@@ -555,7 +585,7 @@
       overallStatus: report.overallStatus, intro, sections }, files: [...files.values()] };
   }
 
-  const api = { pack, unpack, restoreCloud, zip, unzip, hash, documentFields, inspectSharedSnapshot, prepareSharedSnapshot, MAX_BYTES };
+  const api = { pack, unpack, restoreCloud, zip, unzip, hash, documentFields, sanitize, inspectSharedSnapshot, prepareSharedSnapshot, MAX_BYTES };
   if (typeof module !== "undefined" && module.exports) module.exports = api;
   else root.QaReportFile = api;
 })(typeof window === "undefined" ? globalThis : window);

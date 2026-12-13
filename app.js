@@ -6684,6 +6684,7 @@ function insertHtmlAtCursor(html) {
 
 // Keep a paste separate from typing that has not reached the debounced history yet.
 function recordClipboardInsertion(insert) {
+  if (activeEditor?.matches(".rm-rich-editor")) { insert(); return; }
   collectDocumentFields();
   const before = serializeDraft();
   insert();
@@ -7576,12 +7577,18 @@ async function insertFilesForPwa(files) {
 
 async function insertAttachments(files) {
   const targetEditor = activeEditor;
-  const list = [...files];
-  const images = list.filter(isImageLikeFile);
-  const ordinaryFiles = list.filter((file) => !isImageLikeFile(file));
-  if (images.length) await insertImages(images);
-  if (activeEditor !== targetEditor || !targetEditor?.isConnected) return;
-  if (ordinaryFiles.length) await insertFiles(ordinaryFiles);
+  const insert = async () => {
+    const list = [...files];
+    const images = list.filter(isImageLikeFile);
+    const ordinaryFiles = list.filter((file) => !isImageLikeFile(file));
+    if (images.length) await insertImages(images);
+    if (activeEditor !== targetEditor || !targetEditor?.isConnected) return;
+    if (ordinaryFiles.length) await insertFiles(ordinaryFiles);
+  };
+  if (targetEditor?.classList?.contains("rm-rich-editor")) {
+    return remarksUI.withFiles(targetEditor, insert);
+  }
+  return insert();
 }
 
 function fileCardToWiki(card) {
@@ -12536,7 +12543,7 @@ function openLinkPopover(anchor = null, focusInputs = true) {
       ? range.cloneRange() : null;
     editingLink = anchorFromRange(linkEditorRange);
   }
-  linkPopoverAnchor = anchor || elements.linkButton;
+  linkPopoverAnchor = anchor || (activeEditor?.matches(".rm-rich-editor") ? activeEditor : elements.linkButton);
   const selectedText = linkEditorRange?.toString().trim() || "";
   const selectedUrl = isPlainUrl(selectedText) ? normalizeLinkUrl(selectedText) : "";
   elements.linkPopoverTitle.textContent = editingLink ? "Изменить ссылку" : "Добавить ссылку";
@@ -12754,12 +12761,13 @@ document.addEventListener("paste", async (event) => {
   if (fileCardHtml) {
     event.preventDefault();
     activeEditor = editor;
+    const cardHtml = editor.matches(".rm-rich-editor") ? window.QaReportFile.sanitize(fileCardHtml, { localEditor: true }) : fileCardHtml;
     const selection = window.getSelection();
     const range =
       selection?.rangeCount && editor.contains(selection.anchorNode)
         ? selection.getRangeAt(0).cloneRange()
         : null;
-    recordClipboardInsertion(() => insertHtmlAtSelection(fileCardHtml, range));
+    recordClipboardInsertion(() => insertHtmlAtSelection(cardHtml, range));
     enhanceFileControls(editor);
     return;
   }
@@ -12775,6 +12783,7 @@ document.addEventListener("paste", async (event) => {
       : null;
   if (snippet) {
     event.preventDefault();
+    activeEditor = editor;
     recordClipboardInsertion(() => insertCodeSnippet(editor, snippet, range));
     return;
   }
@@ -12805,6 +12814,10 @@ document.addEventListener("beforeinput", (event) => {
     event.preventDefault();
     // A browser command can refer to an old editor while a viewer has focus.
     if (!editor.contains(document.activeElement)) return;
+    if (editor.matches(".rm-rich-editor")) {
+      remarksUI.editorHistory(editor, event.inputType === "historyRedo");
+      return;
+    }
     if (event.inputType === "historyUndo") undo();
     else redo();
     return;
@@ -13743,12 +13756,45 @@ function revealRemarkSource(sectionId, rowId) {
   });
 }
 
+function activateRemarkEditor(editor) {
+  const previous = savedEditorRange?.commonAncestorContainer;
+  const selection = window.getSelection();
+  const range = previous?.isConnected && editor.contains(previous) ? savedEditorRange.cloneRange()
+    : selection?.rangeCount && editor.contains(selection.anchorNode) && editor.contains(selection.focusNode)
+      ? selection.getRangeAt(0).cloneRange() : null;
+  editor.focus({ preventScroll: true });
+  activeEditor = editor;
+  const caret = range || document.createRange();
+  if (!range) { caret.selectNodeContents(editor); caret.collapse(false); }
+  selection.removeAllRanges();
+  selection.addRange(caret);
+  savedEditorRange = caret.cloneRange();
+}
+
 remarksUI = window.QaRemarksUI.init({
   report: () => draft, flush: flushDraftFromDom, tracker: publicationTrackerTarget,
   layout: scheduleStickySectionUpdate, menu: showFloatingMenu, toast: showToast, confirm: askConfirmation,
   voiceApi: dictationConnectApi, settingsChanged: markSettingsDirty,
   cancelEditorVoice: () => editorDictation.cancel(false),
-  limits: getLocalAttachmentLimits, read: readFileAsDataUrl, prepare: prepareRemarkBundle,
+  prepare: prepareRemarkBundle,
+  cleanEditor: cleanEditorHtml, editorText: htmlToSpreadsheetText,
+  enhanceEditor(editor) {
+    highlightCodeBlocks(editor);
+    enhanceImageControls(editor);
+    enhanceFileControls(editor);
+  },
+  insertFiles(editor, files) {
+    activateRemarkEditor(editor);
+    return insertAttachments(files);
+  },
+  insertCode(editor) {
+    activateRemarkEditor(editor);
+    insertCodeBlock();
+  },
+  insertVoiceText(editor, text, range) {
+    activateRemarkEditor(editor);
+    insertHtmlAtSelection(textToEditorHtml(text), range);
+  },
   openReport: openRemarkReport, jump: revealRemarkSource,
   save(items) {
     flushDraftFromDom();
@@ -13990,7 +14036,7 @@ document.querySelectorAll('.header-dropdown').forEach(dropdown => {
 // Freeze the caret and content at recording start, independently of later focus.
 function captureDictationTarget() {
   const editor = document.activeElement;
-  if (!editor?.matches(".cell-editor, .intro-editor, .section-title") || !editor.isConnected || selectionMode) return null;
+  if (!editor?.matches(".cell-editor, .intro-editor, .section-title") || editor.matches(".rm-rich-editor") || !editor.isConnected || selectionMode) return null;
   const isInput = editor.matches("input"), target = { editor, reportId: draft.reportId, value: isInput ? editor.value : editor.innerHTML };
   if (isInput) { target.start = editor.selectionStart; target.end = editor.selectionEnd; target.label = "Название раздела"; return target; }
   const selection = window.getSelection();

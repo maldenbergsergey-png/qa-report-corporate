@@ -158,25 +158,74 @@ async function main() {
     assert.equal(await value(), '');
     await detail.locator('[name="text"]').fill('На демо обрезался заголовок');
     await detail.locator('[name="details"]').fill('При увеличенном размере текста');
-    await detail.locator('.rm-bug-fields summary').click();
+    const [expectedBounds, actualBounds] = await Promise.all([
+      detail.locator('[name="expected"]').boundingBox(), detail.locator('[name="actual"]').boundingBox(),
+    ]);
+    assert.ok(actualBounds.x - expectedBounds.x - expectedBounds.width >= 32);
+    assert.ok(Math.abs(expectedBounds.y - actualBounds.y) < 2);
+    assert.ok(expectedBounds.width >= 500 && actualBounds.height >= 224);
+    assert.equal(await detail.getByRole('textbox', { name: 'Описание', exact: true }).count(), 1);
+    await capture('new-remark-form');
+    const colors = new Set();
+    for (const theme of ['light', 'dark', 'graphite']) {
+      await page.evaluate(theme => applyTheme(theme), theme);
+      const themeColor = await detail.locator('#rmField-expected').evaluate(node => getComputedStyle(node).backgroundColor);
+      colors.add(themeColor);
+      if (theme !== 'graphite') await capture('new-remark-' + theme);
+    }
+    assert.equal(colors.size, 3);
+    assert.equal(await detail.locator('[name="Статус"]').isHidden(), true);
+    await detail.getByRole('button', { name: 'Шаги воспроизведения', exact: true }).click();
     await detail.locator('[name="steps"]').fill('Увеличить размер текста');
     await detail.locator('[name="actual"]').fill('Заголовок обрезан');
     await detail.locator('[name="expected"]').fill('Заголовок помещается');
     await attachFile('steps', { name: 'log.txt', mimeType: 'text/plain', buffer: Buffer.from('evidence') });
-    const picture = 'R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
-    await detail.locator('[name="actual"]').evaluate((input, picture) => {
-      const bytes = Uint8Array.from(atob(picture), letter => letter.charCodeAt(0));
+    const file = detail.locator('[data-detail-field="steps"] .cell-file');
+    await file.waitFor();
+    await file.locator('.file-card-name').click();
+    await page.locator('#fileViewerDialog[open]').waitFor();
+    assert.equal(await page.inputValue('#fileViewerText'), 'evidence');
+    await page.click('#closeFileViewerButton');
+    await detail.locator('[name="actual"]').evaluate(async input => {
+      const canvas = document.createElement('canvas');
+      canvas.width = 360; canvas.height = 160;
+      const context = canvas.getContext('2d');
+      context.fillStyle = '#23324a'; context.fillRect(0, 0, 360, 160);
+      context.fillStyle = '#e2e9f8'; context.font = '24px system-ui'; context.fillText('Оформление заказа', 22, 48);
+      context.fillStyle = '#86afff'; context.fillRect(22, 77, 108, 34);
+      const picture = await new Promise(resolve => canvas.toBlob(resolve));
       const data = new DataTransfer();
-      data.items.add(new File([bytes], 'capture.gif', { type: 'image/gif' }));
+      data.items.add(new File([picture], 'capture.png', { type: 'image/png' }));
       input.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: data }));
-    }, picture);
-    await detail.locator('[data-detail-field="actual"] .rm-file img').waitFor();
+    });
+    const image = detail.locator('[data-detail-field="actual"] .cell-image img');
+    await image.waitFor();
+    await image.click();
+    await page.locator('#mediaViewerModal:not([hidden])').waitFor();
+    await page.click('#closeMediaViewerButton');
     await detail.locator('[name="expected"]').evaluate(input => {
       const data = new DataTransfer();
       data.items.add(new File(['layout'], 'layout.txt', { type: 'text/plain' }));
       input.dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: data }));
     });
-    await detail.locator('[data-detail-field="expected"] .rm-file').waitFor();
+    await detail.locator('[data-detail-field="expected"] .cell-file').waitFor();
+    const actualField = detail.locator('[data-detail-field="actual"]');
+    await actualField.getByRole('button', { name: /Вставить сниппет/ }).click();
+    await page.locator('#codeEditorModal:not([hidden])').waitFor();
+    await page.fill('#codeEditorTextarea', 'const observed = 42;');
+    await page.click('#saveCodeButton');
+    const snippet = actualField.locator('pre.cell-code-block');
+    assert.match(await snippet.textContent(), /const observed = 42/);
+    await snippet.hover();
+    await snippet.getByRole('button', { name: 'Удалить фрагмент кода' }).click();
+    await snippet.waitFor({ state: 'hidden' });
+    await actualField.locator('.rm-rich-editor').focus();
+    await page.keyboard.press('Control+z');
+    await snippet.waitFor();
+    assert.match(await snippet.textContent(), /const observed = 42/);
+    await detail.locator('.rm-detail-body').evaluate(node => { node.scrollTop = 0; });
+    await capture('remark-attachments');
+    await detail.getByRole('button', { name: 'Описание', exact: true }).click();
     await detail.getByRole('button', { name: 'Начать диктовку' }).click();
     await detail.locator('.rm-voice-meter:not([hidden])').waitFor();
     await page.waitForFunction(() => document.querySelector('.rm-voice-wave i').style.getPropertyValue('--level'));
@@ -184,12 +233,12 @@ async function main() {
     await detail.locator('.rm-detail-body').evaluate(node => { node.scrollTop = 0; });
     await capture('voice');
     await detail.getByRole('button', { name: 'Остановить диктовку' }).click();
-    await page.waitForFunction(() => document.querySelector('#rmField-details').value.includes('Надиктованный текст'));
-    assert.equal(await detail.locator('[name="steps"]').inputValue(), 'Увеличить размер текста');
+    await page.waitForFunction(() => document.querySelector('#rmField-details').textContent.includes('Надиктованный текст'));
+    assert.ok((await detail.locator('[name="steps"]').innerText()).startsWith('Увеличить размер текста'));
     await detail.getByRole('button', { name: 'Начать диктовку' }).click();
     await detail.locator('.rm-voice-meter:not([hidden])').waitFor();
     await detail.getByRole('button', { name: 'Отменить диктовку' }).click();
-    assert.equal((await detail.locator('[name="details"]').inputValue()).split('Надиктованный текст').length, 2);
+    assert.equal((await detail.locator('[name="details"]').innerText()).split('Надиктованный текст').length, 2);
     await saveNew('На демо обрезался заголовок');
 
     await page.waitForFunction(() => !document.querySelector('#remarksPanel').getAnimations().length);
@@ -220,7 +269,8 @@ async function main() {
         sectionTitle: section => section.title, includeImages: true, includeFiles: true,
       });
       const note = restored.document.remarks[3];
-      return [restored.count, restored.document.remarks.length, note.steps, note.evidence.includes('data-remark-field="steps"'),
+      return [restored.count, restored.document.remarks.length, note.steps,
+        note.evidence.includes('data-remark-field="steps"') && note.evidence.includes('const observed = 42;'),
         cloud.assets.size, cloud.document.remarks[3].evidence.includes('report-asset:'), snapshot.files.length,
         JSON.stringify(snapshot).includes('На демо обрезался заголовок')];
     });
@@ -240,6 +290,7 @@ async function main() {
     assert.equal(await page.locator('.rm-entry').count(), 2);
     await page.click('[data-rm="all"]');
     await page.click('.rm-entry[data-ref=""] .rm-body');
+    await detail.locator('.rm-secondary summary').click();
     await detail.locator('[name="assignee"]').fill('Алексей');
     await detail.getByRole('combobox', { name: 'Статус' }).click();
     await page.locator('#rmChoiceList').getByRole('option', { name: 'На доработке' }).click();
@@ -325,6 +376,9 @@ async function main() {
     assert.equal(await value(), '');
     assert.equal(await page.locator('#rmFeed').isHidden(), true);
     assert.equal(await detail.evaluate(node => node.getBoundingClientRect().top >= document.querySelector('.topbar').getBoundingClientRect().bottom + 4), true);
+    const mobileExpected = await detail.locator('#rmField-expected').boundingBox();
+    const mobileActual = await detail.locator('#rmField-actual').boundingBox();
+    assert.ok(Math.abs(mobileExpected.x - mobileActual.x) < 2 && mobileActual.y > mobileExpected.y + mobileExpected.height);
     await capture('mobile-details');
     await page.setViewportSize({ width: 320, height: 740 });
     assert.equal(await detail.evaluate(node => node.scrollWidth <= node.clientWidth + 1), true);
@@ -344,7 +398,7 @@ async function main() {
     await page.locator('#rmChoiceList').getByRole('option', { name: 'Отдельная подборка в истории' }).click();
     const preview = await page.innerText('#rmPreview');
     assert.match(preview, /Шаги воспроизведения\nУвеличить размер текста\nlog.txt/);
-    assert.match(preview, /Фактический результат\nЗаголовок обрезан\ncapture.gif/);
+    assert.match(preview, /Фактический результат[\s\S]*Заголовок обрезан[\s\S]*const observed = 42[\s\S]*capture.png/);
     assert.doesNotMatch(preview, /Служебный текст|клавиатура/);
     const download = page.waitForEvent('download');
     await page.click('[data-rm="download"]');
@@ -358,6 +412,7 @@ async function main() {
     assert.equal(bundle.remarkSource, original);
     assert.equal(bundle.sections[0].rows.length, 1);
     assert.match(bundle.sections[0].rows[0].cells.check, /log.txt/);
+    assert.match(bundle.sections[0].rows[0].cells.check, /cell-code-block/);
     assert.doesNotMatch(JSON.stringify(bundle), /Служебный текст|клавиатура|Повторная отправка кода/);
     await capture('bundle');
     await page.click('#rmSource');
@@ -441,10 +496,11 @@ async function main() {
     await page.click('#remarksWidget [data-rm="toggle"]');
     await create();
     assert.equal(await detail.locator('[name="steps"]').count(), 0);
+    await detail.locator('.rm-secondary summary').click();
     await detail.getByRole('textbox', { name: 'Версия приложения' }).fill('2.8.1');
     const customFile = detail.locator('[data-detail-field^="custom-"] [data-remark-files]');
     await customFile.setInputFiles({ name: 'build.txt', mimeType: 'text/plain', buffer: Buffer.from('2.8.1') });
-    await detail.locator('[data-detail-field^="custom-"] .rm-file').waitFor();
+    await detail.locator('[data-detail-field^="custom-"] .cell-file').waitFor();
     await saveNew('Замечание с версией приложения');
     const custom = await page.evaluate(async () => {
       const { blob } = await QaReportFile.pack(draft);
@@ -454,7 +510,8 @@ async function main() {
     });
     assert.deepEqual(custom, ['Версия приложения', '2.8.1', true]);
     await page.getByRole('button', { name: 'На демо обрезался заголовок', exact: true }).click();
-    assert.equal(await detail.getByRole('textbox', { name: 'Шаги воспроизведения' }).inputValue(), 'Увеличить размер текста');
+    await detail.getByRole('button', { name: 'Шаги воспроизведения', exact: true }).click();
+    assert.ok((await detail.getByRole('textbox', { name: 'Шаги воспроизведения' }).innerText()).startsWith('Увеличить размер текста'));
     await detail.locator('[name="text"]').fill('Несохранённые правки');
     await detail.getByRole('button', { name: 'Закрыть карточку' }).click();
     await page.getByRole('button', { name: 'Выйти без сохранения' }).click();

@@ -408,7 +408,7 @@ body:has(#remarksPanel.rm-split) #linkPopover { z-index: 125; }
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(28px, 3.4vw, 48px);
 }
-.rm-create-mode .rm-results-grid { column-gap: clamp(24px, 3vw, 32px); }
+.rm-create-mode .rm-results-grid { column-gap: clamp(18px, 2.25vw, 24px); }
 .rm-results-grid:has(> :only-child) { grid-template-columns: minmax(0, 1fr); }
 #rmDetails .rm-rich-editor {
   position: relative;

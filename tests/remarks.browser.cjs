@@ -171,7 +171,8 @@ async function main() {
     const [expectedBounds, actualBounds] = await Promise.all([
       detail.locator('[name="expected"]').boundingBox(), detail.locator('[name="actual"]').boundingBox(),
     ]);
-    assert.ok(actualBounds.x - expectedBounds.x - expectedBounds.width >= 32);
+    const resultGap = actualBounds.x - expectedBounds.x - expectedBounds.width;
+    assert.ok(Math.abs(resultGap - 24) <= 1, `New remark result gap ${resultGap}px`);
     assert.ok(Math.abs(expectedBounds.y - actualBounds.y) < 2);
     const formBounds = await detail.boundingBox();
     assert.ok(formBounds.width <= 1000 && formBounds.height < 580, `New remark form ${formBounds.width} × ${formBounds.height}`);

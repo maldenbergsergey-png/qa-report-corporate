@@ -2702,20 +2702,6 @@ body.resizing-code * {
   user-select: none !important;
 }
 
-.import-source-tabs {
-  display: flex;
-  gap: 4px;
-}
-
-.import-source-tab {
-  padding: 8px 13px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-weight: 700;
-}
-
 .import-pane {
   display: grid;
   min-height: 0;
@@ -4746,8 +4732,6 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
 #importModal .import-modal { display: flex; flex-direction: column; width: min(720px, calc(100vw - 48px)); height: min(480px, calc(100dvh - 48px)); max-height: calc(100dvh - 48px); }
 #importModal .modal-header, #importModal .import-source-tabs, #importModal .import-progress { flex: 0 0 auto; }
 #importModal .modal-header { padding: 16px 22px; }
-:is(#importModal, #mcpSettingsDialog) .import-source-tabs { padding: 12px 22px 0; flex-wrap: nowrap; }
-:is(#importModal, #mcpSettingsDialog) .import-source-tab { flex: 1; min-width: 0; white-space: nowrap; font-size: 13px; font-weight: 600; }
 #importModal .import-body { flex: 1; min-height: 0; padding: 18px 22px; gap: 16px; overflow: auto; }
 #importModal .import-body p { font-size: 13px; }
 #importModal:not(.has-import-preview) .import-pane { flex: 0 0 auto; }
@@ -4785,17 +4769,10 @@ tr.import-added > td { animation: import-row-highlight 3.5s ease-out; }
 @media (max-width: 600px) {
   #importModal .import-modal { width: calc(100vw - 24px); height: min(480px, calc(100dvh - 24px)); max-height: calc(100dvh - 24px); }
   #importModal .modal-header { padding: 14px 16px; }
-  :is(#importModal, #mcpSettingsDialog) .import-source-tabs { padding: 10px 12px 0; gap: 2px; }
-  :is(#importModal, #mcpSettingsDialog) .import-source-tab { padding: 8px 4px; font-size: 12px; }
   #importModal .import-body { padding: 16px; }
   #importModal .modal-footer { flex-basis: 106px; min-height: 106px; padding: 12px 16px; gap: 8px; justify-content: center; }
   #importModal .modal-footer > span { font-size: 12px; }
   .report-drop-zone { padding: 16px; min-height: 210px; }
-}
-
-@media (max-width: 400px) {
-  :is(#importModal, #mcpSettingsDialog) .import-source-tab { padding-inline: 2px; font-size: 11px; }
-  #importModal #importSource-comment { flex-grow: 1.35; }
 }
 
 #importModal.has-import-preview .import-modal { height: min(740px, calc(100dvh - 48px)); }

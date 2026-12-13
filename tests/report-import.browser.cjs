@@ -35,7 +35,7 @@ async function main() {
     setTimeout(() => reject(Error('Server startup timeout')), 10000).unref();
   });
   browser = await chromium.launch({ headless: true });
-  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 } });
+  const context = await browser.newContext({ viewport: { width: 1440, height: 1000 }, reducedMotion: 'reduce' });
   if (fs.existsSync(path.join(root, 'auth.js'))) {
     const { createSessionToken } = require(path.join(root, 'auth'));
     await context.addCookies([{ name: 'query-port-session', value: createSessionToken('qa@example.com', { env: { AUTH_SECRET: secret } }), url: origin, httpOnly: true, sameSite: 'Lax' }]);
@@ -79,6 +79,23 @@ async function main() {
   const validFile = { name: 'regression-27-09.report', mimeType: 'application/octet-stream', buffer: Buffer.from(packed.bytes) };
   await page.click('#importButton');
   assert.equal(await page.locator('#importModal .import-source-tab').count(), 3);
+  const tabContour = await tab('markup').evaluate(element => {
+    const track = element.parentElement;
+    const tabBounds = element.getBoundingClientRect(), trackBounds = track.getBoundingClientRect();
+    const trackStyles = getComputedStyle(track), tabStyles = getComputedStyle(element);
+    return {
+      trackRadius: trackStyles.borderRadius,
+      modalRadius: getComputedStyle(track.closest('.modal')).borderRadius,
+      tabRadius: parseFloat(tabStyles.borderTopLeftRadius),
+      trackRadiusPx: parseFloat(trackStyles.borderTopLeftRadius),
+      insetTop: tabBounds.top - trackBounds.top,
+      insetBottom: trackBounds.bottom - tabBounds.bottom,
+    };
+  });
+  assert.equal(tabContour.trackRadius, tabContour.modalRadius);
+  assert.ok(tabContour.tabRadius > 0 && tabContour.tabRadius < tabContour.trackRadiusPx);
+  assert.equal(tabContour.insetTop, 6);
+  assert.equal(tabContour.insetBottom, 6);
   const openingTheme = await page.locator('html').getAttribute('data-theme');
   const tabColors = {
     light: ['rgb(23, 43, 77)', 'rgb(12, 102, 228)', 'rgb(235, 236, 240)'],

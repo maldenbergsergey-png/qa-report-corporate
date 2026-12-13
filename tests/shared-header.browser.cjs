@@ -209,9 +209,14 @@ async function main() {
   const answerSelection = await page.locator(".answer-view-options").evaluate(element => {
     const group = getComputedStyle(element);
     const selection = getComputedStyle(element, "::before");
-    return [group.borderTopWidth, selection.borderTopWidth, selection.backgroundColor];
+    return {
+      track: [group.borderTopWidth, group.borderTopLeftRadius],
+      dialogRadius: group.getPropertyValue("--radius-dialog").trim(),
+      selection: [selection.top, selection.bottom, selection.borderTopWidth, selection.backgroundColor],
+    };
   });
-  assert.deepEqual(answerSelection, ["0px", "0px", "rgb(50, 56, 65)"], "The graphite selection uses fill without a border");
+  assert.deepEqual(answerSelection.track, ["1px", answerSelection.dialogRadius]);
+  assert.deepEqual(answerSelection.selection, ["5px", "5px", "0px", "rgb(50, 56, 65)"]);
   const fullWidth = await page.evaluate(() => {
     const toolbar = document.querySelector('#report > .toolbar').getBoundingClientRect();
     const frame = document.querySelector('.report-scroll-frame').getBoundingClientRect();

@@ -140,7 +140,7 @@
 
 .qa-ui :is(.field, .task-context-dialog) :is(
   input:not([type="checkbox"], [type="radio"], [type="color"], [type="file"]), select, textarea),
-.qa-ui :is(#report-filter-source, #selectionSearch, .settings-curl-input, .report-title-input) {
+.qa-ui :is(#selectionSearch, .settings-curl-input, .report-title-input) {
   min-width: 0;
   max-width: 100%;
   border-color: var(--ui-outline);
@@ -156,7 +156,7 @@
 
 .qa-ui :is(.field, .task-context-dialog) :is(input, select, textarea):not(
   [type="checkbox"], [type="radio"], [type="color"], [type="file"]):focus,
-.qa-ui :is(#report-filter-source, #selectionSearch, .settings-curl-input, .report-title-input):focus {
+.qa-ui :is(#selectionSearch, .settings-curl-input, .report-title-input):focus {
   outline: 1px solid var(--ui-focus);
   outline-offset: -1px;
   box-shadow: none;
@@ -430,8 +430,32 @@
 #jiraSettingsModal .field :is(input, select, textarea)[aria-invalid="true"] { border-color: var(--ui-error); }
 #jiraSettingsModal .field :is(input, select, textarea):disabled { border-color: var(--line); }
 
+/* Segmented controls share the dialog contour and an inset for their tabs. */
+.qa-ui :is(.feedback-topics, .import-source-tabs, .settings-tabs, .qa-tag-tabs,
+  .qa-tags-modes, .qa-tags-publication-modes, .answer-view-options) {
+  --ui-tab-inset-inline: 3px;
+  --ui-tab-inset-block: 5px;
+  --ui-tab-radius: calc(var(--radius-dialog) - var(--ui-tab-inset-inline) - 1px);
+  box-sizing: border-box;
+  padding: var(--ui-tab-inset-block) var(--ui-tab-inset-inline);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-dialog);
+  background: var(--canvas);
+}
+
 .qa-ui :is(.import-source-tabs, .settings-tabs, .qa-tag-tabs) {
-  background: linear-gradient(var(--line), var(--line)) center bottom / 100% 1px no-repeat content-box;
+  display: flex;
+  gap: 3px;
+  min-width: 0;
+}
+
+.qa-ui :is(#importModal, #mcpSettingsDialog) .import-source-tabs {
+  margin: 12px 22px 0;
+}
+
+:root .qa-ui :is(.feedback-topics span, .import-source-tab, .settings-tab,
+  .qa-tag-tabs button, .qa-tags-modes button, .qa-tags-publication-modes button) {
+  border-radius: var(--ui-tab-radius);
 }
 
 :root .qa-ui :is(.import-source-tab, .settings-tab, .qa-tag-tabs button) {
@@ -441,6 +465,19 @@
   border-block-end: 2px solid transparent;
   color: var(--muted);
   background: transparent;
+  cursor: pointer;
+}
+
+.qa-ui :is(.import-source-tab, .settings-tab) {
+  padding: 8px 12px;
+  font-weight: 600;
+}
+
+.qa-ui :is(#importModal, #mcpSettingsDialog) .import-source-tab {
+  flex: 1;
+  min-width: 0;
+  white-space: nowrap;
+  font-size: 13px;
 }
 
 :root .qa-ui :is(.import-source-tab, .settings-tab, .qa-tag-tabs button):is(.active, [aria-selected="true"], [aria-pressed="true"]) {
@@ -463,6 +500,15 @@
 .qa-ui :is(.header-dropdown-item, .toolbar-icon-button):enabled:hover {
   color: var(--ui-text);
   background: var(--ui-hover);
+}
+
+@media (max-width: 600px) {
+  .qa-ui :is(#importModal, #mcpSettingsDialog) .import-source-tabs { margin: 10px 12px 0; }
+  .qa-ui :is(#importModal, #mcpSettingsDialog) .import-source-tab { padding-inline: 4px; font-size: 12px; }
+}
+@media (max-width: 400px) {
+  .qa-ui :is(#importModal, #mcpSettingsDialog) .import-source-tab { padding-inline: 2px; font-size: 11px; }
+  .qa-ui #importModal #importSource-comment { flex-grow: 1.35; }
 }
 
 .qa-ui :is(.context-trigger, .report-status-filter-trigger, .header-dropdown-trigger, .selection-command)[aria-expanded="true"]
@@ -655,9 +701,9 @@
 #report .answer-view-options::before {
   position: absolute;
   z-index: -1;
-  inset: 0 auto 0 0;
-  width: 50%;
-  border-radius: var(--radius-control);
+  inset: var(--ui-tab-inset-block) auto var(--ui-tab-inset-block) var(--ui-tab-inset-inline);
+  width: calc(50% - var(--ui-tab-inset-inline));
+  border-radius: var(--ui-tab-radius);
   background: var(--ui-pressed);
   pointer-events: none;
   content: "";
@@ -669,7 +715,7 @@
   min-height: 34px;
   padding: 3px 9px;
   border: 0;
-  border-radius: var(--radius-control);
+  border-radius: var(--ui-tab-radius);
   color: var(--muted);
   font-size: inherit;
   font-weight: 600;

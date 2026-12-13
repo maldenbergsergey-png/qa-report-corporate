@@ -45,8 +45,8 @@
 .qa-tags-filter-body { padding: 0 12px 12px; }
 .qa-tags-filter-list { display: grid; gap: 2px; max-height: 250px; overflow-y: auto; }
 .qa-tags-filter-row { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px; padding: 7px 0; border-bottom: 1px solid var(--line, #75819522); }
-.qa-tags-modes { display: inline-flex; gap: 2px; padding: 3px; border-radius: 7px; background: var(--canvas, #f4f5f7); }
-.qa-tags-modes button { min-height: 28px; padding: 4px 7px; border: 0; border-radius: 5px; background: transparent; color: var(--muted, #6b778c); font: 11px/1.3 system-ui, sans-serif; cursor: pointer; }
+.qa-tags-modes { display: inline-flex; gap: 2px; }
+.qa-tags-modes button { min-height: 28px; padding: 4px 7px; border: 0; background: transparent; color: var(--muted, #6b778c); font: 11px/1.3 system-ui, sans-serif; cursor: pointer; }
 .qa-tags-modes button[aria-pressed="true"] { background: var(--surface, #fff); color: var(--ink, var(--text, #172b4d)); box-shadow: 0 1px 3px #091e4220; }
 .qa-tags-modes button[data-mode="exclude"][aria-pressed="true"] { color: #d46666; }
 .qa-tags-check { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 12px; cursor: pointer; }
@@ -79,8 +79,8 @@
 .qa-tags-publication-heading h3 { margin: 0; font-size: 14px; font-weight: 650; line-height: 1.4; }
 .qa-tags-publication-heading .qa-tags-reset { margin: 0 0 0 auto; font-size: 12px; }
 .qa-tags-publication-heading .qa-tags-reset:disabled { visibility: hidden; }
-.qa-tags-publication-modes { display: inline-flex; justify-self: start; gap: 3px; padding: 3px; border-radius: 9px; background: var(--canvas); }
-.qa-tags-publication-modes button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 32px; min-width: 112px; padding: 5px 12px; border: 0; border-radius: 7px; color: var(--muted); background: transparent; font: 600 12px/1.4 system-ui, sans-serif; cursor: pointer; }
+.qa-tags-publication-modes { display: inline-flex; justify-self: start; gap: 3px; }
+.qa-tags-publication-modes button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 32px; min-width: 112px; padding: 5px 12px; border: 0; color: var(--muted); background: transparent; font: 600 12px/1.4 system-ui, sans-serif; cursor: pointer; }
 .qa-tags-publication-modes button[aria-pressed="true"] { background: var(--surface); color: var(--ink, var(--text)); box-shadow: 0 1px 3px #091e4220; }
 .qa-tags-mode-count { display: inline-flex; align-items: center; justify-content: center; min-width: 17px; height: 17px; padding: 0 4px; border-radius: 999px; background: var(--line); color: var(--ink, var(--text)); font-size: 10px; }
 .qa-tags-publication .qa-tags-hint { margin: 0; }
@@ -148,8 +148,8 @@
 .qa-tag-picker-search { position: relative; }
 .qa-tag-picker-search > .ui-icon { position: absolute; top: 50%; left: 10px; width: 15px; height: 15px; transform: translateY(-50%); color: var(--muted); pointer-events: none; }
 .qa-tag-picker-search > .qa-tags-search { padding-left: 32px; }
-.qa-tag-tabs { display: flex; gap: 3px; margin-top: 8px; }
-.qa-tag-tabs button { flex: 1 1 auto; min-width: 0; min-height: 34px; padding: 3px 4px; border-radius: 8px; font: inherit; font-size: 12px; cursor: pointer; }
+.qa-tag-tabs { margin-top: 8px; }
+.qa-tag-tabs button { flex: 1 1 auto; min-width: 0; min-height: 34px; padding: 3px 4px; font: inherit; font-size: 12px; cursor: pointer; }
 .qa-tag-color-popover, .qa-tag-library-body {
   --tag-action: #2864c7;
   --tag-action-fill: #2968d1;

@@ -536,7 +536,7 @@
         <div class="rm-severity-chart" aria-hidden="true">${severityLevels.map(([level]) => `<span data-severity="${level}" hidden></span>`).join("")}</div>
         <div class="rm-metrics">${severityLevels.map(([level, label]) => `<button type="button" data-rm="severity" data-severity="${level}" hidden><span>${label}</span><b></b></button>`).join("")}</div>
       </div>
-      ${button("add", "Записать замечание", "plus")}`;
+      ${button("add", "Новое замечание", "plus")}`;
     panel.innerHTML = `
       <div class="rm-list-pane">
       <div class="rm-head">
@@ -706,7 +706,18 @@
       renderList();
     }
     function fitFeed(headerBottom) {
-      if (!panelOpen || workspace.classList.contains("rm-overlay")) return;
+      if (workspace.classList.contains("rm-overlay")) return;
+      if (!panelOpen) {
+        if (small.matches || !widget.offsetHeight) return;
+        // Let the widget meet the end of the checklist while the summary stays sticky.
+        const scroller = document.scrollingElement;
+        const scrollRange = scroller.scrollHeight - scroller.clientHeight;
+        const remaining = Math.max(0, scrollRange - scroller.scrollTop);
+        const progress = 1 - Math.min(1, remaining / Math.max(1, Math.min(scrollRange, 96)));
+        const gap = progress ? Math.max(0, workspace.getBoundingClientRect().bottom - rail.getBoundingClientRect().bottom) : 0;
+        widget.style.setProperty("--rm-widget-offset", progress * gap + "px");
+        return;
+      }
       const railBox = rail.getBoundingClientRect();
       const top = Math.max(headerBottom, railBox.top);
       const bottom = Math.max(12, document.documentElement.clientHeight - workspace.getBoundingClientRect().bottom);
@@ -1368,6 +1379,9 @@
       });
     }
     small.addEventListener("change", () => { if (panelOpen) layout(); });
+    const workspaceObserver = new ResizeObserver(host.layout);
+    workspaceObserver.observe(workspace);
+    workspaceObserver.observe(widget);
     compactDetails.addEventListener("change", () => {
       if (!editing) return;
       const button = detail.querySelector(".rm-detail-close");

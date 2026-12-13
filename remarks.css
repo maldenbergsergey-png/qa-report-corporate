@@ -102,17 +102,28 @@ button.rm-badge:hover { background: var(--rm-tint); color: var(--rm-accent); }
   box-shadow: inset 0 1px 0 #ffffff10, 0 8px 28px #091e4212;
   transform-origin: center right;
 }
-#reportWorkspace.rm-open:not(.rm-overlay) {
-  min-height: calc(100dvh - var(--summary-sticky-top, 72px) - 12px);
-  margin-block-end: 24px;
-}
-#reportWorkspace.rm-open:not(.rm-overlay) > .report-card {
-  display: flex; flex-direction: column; align-self: stretch;
-}
-#reportWorkspace.rm-open:not(.rm-overlay) > .report-card > .sections { margin-block-end: 10px; }
-#reportWorkspace.rm-open:not(.rm-overlay) #addSectionButton { margin-block-start: auto; }
-.app-shell:has(#reportWorkspace.rm-open:not(.rm-overlay, [hidden])) > .project-signature {
-  padding-block-start: 16px; border-block-start: 1px solid var(--line); background: var(--canvas);
+@media (width > 900px) {
+  :is(.app-shell:not(.focus-mode) > #reportWorkspace, #reportWorkspace.rm-open):not(.rm-overlay, [hidden]) {
+    --rm-add-section-height: 44px;
+    margin-block-end: 24px;
+
+    /* Reserve the covered intro's scroll space after both columns. */
+    &:has(> .report-card > .intro-home.is-resize-covered > .intro-panel) { margin-block-end: 56px; }
+    & > .report-card {
+      position: relative; align-self: stretch; padding-block-end: calc(10px + var(--rm-add-section-height));
+    }
+    & #addSectionButton {
+      position: absolute; inset: auto 0 0; min-height: var(--rm-add-section-height); margin: 0 auto;
+    }
+    & #remarksWidget { position: relative; inset-block-start: var(--rm-widget-offset, 0px); }
+  }
+  #reportWorkspace.rm-open:not(.rm-overlay, [hidden]) {
+    min-height: calc(100dvh - var(--summary-sticky-top, 72px) - 12px);
+  }
+  .app-shell:not(.focus-mode):has(> #reportWorkspace:not(.rm-overlay, [hidden])) > .project-signature,
+  .app-shell:has(> #reportWorkspace.rm-open:not(.rm-overlay, [hidden])) > .project-signature {
+    padding-block-start: 16px; border-block-start: 1px solid var(--line); background: var(--canvas);
+  }
 }
 #reportWorkspace.rm-open:not(.rm-overlay) #remarksRail { position: static; }
 #reportWorkspace.rm-open:not(.rm-overlay) #remarksPanel {
@@ -175,6 +186,9 @@ button.rm-icon {
   #remarksPanel > .rm-list-pane .rm-tabs button:not(.rm-icon) { margin-inline-end: 2px; min-height: 34px; font-size: 12px; }
   .rm-tab-actions { gap: 2px; }
   #remarksPanel > .rm-list-pane .rm-tabs .rm-icon { width: 27px; height: 30px; }
+}
+@container remarks-panel (max-width: 300px) {
+  #remarksPanel > .rm-list-pane > .rm-head h2 { flex-basis: 100%; justify-content: space-between; }
 }
 .qa-ui .rm-sort-menu { border-radius: var(--radius-surface); }
 .qa-ui .rm-sort-menu button {

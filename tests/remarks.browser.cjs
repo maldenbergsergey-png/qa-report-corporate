@@ -71,6 +71,16 @@ async function main() {
       await page.screenshot({ animations: 'disabled', path: path.join(process.env.QA_REPORT_REMARKS_SCREENSHOTS, path.basename(root) + '-' + name + '.png') });
     }
   };
+  const checkWidgetAlignment = async () => {
+    await page.evaluate(() => scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
+    await page.waitForFunction(() => {
+      const widget = document.querySelector('#remarksWidget').getBoundingClientRect();
+      const addSection = document.querySelector('#addSectionButton').getBoundingClientRect();
+      const footer = document.querySelector('.project-signature');
+      return widget.height > 0 && Math.abs(widget.bottom - addSection.bottom) <= 1 &&
+        (!footer || footer.getBoundingClientRect().top >= widget.bottom + 23);
+    });
+  };
   page.on('pageerror', error => console.error(error));
   await page.setViewportSize({ width: 1380, height: 820 });
   try {
@@ -334,7 +344,15 @@ async function main() {
     await page.mouse.move(gripX + railWidth, gripY, { steps: 4 });
     await page.mouse.up();
     await page.waitForFunction(() => document.querySelector('#rmResize').getAttribute('aria-valuenow') === '240');
-    assert.equal(await page.locator('#remarksPanel .rm-head').first().evaluate(header => header.scrollWidth <= header.clientWidth + 1), true);
+    assert.deepEqual(await page.locator('#remarksPanel .rm-head').first().evaluate(header => {
+      const counter = header.querySelector('[data-rm-count]').getBoundingClientRect();
+      const actions = header.querySelector(':scope > div').getBoundingClientRect();
+      return {
+        fits: header.scrollWidth <= header.clientWidth + 1,
+        counterAtEdge: Math.abs(counter.right - actions.right) <= 1,
+        actionsBelowCounter: actions.top >= counter.bottom,
+      };
+    }), { fits: true, counterAtEdge: true, actionsBelowCounter: true });
     assert.equal(await page.locator('.rm-tab-actions').evaluate(actions => {
       const [search, sort] = [...actions.children].map(button => button.getBoundingClientRect());
       return Math.abs(search.top - sort.top) <= 1;
@@ -344,6 +362,9 @@ async function main() {
     await page.waitForFunction(width => Number(document.querySelector('#rmResize').getAttribute('aria-valuenow')) === width, railWidth);
 
     await page.click('#remarksPanel [data-rm="close"]');
+    await page.locator('#remarksWidget').getByRole('button', { name: 'Новое замечание', exact: true }).waitFor();
+    await checkWidgetAlignment();
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
     const breakdown = page.locator('#rmSeverityMetrics');
     assert.equal(await breakdown.locator('button[data-severity="critical"] b').innerText(), '1');
     assert.equal(await breakdown.locator('button[data-severity="medium"] b').innerText(), '3');
@@ -647,6 +668,17 @@ async function main() {
     await page.getByRole('button', { name: 'Выйти без сохранения' }).click();
     await detail.waitFor({ state: 'hidden' });
     assert.equal(await page.evaluate(() => draft.remarks.some(item => item.text === 'Несохранённые правки')), false);
+    await page.click('#remarksPanel [data-rm="close"]');
+    await page.evaluate(() => applyDraftLocally({ ...draft, intro: 'Вводный текст длинного отчёта', sections: draft.sections.map(section => ({
+      ...section,
+      rows: [...section.rows, ...Array.from({ length: 14 }, (_, index) => ({
+        ...section.rows[0], id: 'long-' + section.id + '-' + index,
+      }))],
+    })) }));
+    await page.locator('#addSectionButton').scrollIntoViewIfNeeded();
+    await checkWidgetAlignment();
+    assert.equal(await page.locator('#introHome').evaluate(home => home.classList.contains('is-resize-covered')), true);
+    await capture('widget-at-page-bottom');
     assert.deepEqual(errors, []);
     console.log(path.basename(root), 'Remarks OK');
   } catch (error) {

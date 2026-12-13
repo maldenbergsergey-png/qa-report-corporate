@@ -2,6 +2,7 @@
 (function (root) {
   "use strict";
   const Tags = typeof module === "object" && module.exports ? require("./checklist-tags") : root.QaReportTags;
+  const Remarks = typeof module === "object" && module.exports ? require("./remarks") : root.QaRemarks;
   const TaskContext = typeof module === "object" && module.exports ? require("./task-context") : root.QaReportTaskContext;
   const MAX_BYTES = 250 * 1024 * 1024;
   const MAX_FILES = 1000;
@@ -113,13 +114,17 @@
           }) };
       }) };
     unique(result.sections.map(s => s.id)); unique(result.sections.flatMap(s => s.rows.map(r => r.id)));
+    if (value.remarks !== undefined && !Array.isArray(value.remarks)) bad();
+    if (value.remarks?.length) {
+      result.remarks = Remarks.normalize(value.remarks, result.sections, true);
+    }
     const tagColors = Tags.colorsForSections(value.tagColors, result.sections);
     if (Object.keys(tagColors).length) result.tagColors = tagColors;
     // Deliberately omit identity, cloud ownership, credentials and browser settings.
     return result;
   }
   function fragments(value) {
-    return [{ owner: value, key: "intro" }, ...value.sections.flatMap(s => s.rows.flatMap(r => Object.keys(r.cells).map(key => ({ owner: r.cells, key }))))];
+    return [{ owner: value, key: "intro" }, ...(value.remarks || []).map(owner => ({ owner, key: "evidence" })), ...value.sections.flatMap(s => s.rows.flatMap(r => Object.keys(r.cells).map(key => ({ owner: r.cells, key }))))];
   }
   const selector = "img, .cell-file, .jira-image-placeholder, .jira-file-placeholder";
   function attachmentNodes(template) {

@@ -214,7 +214,7 @@ function createPersonalCloud({ getDb, readJson, sendJson, authenticate, validate
       const document = documentFields(body.document);
       const json = JSON.stringify(document);
       // Only content-addressed assets are allowed; embedded binaries stay out of SQLite.
-      const parts = [document.intro, ...document.sections.flatMap(section => section.rows.flatMap(row => Object.values(row.cells)))];
+      const parts = [document.intro, ...(document.remarks || []).map(item => item.evidence), ...document.sections.flatMap(section => section.rows.flatMap(row => Object.values(row.cells)))];
       for (const html of parts) for (const tag of html.matchAll(/<[^>]*>/g)) {
         if (/\b(?:src|data-data-url)\s*=\s*(?:["'](?!report-asset:[a-f0-9]{64}["'])|[^\s"'>])/i.test(tag[0])) fail(400, 'Вложения нужно загрузить отдельно от текста отчёта.');
       }

@@ -598,6 +598,7 @@ const tabId = crypto.randomUUID();
 const draftSyncChannel =
   typeof BroadcastChannel === "function" ? new BroadcastChannel(DRAFT_SYNC_CHANNEL) : null;
 let draft = loadDraft();
+let remarksUI;
 let saveTimer;
 let localEditGeneration = 0;
 let savedContentForHistory = null;
@@ -816,6 +817,7 @@ function normalizeDraft(value) {
   const normalized = {
     ...base,
     ...parsed,
+    ...(parsed.remarks !== undefined ? { remarks: window.QaRemarks.normalize(parsed.remarks, sections) } : {}),
     draftId: parsed.draftId || parsed.reportId || crypto.randomUUID(),
     reportId: parsed.reportId || crypto.randomUUID(),
     publicId,
@@ -1776,9 +1778,10 @@ function countDraftAttachments(value) {
   const countInHtml = (html) => {
     if (!html) return;
     count += (String(html).match(/<figure\b[^>]*class="[^"]*\bcell-image\b/gi) || []).length;
-    count += (String(html).match(/<span\b[^>]*class="[^"]*\bcell-file\b/gi) || []).length;
+    count += (String(html).match(/<(?:span|figure)\b[^>]*class="[^"]*\bcell-file\b/gi) || []).length;
   };
   countInHtml(draftValue.intro);
+  draftValue.remarks?.forEach(item => countInHtml(item.evidence));
   draftValue.sections.forEach((section) => {
     section.rows.forEach((row) => Object.values(row.cells || {}).forEach(countInHtml));
   });
@@ -2428,9 +2431,12 @@ async function saveSelectionCopy(before, next) {
     const request = store.get(before.reportId);
     request.onsuccess = () => {
       try {
+        if (next.remarkSource && (request.result?.document?.revision !== before.revision || request.result.document.lastSavedBy !== before.lastSavedBy)) {
+          transaction.abort(); return;
+        }
         sourceRecord = portableHistoryRecord(before, "before-selection-copy", request.result);
         copyRecord = portableHistoryRecord(next, "selection-copy");
-        copyRecord.historyComment = `Выбранные пункты из чек-листа ${before.publicId}`;
+        copyRecord.historyComment = next.remarkSource ? `Замечания из чек-листа ${before.publicId}` : `Выбранные пункты из чек-листа ${before.publicId}`;
         store.put(sourceRecord);
         store.add(copyRecord);
       } catch { transaction.abort(); }
@@ -2612,6 +2618,7 @@ function renderSections() {
     closeSelectionMenus();
   }
   const rowNumbers = ChecklistNumbering.rowNumbers(draft);
+  if (draft.remarks?.length) draft.remarks = window.QaRemarks.normalize(draft.remarks, draft.sections);
   const sectionNumbers = ChecklistNumbering.sectionNumbers(draft);
   elements.sections.innerHTML = "";
   draft.sections.forEach((section, sectionIndex) => {
@@ -2648,6 +2655,7 @@ function renderSections() {
       scheduleSave();
     });
 
+    if (remarksUI) fragment.querySelector(".section-actions").prepend(remarksUI.badge(window.QaRemarks.refKey("section", section.id)));
     const collapseButton = fragment.querySelector(".collapse-section");
     const sectionContent = fragment.querySelector(".section-content");
     sectionContent.id = `check-section-content-${sectionIndex}`;
@@ -2696,6 +2704,7 @@ function renderSections() {
   updateReportStatusFilterUi();
   updateTagToolbar();
   updateSelectionUi();
+  remarksUI?.sync();
   applyPinnedColumns();
   if (viewport) {
     restoreChecklistViewport(viewport);
@@ -3505,6 +3514,7 @@ function createRowElement(section, row, number) {
       ...(draft.checklistRun?.sourceId ? [{
         label: "Сравнить с предыдущим прогоном", icon: "history", action: () => compareChecklistRunPoint(section, row),
       }] : []),
+      { label: "Добавить замечание", icon: "comment", action: () => remarksUI.open(menuButton, window.QaRemarks.refKey("row", row.id)) },
       { label: row.pendingBug ? "Проверить создание бага" : row.bugs?.some(b => b.attachmentsPending || b.evidencePending) ? "Завершить создание бага" : "Завести баг-репорт", icon: "bug", action: () => window.QaReportBugUI.open(section.id, row.id, menuButton) },
       { label: "Метки пункта", icon: "tag", action: () => {
         flushDraftFromDom();
@@ -3532,6 +3542,7 @@ function createRowElement(section, row, number) {
       },
     ]);
   });
+  if (remarksUI) actions.append(remarksUI.badge(window.QaRemarks.refKey("row", row.id)));
   actions.append(menuButton);
   tr.append(actions);
   rowDragHandle.addEventListener("dragstart", (event) => {
@@ -8389,7 +8400,7 @@ function hasReportDataToReplace() {
     return Boolean(root.textContent.replace(/\u00a0/g, " ").trim() ||
       root.querySelector("img, a, pre, table, video, audio, iframe, [data-file-id], .cell-file, .file-attachment"));
   };
-  if (hasHtml(draft.intro) || draft.issueUrl || draft.environment !== DEFAULT_DRAFT.environment ||
+  if (draft.remarks?.length || hasHtml(draft.intro) || draft.issueUrl || draft.environment !== DEFAULT_DRAFT.environment ||
       draft.overallStatus !== DEFAULT_DRAFT.overallStatus) return true;
   if (!draft.sections.length) return false;
   if (draft.sections.length !== 1) return true;
@@ -8410,7 +8421,7 @@ async function confirmImportReplacement() {
 
 function importedDraftInCurrentReport(imported, current = draft) {
   return normalizeDraft({
-    ...current, ...imported,
+    ...current, ...imported, remarks: imported.remarks, remarkSource: undefined,
     draftId: current.draftId, reportId: current.reportId, publicId: current.publicId,
     revision: current.revision, updatedAt: current.updatedAt,
     lastSavedBy: current.lastSavedBy, lastSavedClientId: current.lastSavedClientId,
@@ -11461,7 +11472,7 @@ function recordChecklistRun(source, choices, store, done, failed) {
       const number = (latest.result?.key[1] || run.number) + 1;
       const { environment, resetStatuses, columns } = choices;
       const next = normalizeDraft({
-        ...source, reportId: crypto.randomUUID(), draftId: crypto.randomUUID(), publicId: createPublicId(),
+        ...source, remarks: undefined, remarkSource: undefined, reportId: crypto.randomUUID(), draftId: crypto.randomUUID(), publicId: createPublicId(),
         revision: 1, updatedAt: new Date().toISOString(), lastSavedBy: tabId, lastSavedClientId: reportClientId,
         environment, overallStatus: "", jiraPublication: null,
         checklistRun: { groupId: run.groupId, number, sourceId: source.reportId, columns: [...columns] },
@@ -13647,6 +13658,99 @@ window.addEventListener("beforeunload", (event) => {
   }
   if (!elements.historyModal.hidden) flushVisibleHistoryComments().catch(() => {});
   flushPendingDraftSave();
+});
+
+// Reuse the editor's own history and publication flows. Only the selected
+// remarks become rows, under a new report identity with no prior publication.
+async function prepareRemarkBundle(ids, section, mode, isCurrent) {
+  if (publishInProgress || shareReportBusy || shareReportContext?.minimized) {
+    throw new Error("Завершите текущую публикацию перед созданием подборки.");
+  }
+  const sourceId = draft.reportId;
+  clearTimeout(saveTimer);
+  if (!await saveDraft() || !isCurrent() || draft.reportId !== sourceId) {
+    throw new Error("Не удалось сохранить исходный чек-лист. Проверьте сохранение и повторите действие.");
+  }
+  const beforeContent = serializeDraft();
+  const before = copyDraftValue(draft);
+  const tracker = publicationTrackerTarget();
+  const next = createBlankChecklist({
+    issueUrl: tracker?.issueUrl || "", environment: draft.environment,
+    reportTitle: tracker ? "Замечания · " + tracker.key : "Замечания",
+    overallStatus: "НЕ ОК", sections: [section], remarkSource: sourceId,
+    revision: 1, updatedAt: new Date().toISOString(), lastSavedBy: tabId, lastSavedClientId: reportClientId,
+  });
+  for (const item of before.remarks) if (ids.has(item.id)) item.bundle = next.reportId;
+  await saveSelectionCopy(before, next);
+  historyReportsCache = null; historyStoreRevision++;
+  if (!isCurrent() || draft.reportId !== sourceId || serializeDraft() !== beforeContent) {
+    throw new Error("Подборка сохранена в истории. Текущий чек-лист изменился и остаётся открытым.");
+  }
+  showRemarkReport(next);
+  if (mode === "link") await openShareReport({ currentTarget: document.getElementById("publicationMenuButton") });
+  else if (mode === "tracker") await publishToJira();
+  else if (mode === "bug") await window.QaReportBugUI.open(section.id, section.rows[0].id, elements.sections.querySelector(".row-menu-button"));
+  else showToast("Подборка сохранена в истории");
+}
+
+async function openRemarkReport(id) {
+  if (publishInProgress || shareReportBusy || shareReportContext?.minimized) {
+    throw new Error("Завершите текущую публикацию перед переходом.");
+  }
+  const reportId = draft.reportId;
+  clearTimeout(saveTimer);
+  if (!await saveDraft()) throw new Error("Не удалось сохранить открытый чек-лист.");
+  const record = await getReportRecord(id);
+  if (draft.reportId !== reportId || !record?.document) throw new Error("Не удалось открыть чек-лист из истории.");
+  showRemarkReport(record.document);
+}
+
+function showRemarkReport(value) {
+  remarksUI.close(false);
+  if (selectionMode) setSelectionMode(false);
+  reportStatusFilter = null;
+  window.QaReportTags.editorScope = window.QaReportTags.scope();
+  applyDraftLocally(value);
+  broadcastDraftUpdate();
+  window.scrollTo({ top: 0, behavior: "instant" });
+}
+
+function revealRemarkSource(sectionId, rowId) {
+  flushDraftFromDom();
+  const section = draft.sections.find(s => s.id === sectionId);
+  if (!section) return;
+  const hidden = rowId ? !checklistRows(section).some(r => r.id === rowId) : !checklistRows(section).length;
+  if (hidden) {
+    reportStatusFilter = null;
+    window.QaReportTags.editorScope = window.QaReportTags.scope();
+  }
+  if (rowId && section.collapsed) { section.collapsed = false; scheduleSave({ collect: false }); }
+  renderSections();
+  renderSummary();
+  requestAnimationFrame(() => {
+    const node = elements.sections.querySelector(rowId ? `tr[data-row-id="${CSS.escape(rowId)}"]` : `[data-section-id="${CSS.escape(sectionId)}"]`);
+    if (!node) return;
+    const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--section-sticky-top")) || 0;
+    const bounds = (rowId ? node : node.querySelector(".section-header")).getBoundingClientRect();
+    const visibleTop = top + (rowId ? 108 : 8);
+    if (bounds.top < visibleTop || bounds.bottom > innerHeight - 12) {
+      window.scrollBy({ top: bounds.top - Math.max(visibleTop, innerHeight * .45), behavior: "instant" });
+    }
+    node.querySelector(".rm-badge")?.focus({ preventScroll: true });
+  });
+}
+
+remarksUI = window.QaRemarksUI.init({
+  report: () => draft, flush: flushDraftFromDom, tracker: publicationTrackerTarget,
+  layout: scheduleStickySectionUpdate, menu: showFloatingMenu, toast: showToast,
+  limits: getLocalAttachmentLimits, read: readFileAsDataUrl, prepare: prepareRemarkBundle,
+  openReport: openRemarkReport, jump: revealRemarkSource,
+  save(items) {
+    flushDraftFromDom();
+    if (items.length) draft.remarks = items;
+    else delete draft.remarks;
+    scheduleSave({ collect: false });
+  },
 });
 
 render();

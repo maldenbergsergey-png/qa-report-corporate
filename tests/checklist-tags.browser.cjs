@@ -268,7 +268,7 @@ async function main() {
     const tab = panel.querySelector('.qa-tag-tabs button[aria-pressed="true"]');
     const marker = getComputedStyle(tab, '::after');
     const focus = getComputedStyle(panel.querySelector('.qa-tags-search'));
-    return marker.height === '2px' && marker.backgroundColor === focus.outlineColor && focus.outlineWidth === '2px';
+    return marker.height === '2px' && marker.backgroundColor === focus.outlineColor && focus.outlineWidth === '1px';
   }), true);
   if (process.env.QA_REPORT_TAGS_SELECTION_SCREENSHOT) await page.screenshot({ path: process.env.QA_REPORT_TAGS_SELECTION_SCREENSHOT });
   await input.fill('Проверить повторно');

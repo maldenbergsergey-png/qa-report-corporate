@@ -136,7 +136,7 @@ for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || 'chromium').split
         fill: getComputedStyle(node).outlineColor,
         color: getComputedStyle(node).color,
       }));
-      assert.equal(contrast.width, '2px');
+      assert.equal(contrast.width, '1px');
       assert.notEqual(contrast.fill, contrast.color);
       await status.press('Escape');
     }

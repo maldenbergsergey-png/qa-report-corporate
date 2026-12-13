@@ -86,7 +86,7 @@ async function main() {
       };
     });
     assert.equal(titleStyle.matchesField, true, `${theme}: the title matches standard field styles`);
-    assert.deepEqual(titleStyle.focus, ['solid', '2px', '-2px', 'none'], `${theme}: the title uses the inset focus outline`);
+    assert.deepEqual(titleStyle.focus, ['solid', '1px', '-1px', 'none'], `${theme}: the title uses the inset focus outline`);
     await title.press('Escape');
   }
   await themeToggle.click();

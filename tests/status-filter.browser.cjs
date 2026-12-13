@@ -73,8 +73,8 @@ async function main() {
     assert.equal(await fetch.evaluate(button => getComputedStyle(button).backgroundColor), 'rgba(0, 0, 0, 0)');
     assert.deepEqual(await issue.evaluate(input => {
       const focusStyle = getComputedStyle(input);
-      return [input === document.activeElement, focusStyle.outlineColor, focusStyle.outlineOffset];
-    }), [true, colors.accent, '-2px']);
+      return [input === document.activeElement, focusStyle.outlineColor, focusStyle.outlineWidth, focusStyle.outlineOffset];
+    }), [true, colors.accent, '1px', '-1px']);
     const done = panel.getByRole('button', { name: 'Готово' });
     const doneText = await done.evaluate(button => getComputedStyle(button).color);
     assert.equal(await done.evaluate(button => getComputedStyle(button).backgroundColor), colors.accent);
@@ -120,6 +120,12 @@ async function main() {
     await page.click('#selectionFilterButton');
     await page.mouse.move(0, 0);
     const option = page.locator('#selectionFilterOptions input').first();
+    await page.locator('#selectionFilterAll').focus();
+    await page.keyboard.press('Tab');
+    assert.deepEqual(await option.evaluate(input => {
+      const style = getComputedStyle(input);
+      return [input.matches(':focus-visible'), style.outlineWidth, style.borderWidth, style.outlineColor];
+    }), [true, '1px', '1px', accent]);
     const fill = () => option.evaluate(input => getComputedStyle(input).backgroundColor);
     assert.equal(await fill(), accent);
     await option.hover();

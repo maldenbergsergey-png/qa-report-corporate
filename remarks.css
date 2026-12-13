@@ -29,7 +29,7 @@
   border-radius: var(--radius-control);
 }
 :where(#remarksPanel, #remarksWidget, .rm-dialog) :is(button, input, select, textarea):focus-visible, .rm-badge:focus-visible {
-  outline: 2px solid var(--ui-focus); outline-offset: 2px;
+  outline: 1px solid var(--ui-focus); outline-offset: 2px;
 }
 :is(#remarksRail, .rm-dialog) button, .rm-badge {
   transition: color .14s, background-color .14s, transform .14s cubic-bezier(.23,1,.32,1);
@@ -133,7 +133,7 @@ button.rm-badge:hover { background: var(--rm-tint); color: var(--rm-accent); }
   content: ""; width: 2px; height: 26px; border-radius: 2px; background: var(--muted); opacity: .5;
 }
 #rmResize:is(:hover, :focus-visible, [data-dragging])::after { opacity: 1; }
-#rmResize:focus-visible { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+#rmResize:focus-visible { outline: 1px solid var(--ui-focus); outline-offset: -1px; }
 #reportWorkspace.rm-overlay { grid-template-columns: minmax(0,1fr); }
 #reportWorkspace.rm-overlay::before {
   content: ""; position: fixed; inset: 0; z-index: 74; pointer-events: none;
@@ -498,7 +498,7 @@ body:has(#remarksPanel.rm-split) #linkPopover { z-index: 125; }
 .rm-create-mode #rmDetails .rm-results-grid .rm-rich-editor { height: clamp(144px, 20dvh, 176px); }
 #rmDetails .rm-results-grid .rm-field-editor { display: flex; flex-direction: column; }
 #rmDetails .rm-rich-editor .cell-image { width: min(100%, 224px); }
-#rmDetails .rm-rich-editor:focus { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+#rmDetails .rm-rich-editor:focus { outline: 1px solid var(--ui-focus); outline-offset: -1px; }
 .rm-rich-editor[data-empty]::before {
   content: attr(data-placeholder);
   position: absolute;

@@ -115,7 +115,7 @@
 .field input:focus,
 .field select:focus {
   border-color: var(--primary);
-  box-shadow: 0 0 0 2px rgba(12, 102, 228, 0.16);
+  box-shadow: 0 0 0 1px rgba(12, 102, 228, 0.16);
 }
 
 .icon-button {

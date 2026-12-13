@@ -229,7 +229,7 @@
   line-height: 1.45;
 }
 .history-comment-field::placeholder { color: var(--muted); opacity: 1; }
-.history-comment-field:focus { outline: 2px solid var(--ui-focus); outline-offset: -2px; }
+.history-comment-field:focus { outline: 1px solid var(--ui-focus); outline-offset: -1px; }
 .history-comment-field:disabled { border-color: var(--line); background: var(--canvas); color: var(--muted); }
 .history-comment-field[hidden], .history-note-edit[hidden] { display: none; }
 
@@ -352,8 +352,8 @@
 :is(.history-filter-option, .history-menu-item, .history-info-button):hover { background: var(--ui-hover); }
 :is(.history-filter-option, .history-menu-item, .history-info-button):active { background: var(--ui-pressed); }
 :is(.history-filter-option, .history-menu-item, .history-info-button, .history-publication-link):focus-visible {
-  outline: 2px solid var(--ui-focus);
-  outline-offset: -2px;
+  outline: 1px solid var(--ui-focus);
+  outline-offset: -1px;
 }
 
 .history-ai-content, .history-ai-intro, .history-ai-body { display: grid; gap: 8px; overflow-wrap: anywhere; }

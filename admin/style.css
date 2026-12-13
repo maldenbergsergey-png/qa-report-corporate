@@ -18,7 +18,7 @@ button:hover { background: #303743; }
 button.primary { background: #a8cbfa; color: #102138; border-color: transparent; font-weight: 600; }
 button.primary:hover { background: #c2dcff; }
 button:disabled { cursor: default; opacity: .45; }
-:focus-visible { outline: 2px solid #a8cbfa; outline-offset: 3px; }
+:focus-visible { outline: 1px solid #a8cbfa; outline-offset: 3px; }
 .login button { width: 100%; margin-top: 6px; }
 .filters { display: flex; align-items: end; gap: 16px; flex-wrap: wrap; }
 .cards { display: grid; grid-template-columns: repeat(4, 1fr); gap: 16px; margin: 20px 0; }

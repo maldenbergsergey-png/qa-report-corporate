@@ -396,7 +396,13 @@ async function main() {
     await page.click('[data-rm="all"]');
     await page.click('.rm-entry[data-ref=""] .rm-body');
     await detail.locator('.rm-secondary summary').click();
-    await detail.locator('[name="assignee"]').fill('Алексей');
+    const assignee = detail.getByRole('textbox', { name: 'Исполнитель' });
+    await assignee.click();
+    assert.deepEqual(await assignee.evaluate(input => {
+      const style = getComputedStyle(input);
+      return [input.matches(':focus-visible'), style.outlineStyle, style.outlineWidth, style.borderWidth];
+    }), [true, 'solid', '1px', '1px']);
+    await assignee.fill('Алексей');
     await detail.getByRole('combobox', { name: 'Статус' }).click();
     await page.locator('#rmChoiceList').getByRole('option', { name: 'На доработке' }).click();
     assert.equal(await detail.locator('[name="Статус"]').inputValue(), 'sent');

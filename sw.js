@@ -1,17 +1,17 @@
 // Corporate navigation ALWAYS reaches the server's existing session gate.
 // No editor HTML, user data, login responses or API results are cached.
-const CACHE_NAME = 'qa-report-corporate-assets-v371';
+const CACHE_NAME = 'qa-report-corporate-assets-v372';
 const SHELL = [
   "/popup-motion.css?v=1",
-  "/remarks.css?v=12", "/remarks.js?v=5", "/remarks-ui.js?v=8",
+  "/remarks.css?v=13", "/remarks.js?v=5", "/remarks-ui.js?v=8",
   "/share-exclusions.js?v=4", "/share-exclusions.css?v=5",
-  "/checklist-tags.js?v=17", "/checklist-tags.css?v=21",
-  "/history-controls.js?v=4", "/history-controls.css?v=5",
-  "/task-context.js?v=1", "/task-context-ui.js?v=8", "/task-context.css?v=13",
+  "/checklist-tags.js?v=17", "/checklist-tags.css?v=22",
+  "/history-controls.js?v=4", "/history-controls.css?v=6",
+  "/task-context.js?v=1", "/task-context-ui.js?v=8", "/task-context.css?v=14",
   "/personal-mcp-settings.js?v=5",
   "/project-mcp-settings.js?v=5",
   "/corporate-profile.js?v=1",
-  "/dialog-controls.css?v=2", "/ui-radius.css?v=1", "/ui-kit.css?v=14", "/ui-select.js?v=4", "/mcp-settings.css?v=7", "/mcp-settings.js?v=6", "/shared-mcp-setup.js?v=11",
+  "/dialog-controls.css?v=3", "/ui-radius.css?v=1", "/ui-kit.css?v=15", "/ui-select.js?v=4", "/mcp-settings.css?v=7", "/mcp-settings.js?v=6", "/shared-mcp-setup.js?v=11",
   "/personal-cloud-client.js?v=3",
   "/shared-table-layout.js?v=10", "/shared-comment-editor.js?v=6", "/retest.js?v=12", "/retest-timeline.css?v=1",
   "/status-palette.css?v=2",
@@ -19,7 +19,7 @@ const SHELL = [
   "/usage.js?v=2",
   "/bug-report.js?v=7", "/bug-rich-editor.js?v=9", "/bug-report-ui.js?v=41", "/tracker-links.js?v=6", "/bug-attachment-analysis.js?v=2",
   "/vendor/jszip/jszip.min.js", "/vendor/pdfjs/pdf.min.mjs", "/vendor/pdfjs/pdf.worker.min.mjs",
-  "/bug-wizard.css?v=28",
+  "/bug-wizard.css?v=29",
   "/jira-publication.js?v=8",
   "/dictation-input.js?v=5",
   "/bug-voice-input.js?v=5",
@@ -35,7 +35,7 @@ const SHELL = [
   "/checklist-table.js?v=4",
   "/icons/icon-192.png?v=2", "/icons/icon-512.png?v=2",
   "/icons/brand-light.png?v=2", "/icons/brand-dark.png",
-  '/report-view.css?v=22', '/report-navigation.js?v=1', '/report-view.js?v=36', '/styles.css?v=224', '/app.js?v=273', '/pwa.js?v=7',
+  '/report-view.css?v=23', '/report-navigation.js?v=1', '/report-view.js?v=36', '/styles.css?v=226', '/app.js?v=273', '/pwa.js?v=7',
   '/jira-markup-import.js?v=15', '/checklist-selection.js?v=7',
   '/checklist-numbering.js?v=4', '/release-notes.js?v=274',
   '/favicon.svg?v=2', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',

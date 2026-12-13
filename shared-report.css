@@ -72,7 +72,7 @@ a { color: var(--accent); }
 button, select, textarea { font: inherit; }
 button, select, summary { cursor: pointer; }
 button:disabled { opacity: .6; cursor: wait; }
-:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+:focus-visible { outline: 1px solid var(--accent); outline-offset: 3px; }
 select, textarea, button { color: var(--text); background: var(--surface); border: 1px solid var(--line); border-radius: 6px; }
 select, button:where(:not(.button, .icon-button)) { min-height: 36px; padding: 5px 10px; }
 button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var(--surface-subtle); }
@@ -217,7 +217,7 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 .correction-status.is-editable option, .answer-status-slot option { color: var(--text); background: var(--surface); }
 .correction-status.is-editable select, .answer-comment-input { color: inherit; background: transparent; border: 0; border-radius: 0; }
 .correction-comment.is-editable:hover { background: color-mix(in srgb, currentColor 5%, transparent); }
-.correction-status.is-editable select:focus-visible { outline: 2px solid var(--accent); outline-offset: -3px; }
+.correction-status.is-editable select:focus-visible { outline: 1px solid var(--accent); outline-offset: -2px; }
 .correction-comment.is-editable { height: 1px; }
 .correction-comment.is-editable:focus-within { background: color-mix(in srgb, var(--accent) 12%, var(--surface)); }
 .answer-comment-editor { display: flex; flex-direction: column; min-height: 100%; }
@@ -254,7 +254,7 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 .answer-comment-resize::after { width: 14px; height: 2px; border-radius: 2px; background: var(--muted); }
 :is(.answer-comment-editor, .retest-comment-editor) > .answer-comment-resize:hover { background: transparent; }
 .answer-comment-resize:is(:hover, :active)::before { background: var(--surface-subtle); }
-.answer-comment-resize:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.answer-comment-resize:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 @media (forced-colors: active) {
   .answer-comment-resize::after { background: CanvasText; forced-color-adjust: none; }
 }
@@ -388,7 +388,7 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 .point-snapshot-header { padding: 16px 22px 3px; }
 .point-snapshot-header h2 { margin: 0; font-size: 1.5rem; }
 .point-snapshot-body { display: flex; flex-direction: column; min-height: 0; overflow: auto; padding: 0 22px 3px; overscroll-behavior: contain; }
-.point-snapshot-body:focus-visible, .point-snapshot-table-scroll:focus-visible { outline-offset: -2px; }
+.point-snapshot-body:focus-visible, .point-snapshot-table-scroll:focus-visible { outline-offset: -1px; }
 .point-snapshot-note { color: var(--muted); font-size: .8rem; }
 .point-snapshot-body > p { margin: 4px 0 10px; overflow-wrap: anywhere; }
 .point-snapshot-context { color: var(--warning); font-size: .85rem; }
@@ -504,7 +504,7 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 .answer-attachment-editor > .image-object:is(:hover, :focus-within),
 .answer-attachment-editor > .file-object:is(:hover, :focus-within) > .file-card {
   border-color: color-mix(in srgb, var(--primary) 62%, var(--line));
-  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 12%, transparent);
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--primary) 12%, transparent);
 }
 .answer-attachment-editor .object-action-panel {
   inset: 8px 8px auto auto;
@@ -686,7 +686,7 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
   cursor: zoom-in;
 }
 .file-preview img { display: block; width: 100%; height: auto; border-radius: 5px; }
-.file-preview:focus-visible { outline-offset: -2px; }
+.file-preview:focus-visible { outline-offset: -1px; }
 .file-error:empty { display: none; }
 .file-unavailable {
   display: grid;
@@ -853,7 +853,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .shared-viewer-content > * { grid-area: 1 / 1; }
 .shared-viewer-message { margin: 0; padding: 18px clamp(12px, 3vw, 36px); color: var(--muted); }
 .shared-viewer-media, .shared-viewer-text { min-width: 0; min-height: 0; overflow: auto; overscroll-behavior: contain; }
-.shared-viewer-media:focus-visible, .shared-viewer-text:focus-visible { outline-offset: -2px; }
+.shared-viewer-media:focus-visible, .shared-viewer-text:focus-visible { outline-offset: -1px; }
 .shared-viewer-media { display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); place-items: center; padding: 10px; }
 .shared-viewer-media :is(img, video) { display: block; max-width: 100%; max-height: 100%; min-height: 0; object-fit: contain; }
 .shared-viewer-source { display: grid; grid-template-columns: auto minmax(0, 1fr); min-height: 0; }
@@ -873,7 +873,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
   .toolbar .save-dot { forced-color-adjust: none; }
   .correction-status.is-editable:not(:has(.field-select-trigger))::after { display: none; }
   .correction-status.is-editable select { appearance: auto; }
-  .correction-comment.is-editable:focus-within { outline: 2px solid Highlight; outline-offset: -2px; }
+  .correction-comment.is-editable:focus-within { outline: 1px solid Highlight; outline-offset: -1px; }
 }
 
 /* The report keeps one toolbar and one scrollport in both answer layouts. */
@@ -963,13 +963,13 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .qa-report-view[data-answer-view="side"] tbody tr { cursor: pointer; }
 .qa-report-view[data-answer-view="side"] tr.answer-selected > :is(th, td) { background: color-mix(in srgb, var(--accent) 6%, var(--surface)); }
 .qa-report-view[data-answer-view="side"] tr.answer-selected > :first-child { box-shadow: inset 3px 0 var(--accent); }
-.qa-report-view tbody tr:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+.qa-report-view tbody tr:focus-visible { outline: 1px solid var(--accent); outline-offset: -1px; }
 .qa-report-view .correction-status.is-editable { cursor: pointer; }
 .qa-report-view .correction-comment.is-editable { height: 1px; cursor: text; }
 .answer-comment-editor { height: 100%; }
 .answer-comment-input { flex: 1; }
-.qa-report-view .correction-comment.is-editable:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
-.qa-report-view.keyboard-navigation .correction-status.is-editable:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+.qa-report-view .correction-comment.is-editable:focus-within { outline: 1px solid var(--accent); outline-offset: -1px; }
+.qa-report-view.keyboard-navigation .correction-status.is-editable:focus-within { outline: 1px solid var(--accent); outline-offset: -1px; }
 .correction-status.is-editable select:focus-visible { outline: none; }
 .answer-panel { min-height: 0; min-width: 0; overflow: auto; margin: 12px 16px 16px 0; padding: 16px; background: var(--surface); border: 1px solid var(--line); border-radius: 9px; }
 .answer-panel-heading { padding-bottom: 18px; border-bottom: 1px solid var(--line); }
@@ -999,7 +999,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .answer-comment-slot .answer-comment-editor .answer-comment-input { --answer-comment-min-height: 108px; }
 .answer-comment-slot .answer-comment-editor .answer-comment-input.is-resized { height: auto !important; }
 .answer-comment-slot .answer-comment-editor > .answer-comment-resize { display: none; }
-.answer-comment-slot .answer-comment-editor:focus-within { outline: 2px solid var(--accent); outline-offset: -2px; }
+.answer-comment-slot .answer-comment-editor:focus-within { outline: 1px solid var(--accent); outline-offset: -1px; }
 .answer-comment-slot .answer-comment-view { padding: 8px 9px; }
 .answer-panel-help { margin: 18px 0 0; color: var(--muted); font-size: .78rem; }
 .report-filter-panel { width: 275px; max-width: calc(100vw - 24px); max-height: min(65dvh, 520px); }
@@ -1418,7 +1418,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 #report .retest-current-column .retest-comment.is-resized { height: auto !important; }
 .retest-current-column .retest-comment-editor > .answer-comment-resize { display: none; }
 #report .retest-current-column .correction-comment:focus-within { outline: 0; }
-#report .retest-current-column .answer-comment-input:focus { outline: 2px solid var(--accent); outline-offset: -1px; }
+#report .retest-current-column .answer-comment-input:focus { outline: 1px solid var(--accent); outline-offset: -1px; }
 #report[data-retest-table] .report-table tbody tr.answer-selected > :is([data-retest-pin-start], [data-retest-pin-end]) {
   background: color-mix(in srgb, var(--accent) 6%, var(--surface));
 }

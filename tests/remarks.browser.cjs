@@ -402,15 +402,47 @@ async function main() {
     assert.match(await page.locator('#rmScope').innerText(), /Уровень · Критический/);
     assert.equal(await page.locator('.rm-entry').count(), 1);
     assert.equal(await page.locator('#reportWorkspace.rm-overlay').count(), 0);
-    await page.getByRole('button', { name: 'Открыть ленту замечаний на весь экран' }).click();
+    await page.getByRole('button', { name: 'Открыть окно замечаний' }).click();
     await page.locator('#reportWorkspace.rm-overlay #remarksPanel.rm-wide').waitFor();
     assert.match(await page.locator('#rmScope').innerText(), /Уровень · Критический/);
     assert.equal(await page.locator('.rm-entry').count(), 1);
     assert.equal(await page.locator('#rmFeed').evaluate(feed => document.activeElement === feed), true);
-    await page.getByRole('button', { name: 'Вернуться к чек-листу' }).click();
+    const panel = page.locator('#remarksPanel');
+    const openWindow = panel.getByRole('button', { name: 'Открыть ленту в широком окне' });
+    const dockRight = panel.getByRole('button', { name: 'Вернуть в боковую панель' });
+    assert.equal(await dockRight.locator('use').getAttribute('href'), '#icon-panel-right');
+    await dockRight.click();
     assert.equal(await page.locator('#reportWorkspace.rm-overlay').count(), 0);
+    assert.match(await page.locator('#rmScope').innerText(), /Уровень · Критический/);
+    assert.equal(await openWindow.locator('use').getAttribute('href'), '#icon-layout-window');
+
+    await openWindow.click();
     await page.locator('#rmScope').click();
     assert.equal(await page.locator('.rm-entry').count(), 4);
+    const panelBounds = await panel.boundingBox();
+    assert.equal(panelBounds.y + panelBounds.height, 820 - 12);
+    await panel.getByRole('button', { name: 'Новые', exact: true }).click();
+    assert.deepEqual(await panel.boundingBox(), panelBounds);
+    const unlinkedTab = panel.getByRole('button', { name: 'Без привязки', exact: true });
+    await unlinkedTab.click();
+    assert.equal(await page.locator('.rm-entry').count(), 1);
+    assert.deepEqual(await panel.boundingBox(), panelBounds);
+    const searchButton = panel.getByRole('button', { name: 'Поиск замечаний' });
+    const searchBox = panel.getByRole('searchbox');
+    await searchButton.click();
+    await searchBox.fill('Замечание, которого нет');
+    await panel.getByText('Ничего не найдено').waitFor();
+    assert.deepEqual(await panel.boundingBox(), panelBounds);
+    await dockRight.click();
+    assert.equal(await page.locator('#reportWorkspace.rm-overlay').count(), 0);
+    assert.equal(await unlinkedTab.getAttribute('aria-pressed'), 'true');
+    assert.equal(await searchBox.inputValue(), 'Замечание, которого нет');
+    await searchButton.click();
+    await openWindow.press('Enter');
+    await dockRight.press('Escape');
+    assert.equal(await page.locator('#reportWorkspace.rm-overlay').count(), 0);
+    assert.equal(await panel.isVisible(), true);
+    await panel.getByRole('button', { name: 'Все', exact: true }).click();
 
     const sectionRemark = page.locator('.rm-entry[data-ref="section:first"]');
     await sectionRemark.click({ position: { x: 4, y: 35 } });
@@ -512,6 +544,15 @@ async function main() {
     });
     assert.equal(await page.evaluate(() => scrollY), before);
     await capture('added');
+    await openWindow.click();
+    const wideBounds = await panel.boundingBox();
+    const feedScroll = await page.locator('#rmFeed').evaluate(feed => {
+      feed.scrollTop = feed.scrollHeight;
+      return feed.scrollTop;
+    });
+    assert.ok(feedScroll > 0);
+    assert.deepEqual(await panel.boundingBox(), wideBounds);
+    await dockRight.click();
     await page.click('#remarksPanel [data-rm="free"]');
     assert.equal(await page.locator('.rm-entry').count(), 18);
     await page.click('.rm-entry:last-child .rm-body');
@@ -532,6 +573,9 @@ async function main() {
     await page.click('#remarksShortcut');
     await page.locator('#reportWorkspace.rm-overlay #remarksPanel.rm-wide #rmFeed').waitFor();
     await page.waitForFunction(() => !document.querySelector('#remarksPanel').getAnimations().length);
+    const narrowBounds = await panel.boundingBox();
+    assert.equal(narrowBounds.y + narrowBounds.height, 844 - 8);
+    assert.equal(await panel.locator('[data-rm="expand"]').isHidden(), true);
     await capture('narrow');
     await page.evaluate(() => {
       const section = { ...draft.sections[0], id: 'large-checklist', title: 'Оформление заказа' };

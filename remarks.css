@@ -159,6 +159,7 @@ button.rm-badge:hover { background: var(--rm-tint); color: var(--rm-accent); }
   position: fixed; z-index: 75; inset: var(--summary-sticky-top,72px) 12px 12px; margin: 0 auto; max-width: 800px;
 }
 .rm-overlay #remarksPanel { max-height: 100%; box-shadow: var(--shadow); }
+.rm-overlay #remarksPanel:not(.rm-split) { height: 100%; }
 body:has(.rm-dialog[open]),body:has(.rm-overlay:not([hidden])) { overflow: hidden; }
 body:has(.rm-open:not([hidden])) #feedbackButton { display: none; }
 body:has(.rm-open:not([hidden])) #toast { left: 20px; right: auto; max-width: min(380px, 100vw - 40px); }

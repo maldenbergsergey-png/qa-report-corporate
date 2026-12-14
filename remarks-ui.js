@@ -545,7 +545,7 @@
       <div class="rm-head">
         <h2 id="rmHeading">Замечания <b data-rm-count></b></h2>
         <div><button type="button" class="button button-primary" data-rm="add" aria-label="Новое замечание">${icon("plus")}<span>Новое</span></button>
-          ${tool("share", "send", "На доработку")}${tool("expand", "focus", "Развернуть ленту")}${tool("close", "x", "Закрыть замечания")}</div>
+          ${tool("share", "send", "На доработку")}${tool("expand", "layout-window", "Открыть ленту в широком окне")}${tool("close", "x", "Закрыть замечания")}</div>
       </div>
       <div class="rm-tabs"><button type="button" data-rm="all">Все</button><button type="button" data-rm="new">Новые</button><button type="button" data-rm="free">Без привязки</button>
         <div class="rm-tab-actions">${tool("search", "search", "Поиск замечаний")}${tool("sort", "history-sort", "Сортировка и статусы")}</div>
@@ -556,6 +556,7 @@
       <div class="rm-announce" role="status"></div>
       </div><aside id="rmDetails" aria-labelledby="rmDetailsTitle" hidden></aside>`;
     const feed = $("rmFeed"), search = $("rmSearch"), detail = $("rmDetails");
+    const expand = panel.querySelector('[data-rm="expand"]');
     const compactDetails = matchMedia("(max-width: 760px)");
     const detailInput = name => detail.querySelector('[name="' + name + '"]');
 
@@ -788,11 +789,12 @@
     });
 
     function layout() {
-      const expand = panel.querySelector('[data-rm="expand"]');
+      const wide = panel.classList.contains("rm-wide");
       expand.hidden = !detail.hidden;
-      expand.title = panel.classList.contains("rm-wide") ? "Вернуться к чек-листу" : "Развернуть ленту";
+      expand.title = wide ? "Вернуть в боковую панель" : "Открыть ленту в широком окне";
       expand.setAttribute("aria-label", expand.title);
-      const overlay = panelOpen && (small.matches || panel.classList.contains("rm-wide") || !detail.hidden);
+      expand.querySelector("use").setAttribute("href", wide ? "#icon-panel-right" : "#icon-layout-window");
+      const overlay = panelOpen && (small.matches || wide || !detail.hidden);
       workspace.classList.toggle("rm-overlay", overlay);
       workspace.querySelector(".report-card").inert = overlay;
       const top = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--summary-sticky-top")) || 72;
@@ -1357,7 +1359,10 @@
         if (voice.cancel("Диктовка отменена")) return;
         if (editing) void dismissDetail().catch(cause => error(cause.message));
         else if (!search.hidden) { filters.search = search.value = ""; search.hidden = true; renderList(); }
-        else close();
+        else if (!small.matches && panel.classList.contains("rm-wide")) {
+          panel.classList.remove("rm-wide");
+          layout();
+        } else close();
       }
       const command = event.metaKey || event.ctrlKey;
       if (event.key === "Enter" && command && detail.contains(event.target)) {

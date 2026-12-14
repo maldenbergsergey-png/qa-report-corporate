@@ -17,11 +17,12 @@
   const uuid = () => crypto.randomUUID();
   const fileMarkup = file => root.QaReportAttachments.render(file);
   const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
-  const shortDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric" });
+  const shortDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short" });
+  const fullDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric" });
   function remarkTime(date) {
     const now = new Date();
     const sameDay = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
-    return sameDay ? time.format(date) : shortDate.format(date) + ", " + time.format(date);
+    return sameDay ? time.format(date) : (date.getFullYear() === now.getFullYear() ? shortDate : fullDate).format(date) + ", " + time.format(date);
   }
   const resetFilters = () => ({ ref: null, state: "", severity: "", search: "", order: "list" });
 
@@ -649,6 +650,8 @@
         : filters.ref ? refs.get(filters.ref)?.label : states[filters.state];
       scope.hidden = !label || (!filters.severity && !filters.ref && filters.state === "new");
       scope.firstElementChild.textContent = label || "";
+      scope.title = label ? "Снять фильтр · " + label : "";
+      scope.setAttribute("aria-label", scope.title);
       for (const b of panel.querySelectorAll(".rm-tabs button:not(.rm-icon)")) {
         b.setAttribute("aria-pressed", String(({ all: !filters.severity && !filters.state && filters.ref === null, new: filters.state === "new", free: filters.ref === "" })[b.dataset.rm]));
       }
@@ -663,17 +666,19 @@
         const severity = normalizeSeverity(item.severity);
         const info = bindingInfo(ref);
         const target = ref ? "Перейти к проверке · " + ref.label : "Изменить привязку";
+        const bindingLabel = ref && filters.ref === item.ref ? (info.kind === "section" ? "К разделу" : "К пункту")
+          : info.kind === "section" && filters.order === "list" ? "Весь раздел" : [info.type, info.name].filter(Boolean).join(" · ");
         return heading + `<article class="rm-entry" data-rm="edit" data-id="${esc(item.id)}" data-ref="${esc(item.ref)}">
           <button type="button" class="rm-body" aria-controls="rmDetails"><span class="rm-text">${esc(item.text)}</span></button>
           ${tool("more", "more", "Действия с замечанием")}
-          <div class="rm-entry-meta"><button type="button" data-rm="${ref ? "jump" : "edit"}" data-kind="${info.kind}" class="rm-marker"
-            aria-label="${esc(target)}" title="${esc(target)}">${icon(info.symbol)}<span>${esc(info.kind === "section" && filters.order === "list" ? "Весь раздел" : [info.type, info.name].filter(Boolean).join(" · "))}</span></button>
+          <div class="rm-entry-meta"><div class="rm-entry-context"><button type="button" data-rm="${ref ? "jump" : "edit"}" data-kind="${info.kind}" class="rm-marker"
+            aria-label="${esc(target)}" title="${esc(target)}">${icon(info.symbol)}<span>${esc(bindingLabel)}</span></button>
           <span class="rm-meta"><span data-state="${item.state}">${states[item.state]}</span>
           <button type="button" class="rm-severity-chip" data-rm="severity" data-severity="${severity}"
             aria-label="Уровень · ${severities[severity]}" title="Показать замечания этого уровня">${severities[severity]}</button>
           ${item.assignee ? '<span class="rm-assignee">' + esc(item.assignee) + "</span>" : ""}
-          ${/\bcell-(?:image|file)\b/.test(item.evidence) ? '<span class="rm-attachment" aria-label="Есть вложения" title="Есть вложения">' + icon("paperclip") + '</span>' : ""}
-          ${Number.isFinite(date.getTime()) ? '<time datetime="' + esc(date.toISOString()) + '" title="' + esc(date.toLocaleString("ru-RU")) + '">' + esc(remarkTime(date)) + "</time>" : ""}</span></div></article>`;
+          ${/\bcell-(?:image|file)\b/.test(item.evidence) ? '<span class="rm-attachment" role="img" aria-label="Есть вложения" title="Есть вложения">' + icon("paperclip") + '</span>' : ""}</span></div>
+          ${Number.isFinite(date.getTime()) ? '<time datetime="' + esc(date.toISOString()) + '" title="' + esc(date.toLocaleString("ru-RU")) + '">' + esc(remarkTime(date)) + "</time>" : ""}</div></article>`;
       }).join("") || `<div class="rm-empty">${icon("comment")}<strong>${items().length ? "Ничего не найдено" : "Замечаний пока нет"}</strong>
         ${items().length ? button("all", "Показать все") : "Запишите замечание здесь или добавьте его через меню пункта."}</div>`;
       markSelected();

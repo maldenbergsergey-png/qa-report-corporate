@@ -204,7 +204,14 @@ button.rm-icon {
 @media (pointer: coarse) {
   .qa-ui .rm-sort-menu button { min-height: 44px; }
 }
-#remarksPanel #rmScope { margin: 8px 16px 2px; padding: 7px 10px; font-size: 13px; background: var(--button-secondary-bg); color: var(--button-secondary-text); display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+#remarksPanel #rmScope {
+  align-self: flex-start; display: inline-flex; align-items: center; gap: 6px;
+  max-width: calc(100% - 32px); min-width: 0; margin: 8px 16px 2px; padding: 4px 8px;
+  border: 1px solid var(--line); border-radius: 7px; background: var(--ui-hover);
+  color: var(--ink); font-size: 12px; font-weight: 550; line-height: 1.45;
+}
+#remarksPanel #rmScope:hover { background: var(--ui-pressed); }
+#rmScope svg { width: 13px; height: 13px; flex: none; }
 #rmScope span, .rm-meta>span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 #rmSearch { margin: 10px 16px 2px; width: auto; }
 #rmFeed {
@@ -233,6 +240,8 @@ button.rm-icon {
 }
 #rmFeed .rm-body { color: var(--ink); text-align: start; display: block; min-width: 0; }
 .rm-entry-meta { display: flex; grid-column: 1 / -1; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; min-width: 0; }
+.rm-entry-context { display: flex; flex: 1 1 240px; flex-wrap: wrap; align-items: baseline; gap: 3px 12px; min-width: 0; }
+.rm-entry-meta > time { margin-inline-start: auto; white-space: nowrap; color: var(--rm-muted); font-size: 12px; line-height: 1.4; font-variant-numeric: tabular-nums; }
 #rmFeed .rm-marker {
   display: inline-flex; align-items: baseline; gap: 5px; min-width: 0; max-width: 100%;
   padding: 2px 0; background: transparent; color: var(--button-secondary-text);
@@ -249,7 +258,6 @@ button.rm-icon {
 .rm-meta [data-state=sent] { color: var(--qa-unchecked); }
 .rm-meta [data-state=fixed] { color: var(--qa-informative); }
 .rm-meta [data-state=closed] { color: var(--qa-positive); }
-.rm-meta time { white-space: nowrap; font-variant-numeric: tabular-nums; }
 #rmFeed .rm-meta svg { width: 13px; height: 13px; }
 .rm-entry .rm-icon { margin-top: -5px; width: 30px; height: 30px; }
 .rm-empty { display: grid; gap: 9px; place-items: center; margin: 12% auto; max-width: 250px; font-size: 14px; line-height: 1.5; color: var(--rm-muted); text-align: center; }

@@ -71,6 +71,13 @@ async function main() {
       await page.screenshot({ animations: 'disabled', path: path.join(process.env.QA_REPORT_REMARKS_SCREENSHOTS, path.basename(root) + '-' + name + '.png') });
     }
   };
+  const checkTimeAlignment = async () => {
+    const aligned = await page.locator('#rmFeed .rm-entry-meta').evaluateAll(rows => rows.every(row => {
+      const time = row.querySelector('time');
+      return !time || Math.abs(time.getBoundingClientRect().right - row.getBoundingClientRect().right) <= 1;
+    }));
+    assert.equal(aligned, true, 'Remark dates align to the right edge');
+  };
   const checkWidgetBelowSummary = async () => {
     await page.evaluate(() => scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
     await page.waitForFunction(() => {
@@ -371,6 +378,7 @@ async function main() {
       const [search, sort] = [...actions.children].map(button => button.getBoundingClientRect());
       return Math.abs(search.top - sort.top) <= 1;
     }), true);
+    await checkTimeAlignment();
     await capture('feed-narrow-rail');
     await grip.press('Enter');
     await page.waitForFunction(width => Number(document.querySelector('#rmResize').getAttribute('aria-valuenow')) === width, railWidth);
@@ -443,6 +451,7 @@ async function main() {
     assert.equal(await page.locator('#reportWorkspace.rm-overlay').count(), 0);
     assert.equal(await panel.isVisible(), true);
     await panel.getByRole('button', { name: 'Все', exact: true }).click();
+    await checkTimeAlignment();
 
     await page.evaluate(() => { draft.remarks[0].createdAt = '2020-01-02T12:34:00.000Z'; });
     await panel.getByRole('button', { name: 'Все', exact: true }).click();
@@ -505,6 +514,16 @@ async function main() {
     await page.press('#rmSearch', 'Escape');
     await page.click('[data-rm-badge="row:two"]');
     assert.equal(await page.locator('.rm-entry').count(), 2);
+    const pointScope = page.locator('#rmScope');
+    assert.match(await pointScope.getAttribute('aria-label'), /Снять фильтр.*1\.2.*Вход по коду из SMS/);
+    assert.ok((await pointScope.boundingBox()).width < (await panel.boundingBox()).width - 32);
+    assert.deepEqual(await page.locator('.rm-entry .rm-marker').allInnerTexts(), ['К пункту', 'К пункту']);
+    assert.match(await page.locator('.rm-entry .rm-marker').first().getAttribute('aria-label'), /Перейти к проверке.*Вход по коду из SMS/);
+    await checkTimeAlignment();
+    await capture('scoped-remarks');
+    await pointScope.click();
+    assert.equal(await pointScope.isHidden(), true);
+    assert.equal(await page.locator('.rm-entry').count(), 4);
     await page.click('[data-rm="all"]');
     await page.locator('.rm-entry[data-ref=""] .rm-body').press('Enter');
     await detail.locator('.rm-secondary summary').click();

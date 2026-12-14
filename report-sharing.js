@@ -2160,7 +2160,8 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     }
     if (method === "GET" && action === "changes") {
       const params = new URL(request.url, requestOrigin(request)).searchParams;
-      sendJson(response, 200, { ok: true, edition: pointHistory.edition(id, params.get("known"), params.get("base")) });
+      sendJson(response, 200, { ok: true, edition: pointHistory.edition(id, params.get("known"), params.get("base")),
+        ...(row.author_id && { workflow: { round: row.round_no, revision: row.workflow_revision } }) });
       return true;
     }
     if (method === "GET" && action === "attachment-status") {

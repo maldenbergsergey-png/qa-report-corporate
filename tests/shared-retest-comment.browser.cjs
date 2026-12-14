@@ -57,9 +57,11 @@ test("the stage menu reopens the comment editor with its saved text", async t =>
   assert.equal((await post("close-corrections")).status, 200);
   const browser = await browsers.chromium.launch();
   t.after(() => browser.close());
-  const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, serviceWorkers: "block" });
-  await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "fixture" } }));
-  await page.goto(f.url(f.publication.replyToken));
+  const context = await browser.newContext({ viewport: { width: 1600, height: 900 }, serviceWorkers: "block" });
+  await context.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "fixture" } }));
+  const page = await context.newPage();
+  const url = f.url(f.publication.replyToken);
+  await page.goto(url);
   await chooseAnswerView(page, "table");
 
   async function undo(label, stage) {
@@ -78,7 +80,22 @@ test("the stage menu reopens the comment editor with its saved text", async t =>
   assert.equal((await post("retest-result", { ...point, status: "НЕ ОК", comment: "Комментарий тестировщика", revision: 0 })).status, 200);
   assert.equal((await post("return-to-corrections", { revision: 1 })).status, 200);
   await page.reload();
+
+  const archived = await context.newPage();
+  await archived.addInitScript(id => {
+    if (!sessionStorage.getItem("fixture-archive-opened")) {
+      sessionStorage.setItem("fixture-archive-opened", "1");
+      sessionStorage.setItem("qa-retest-view:" + id, "1");
+    }
+  }, f.publication.id);
+  await archived.goto(url);
+  await archived.locator("#workflow-stage").filter({ hasText: "Ретест · 1 · архив" }).waitFor();
+  assert.ok(await archived.locator("#workflow-action").isHidden());
   await undo("Вернуться к ретесту 1", "Ретест · 1");
+  await archived.bringToFront();
+  await archived.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await archived.getByRole("button", { name: "Завершить ретест по всему отчёту", exact: true }).waitFor();
+
   const tester = page.getByRole("textbox", { name: "Комментарий ретеста пункта 1.1", exact: true });
   assert.match(await tester.textContent(), /Комментарий тестировщика/);
   const result = page.waitForResponse(response => response.ok() && response.url().endsWith("/retest-result"));
@@ -87,6 +104,9 @@ test("the stage menu reopens the comment editor with its saved text", async t =>
   const { data: { report } } = await f.read();
   assert.equal(report.answers[0].comment, "Уточнённый ответ разработчика");
   assert.equal(report.workflow.results[0].comment, "Уточнённый комментарий тестировщика");
+  await page.getByRole("button", { name: "Завершить ретест по всему отчёту", exact: true }).click();
+  await page.locator("#decision").getByRole("button", { name: "Открыть доработку 2", exact: true }).click();
+  await page.locator("#workflow-stage").filter({ hasText: "Доработка · 2" }).waitFor();
 });
 
 for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || "chromium").split(",")) {

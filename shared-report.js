@@ -2874,7 +2874,7 @@
     }
     const finished = workflow.phase === "finished" && !workflow.archived;
     const transfer = finished && workflow.author;
-    const signInToTransfer = finished && !workflow.author && Boolean(signInForRetest);
+    const signInForStage = !workflow.archived && !workflow.author && Boolean(signInForRetest) && workflow.phase !== "corrections";
     const sourceHelp = document.getElementById("workflow-source-help");
     if (finished && !transfer) {
       sourceHelp.hidden = false;
@@ -2882,12 +2882,11 @@
     }
     const ready = workflow.author && workflow.phase === "ready";
     const primary = ready ? "Начать ретест" : workflow.canClose ? "Завершить доработку" : canRetest() ? "Завершить ретест" :
-      transfer ? transferResultsLabel : signInToTransfer ? "Войти как автор" : "";
+      transfer ? transferResultsLabel : signInForStage ? "Войти как автор" : "";
     workflowAction.textContent = primary;
     workflowAction.hidden = !primary;
-    workflowAction.setAttribute("aria-label", primary + (transfer || ready || signInToTransfer ? "" : " по всему отчёту"));
+    workflowAction.setAttribute("aria-label", primary + (transfer || ready || signInForStage ? "" : " по всему отчёту"));
     const login = document.getElementById("workflow-login");
-    login.hidden = !signInForRetest || workflow.author || workflow.archived || signInToTransfer;
     const signIn = async () => {
       try { if (await signInForRetest()) location.reload(); }
       catch (error) { await confirmStage("Не удалось войти", error.message); }
@@ -2949,7 +2948,7 @@
       };
     }
     workflowAction.onclick = async () => {
-      if (signInToTransfer) { await signIn(); return; }
+      if (signInForStage) { await signIn(); return; }
       if (!canChangeStage()) return;
       if (transfer) {
         openInEditor(workflow.editorPath, true);
@@ -3759,6 +3758,7 @@
     const banner = document.getElementById("publication-update");
     const dialog = document.getElementById("publication-changes");
     const refresh = document.getElementById("publication-refresh");
+    const canReload = () => !pendingAnswers.size && !view.querySelector("[data-answer-upload]");
     const update = () => {
       banner.hidden = !edition.items?.length || dismissed === edition.version;
       if (banner.hidden) { if (dialog.open) dialog.close(); return; }
@@ -3801,19 +3801,26 @@
     };
     document.getElementById("publication-changes-open").onclick = () => { renderChanges(); dialog.showModal(); };
     refresh.onclick = () => {
-      if (pendingAnswers.size || view.querySelector("[data-answer-upload]")) {
+      if (!canReload()) {
         document.getElementById("publication-changes-date").textContent = "Дождитесь сохранения правок и загрузки вложений.";
         return;
       }
       location.reload();
     };
     update();
-    if (workflow?.archived) return;
     const check = async () => {
       if (document.hidden || checking) return;
       checking = true;
       try {
-        const next = (await (await request("/changes?" + new URLSearchParams({ known: knownVersion, base: report.edition.version }))).json()).edition;
+        const { edition: next, workflow: current } =
+          await (await request("/changes?" + new URLSearchParams({ known: knownVersion, base: report.edition.version }))).json();
+        if (current && workflow && canReload() &&
+          (workflow.archived ? current.round <= workflow.round : current.revision !== workflow.revision)) {
+          rememberReportView();
+          location.reload();
+          return;
+        }
+        if (workflow?.archived) return;
         if (next && next.version !== knownVersion) {
           knownVersion = next.version;
           if (!next.items?.length) return;
@@ -3824,9 +3831,12 @@
       } catch { /* Retry when the report is visible again. */ }
       finally { checking = false; }
     };
-    window.setInterval(check, 60000);
+    if (!workflow?.archived) window.setInterval(check, 60000);
     window.addEventListener("focus", check);
     document.addEventListener("visibilitychange", check);
+    window.addEventListener("pageshow", event => {
+      if (event.persisted && workflow?.archived) void check();
+    });
   }
 
   function renderReport(report) {

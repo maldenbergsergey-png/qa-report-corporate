@@ -394,6 +394,7 @@ function initializeSharing(db) {
     ["shared_publications", "storage_prefix"], ["shared_publications", "source_cloud_id"],
     ["shared_publications", "corrections_closed_at"], ["shared_publications", "retest_finished_at"], ["shared_publications", "retest_started_at"], ["shared_publications", "retest_outcome"],
     ["shared_publications", "retest_required"], ["shared_publications", "retest_handoff"], ["shared_publications", "round_no", "INTEGER NOT NULL DEFAULT 1"],
+    ["shared_publications", "workflow_revision", "INTEGER NOT NULL DEFAULT 0"],
     ["shared_publications", "next_round", "INTEGER"], ["shared_publications", "additions_only", "INTEGER NOT NULL DEFAULT 0"],
   ]) {
     const exists = () => db.prepare(`PRAGMA table_info(${table})`).all().some(item => item.name === column);
@@ -1258,6 +1259,9 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
   function checkRound(request, row) {
     const round = Number(request.headers["x-qa-report-round"] || 1);
     if (round !== row.round_no) fail(409, "Начался другой раунд. Обновите страницу перед сохранением.", "ROUND_CHANGED");
+    const revision = request.headers["x-qa-report-workflow-revision"];
+    if (revision !== undefined && revision !== String(row.workflow_revision))
+      fail(409, "Этап изменился. Обновите страницу перед сохранением.", "ROUND_CHANGED");
   }
 
   function pointFingerprints(row) {
@@ -1374,6 +1378,51 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     return row.corrections_closed_at ? "ready" : "corrections";
   }
 
+  function reversibleRetest(row, edition) {
+    if (row.round_no < 2 || workflowPhase(row) !== "corrections") return null;
+    const archived = db().prepare("SELECT report_json FROM shared_retest_rounds WHERE publication_id=? AND round=?")
+      .get(row.id, row.round_no - 1);
+    if (!archived) return null;
+    const report = JSON.parse(archived.report_json);
+    const previous = report.workflow;
+    if (previous.phase !== "retest" || !previous.returnedAt || report.edition?.version !== edition) return null;
+    const changed = db().prepare(`SELECT 1 FROM shared_report_answers WHERE publication_id=?
+      AND (updated_at<>? OR status<>'unreviewed' OR comment<>'' OR comment_document IS NOT NULL)
+      UNION ALL SELECT 1 FROM shared_report_answer_files WHERE publication_id=? AND retest_round IS NULL AND deleted_at IS NULL LIMIT 1`)
+      .get(row.id, previous.returnedAt, row.id);
+    return changed ? null : report;
+  }
+
+  function resumeRetest(connection, row, report, now) {
+    const previous = report.workflow;
+    const restoreAnswer = connection.prepare(`UPDATE shared_report_answers SET status=?,comment=?,comment_document=?,revision=revision+1,updated_at=?
+      WHERE publication_id=? AND section_id=? AND row_id=?`);
+    for (const answer of report.answers) {
+      const point = pointHistory.point(row.id, answer);
+      const restored = restoreAnswer.run(answer.status, answer.comment, answer.commentDocument ? JSON.stringify(answer.commentDocument) : null,
+        answer.updatedAt, row.id, point.answer_section_id, point.answer_row_id);
+      if (!restored.changes) fail(409, "Не удалось восстановить ответ разработчика.");
+    }
+    connection.prepare(`UPDATE shared_report_answer_files SET deleted_at=NULL
+      WHERE publication_id=? AND retest_round IS NULL AND id IN
+      (SELECT id FROM shared_retest_round_files WHERE publication_id=? AND round=? AND kind='answer-files')`)
+      .run(row.id, row.id, previous.round);
+    const restoreResult = connection.prepare(`INSERT INTO shared_retest_results
+      (publication_id,section_id,row_id,status,comment,revision,updated_at,comment_document) VALUES(?,?,?,?,?,?,?,?)`);
+    for (const result of previous.results) {
+      restoreResult.run(row.id, result.sectionId, result.rowId, result.status, result.comment, result.revision + 1,
+        result.updatedAt, result.commentDocument ? JSON.stringify(result.commentDocument) : null);
+    }
+    const added = new Set((previous.addedAfterClose || []).map(ids => Retest.key(...ids)));
+    const required = previous.required.filter(ids => !added.has(Retest.key(...ids)));
+    connection.prepare(`UPDATE shared_publications SET round_no=?,corrections_closed_at=?,retest_started_at=?,
+      retest_required=?,retest_handoff=?,published_update_at=?,workflow_revision=workflow_revision+1 WHERE id=?`)
+      .run(previous.round, previous.closedAt, previous.startedAt || previous.closedAt, JSON.stringify(required),
+        previous.handoff ? JSON.stringify(previous.handoff) : null, now, row.id);
+    connection.prepare("DELETE FROM shared_retest_round_files WHERE publication_id=? AND round=?").run(row.id, previous.round);
+    connection.prepare("DELETE FROM shared_retest_rounds WHERE publication_id=? AND round=?").run(row.id, previous.round);
+  }
+
   function workflowHistory(row, sections) {
     const ids = new Map(), keys = new Map(), entries = new Map();
     for (const section of sections) for (const point of section.rows) {
@@ -1409,9 +1458,14 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     return editorPath ? { publicId, editorPath } : {};
   }
 
-  function workflowState(row, account, canReply, sections) {
+  function workflowState(row, account, canReply, sections, edition) {
     if (!row.author_id) return null;
     const author = row.author_id === account;
+    const phase = workflowPhase(row);
+    const previous = edition && author && reversibleRetest(row, edition.version)?.workflow;
+    const undoHandoff = previous ? { phase: "retest", round: previous.round, at: previous.returnedAt }
+      : phase === "ready" && (author || canReply) ? { phase: "corrections", round: row.round_no, at: row.corrections_closed_at }
+        : undefined;
     const results = row.corrections_closed_at ? db().prepare(`SELECT section_id AS sectionId,row_id AS rowId,status,comment,
       revision,updated_at AS updatedAt,comment_document AS document FROM shared_retest_results WHERE publication_id=? ORDER BY section_id,row_id`).all(row.id)
       .map(({ document, ...result }) => ({ ...result, ...(document && { commentDocument: JSON.parse(document) }) })) : [];
@@ -1428,9 +1482,9 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     const required = row.corrections_closed_at
       ? Retest.scopedPoints(points, [], { corrections: [...retained, ...additions] })
       : [];
-    return { handoff, round: row.round_no, rounds: roundNumbers(row.round_no), phase: workflowPhase(row),
+    return { handoff, round: row.round_no, rounds: roundNumbers(row.round_no), phase, revision: row.workflow_revision, undoHandoff,
       outcome: row.retest_outcome, ...(sections && row.round_no > 1 && { history: workflowHistory(row, sections) }),
-      closedAt: row.corrections_closed_at, finishedAt: row.retest_finished_at, author,
+      closedAt: row.corrections_closed_at, startedAt: row.retest_started_at, finishedAt: row.retest_finished_at, author,
       canClose: !row.corrections_closed_at && Boolean(row.ready_at) && (author || canReply),
       required, results, files, ...(additions.length && { additions }), ...(addedAfterClose.length && { addedAfterClose }),
       ...workflowSource(row, account) };
@@ -1447,11 +1501,23 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       if (row.revoked_at) fail(404, "Публикация недоступна");
       checkRound(request, row);
       const author = Boolean(account && row.author_id === account);
-      if (!row.author_id || !(author || action === "close-corrections" && canReply)) fail(403, "Это действие доступно автору публикации.");
+      const developerAction = action === "close-corrections" || action === "undo-handoff" && workflowPhase(row) === "ready";
+      if (!row.author_id || !(author || developerAction && canReply)) fail(403, "Это действие доступно автору публикации.");
       if (body.edition && body.edition !== pointHistory.edition(row.id, body.edition).version)
         fail(409, "Чек-лист изменился. Обновите страницу перед сменой этапа.");
       const now = new Date().toISOString();
-      if (action === "include-all-corrections") {
+      if (action === "undo-handoff") {
+        const updatedAt = new Date(Math.max(Date.now(), (Date.parse(row.published_update_at) || 0) + 1)).toISOString();
+        if (workflowPhase(row) === "ready" && body.at === row.corrections_closed_at) {
+          connection.prepare(`UPDATE shared_publications SET corrections_closed_at=NULL,retest_required=NULL,
+            published_update_at=?,workflow_revision=workflow_revision+1 WHERE id=?`).run(updatedAt, id);
+        } else {
+          const previous = reversibleRetest(row, body.edition);
+          if (!previous || body.at !== previous.workflow.returnedAt)
+            fail(409, "Этап изменился или в нём уже есть новые ответы, вложения либо правки чек-листа.");
+          resumeRetest(connection, row, previous, updatedAt);
+        }
+      } else if (action === "include-all-corrections") {
         requireOpenCorrections(row);
         if (!row.ready_at) fail(409, "Дождитесь загрузки всех вложений.");
         const handoff = JSON.parse(row.retest_handoff || "null");
@@ -1768,6 +1834,8 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
         }
         saved = withWriteTransaction(connection => {
           if (retest) authorizeRetestFile(request, id, retestAccount);
+          if (publication(id)?.workflow_revision !== row.workflow_revision)
+            fail(409, "Этап изменился. Обновите страницу перед загрузкой.", "ROUND_CHANGED");
           const currentPoint = pointHistory.point(id, { pointId: point.point_id });
           pointHistory.checkContext(currentPoint, body);
           if (currentPoint.section_id !== requestedSection || currentPoint.row_id !== requestedRow) fail(409, "Пункт перемещён. Обновите отчёт.", "POINT_CONTEXT_CHANGED");
@@ -2011,10 +2079,10 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       await fileResponse(response, file);
       return true;
     }
-    const match = /^\/api\/shared-reports\/([a-f0-9]{32})(?:\/(include-all-corrections|close-corrections|start-retest|return-to-corrections|retest-result|finish-retest|answers|restore-answer|answer-history|point-archive|point-history|restore-point|copy-answer|answer-files|retest-files|attachment-status|changes|author)|\/(files|answer-files|retest-files)\/([a-zA-Z0-9_-]{1,80}))?$/.exec(pathname);
+    const match = /^\/api\/shared-reports\/([a-f0-9]{32})(?:\/(include-all-corrections|close-corrections|undo-handoff|start-retest|return-to-corrections|retest-result|finish-retest|answers|restore-answer|answer-history|point-archive|point-history|restore-point|copy-answer|answer-files|retest-files|attachment-status|changes|author)|\/(files|answer-files|retest-files)\/([a-zA-Z0-9_-]{1,80}))?$/.exec(pathname);
     if (!match) fail(404, "Публикация недоступна");
     const [, id, action, fileKind, fileId] = match;
-    if (method === "POST" && ["include-all-corrections", "close-corrections", "start-retest", "return-to-corrections", "retest-result", "finish-retest"].includes(action)) {
+    if (method === "POST" && ["include-all-corrections", "close-corrections", "undo-handoff", "start-retest", "return-to-corrections", "retest-result", "finish-retest"].includes(action)) {
       sendJson(response, 200, { ok: true, ...await changeWorkflow(request, id, action) });
       return true;
     }
@@ -2132,7 +2200,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       const account = await workflowAccount(request, row);
       const fresh = publication(id);
       if (fresh.revoked_at) fail(404, "Публикация недоступна");
-      if (fresh.round_no !== row.round_no || fresh.published_update_at !== row.published_update_at ||
+      if (fresh.round_no !== row.round_no || fresh.published_update_at !== row.published_update_at || fresh.workflow_revision !== row.workflow_revision ||
           fresh.retest_handoff !== row.retest_handoff || fresh.corrections_closed_at !== row.corrections_closed_at ||
           fresh.retest_finished_at !== row.retest_finished_at || fresh.retest_started_at !== row.retest_started_at)
         fail(409, "Этап отчёта изменился. Обновите страницу.");
@@ -2141,9 +2209,10 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       const files = manifest.map(({ id, name, type, size }) => ({ id, name, type, size, ...(verified && !verified.has(id) && { pending: true }) }));
       const { answers, answerFiles, rawAnswers } = publicationAnswers(id);
       const snapshot = pointHistory.decorate(id, JSON.parse(row.snapshot_json));
-      const workflow = workflowState(row, account, canReply, snapshot.sections);
+      const edition = pointHistory.edition(id);
+      const workflow = workflowState(row, account, canReply, snapshot.sections, edition);
       const { configured, enabled } = publicationSettings.get();
-      sendJson(response, 200, { ok: true, report: { ...snapshot, id, edition: pointHistory.edition(id), createdAt: row.published_at || row.ready_at,
+      sendJson(response, 200, { ok: true, report: { ...snapshot, id, edition, createdAt: row.published_at || row.ready_at,
         files, canReply: canReply && !row.corrections_closed_at, answers, answerFiles, ...(workflow && { workflow }), ...(canReply && { pointStates: rawAnswers.map(answer => pointHistory.describeAnswer(answer, true, false)),
           archivedPointCount: pointHistory.archivedCount(id), canRestorePoints: owner && !row.corrections_closed_at, publicationVersionId: pointHistory.latest(id) }),
         ...(configured && !enabled && { uploadsPaused: true }) } });

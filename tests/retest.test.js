@@ -16,10 +16,11 @@ function sharingFixture(t) {
     configPath: "fixture", publisherIdentity: req => ({ id: req.user }), storageLoader: () => ({ activeBucketId: "test", hasBucket: () => true,
       put: async (key, data) => objects.set(key, data), remove: async file => objects.delete(file.key),
       get: async file => { if (!objects.has(file.key)) throw new Error("missing"); return { body: null }; } }) });
-  async function call(path, body, token, user, round = 1, method = body === undefined ? "GET" : "POST") {
+  async function call(path, body, token, user, round = 1, method = body === undefined ? "GET" : "POST", workflowRevision) {
     const url = "/api/shared-reports" + path;
     const req = { url, method, user, body,
-      headers: { origin, authorization: "Bearer " + (token || ""), "x-qa-report-round": String(round), "content-type": "application/json" } };
+      headers: { origin, authorization: "Bearer " + (token || ""), "x-qa-report-round": String(round), "content-type": "application/json",
+        ...(workflowRevision !== undefined && { "x-qa-report-workflow-revision": String(workflowRevision) }) } };
     const res = { setHeader() {}, writeHead(status) { this.status = status; }, end() {} };
     try { await service(req, res, url.split("?")[0]); return res; } catch (error) { return { status: error.status, error: error.message }; }
   }
@@ -126,6 +127,75 @@ test("one publication keeps each round, rejects stale edits and only accepts ret
   assert.equal((await read("?round=1")).answers[0].revision, 1);
   assert.equal((await call(url, undefined, p.ownerToken, owner, 2, "DELETE")).status, 200);
   assert.equal((await call(url + "?round=1", undefined, p.readToken, outsider)).status, 404);
+});
+
+test("undoing a handoff restores editable replies and retest results on the same report", async t => {
+  const call = sharingFixture(t);
+  const author = "publisher";
+  const snapshot = { sections: [{ id: "s", columns: [{ id: "check", label: "Проверка" }],
+    rows: [{ id: "issue", status: "НЕ ОК", cells: { check: { text: "Проверка" } } }] }] };
+  const { data: { publication: p } } = await call("", { snapshot, files: [], publishKey: key() }, null, author);
+  const url = "/" + p.id;
+  const read = async (token = p.replyToken, user = author, query = "") => (await call(url + query, undefined, token, user)).data.report;
+  const post = (action, body = {}, { token = p.replyToken, user = author, round = 1, revision } = {}) =>
+    call(url + "/" + action, body, token, user, round, "POST", revision);
+  const developer = { user: "developer" };
+  const reader = { ...developer, token: p.readToken };
+  const fields = { sectionId: "s", rowId: "issue" };
+  const file = { ...fields, name: "Proof.txt", type: "text/plain", data: "eA==" };
+  const developerComment = ["Dev note", { tag: "attachment", id: "dev-proof" }];
+  const qaComment = ["QA note", { tag: "attachment", id: "qa-proof" }];
+
+  assert.equal((await post("answer-files", { ...file, id: "dev-proof" }, developer)).status, 200);
+  const answer = { ...fields, status: "fixed", comment: "Dev note", commentDocument: developerComment, revision: 0 };
+  assert.equal((await post("answers", answer, developer)).status, 200);
+  assert.equal((await post("close-corrections", {}, developer)).status, 200);
+  const ready = await read(p.replyToken, developer.user);
+  const toCorrections = { at: ready.workflow.undoHandoff.at, edition: ready.edition.version };
+  assert.equal((await read(p.readToken, developer.user)).workflow.undoHandoff, undefined);
+  assert.equal((await post("undo-handoff", toCorrections, reader)).status, 403);
+  assert.equal((await post("undo-handoff", toCorrections, { ...developer, revision: 0 })).status, 200);
+  assert.equal((await post("close-corrections", {}, { ...developer, revision: 0 })).status, 409);
+  const open = await read(p.replyToken, developer.user);
+  assert.equal(open.workflow.phase, "corrections");
+  assert.deepEqual(open.answers[0].commentDocument, developerComment);
+  assert.equal(open.answerFiles[0].id, "dev-proof");
+  assert.equal((await post("answers", { ...answer, revision: open.answers[0].revision, comment: "Edited developer note" }, developer)).status, 200);
+
+  for (const action of ["close-corrections", "start-retest"]) assert.equal((await post(action)).status, 200);
+  assert.equal((await post("undo-handoff", toCorrections)).status, 409);
+  assert.equal((await post("retest-files", { ...file, id: "qa-proof" })).status, 200);
+  const result = { ...fields, status: "НЕ ОК", comment: "QA note", commentDocument: qaComment, revision: 0 };
+  assert.equal((await post("retest-result", result)).status, 200);
+  assert.equal((await post("return-to-corrections", { revision: 1 })).status, 200);
+  const next = await read();
+  const toRetest = { at: next.workflow.undoHandoff.at, edition: next.edition.version };
+  assert.equal((await read(p.replyToken, developer.user)).workflow.undoHandoff, undefined);
+  assert.equal((await read(p.replyToken, author, "?round=1")).workflow.undoHandoff, undefined);
+  assert.equal((await post("undo-handoff", toRetest, { ...developer, round: 2 })).status, 403);
+  assert.equal((await post("undo-handoff", toRetest, { round: 2, revision: 1 })).status, 200);
+  assert.equal((await post("undo-handoff", toRetest, { round: 2, revision: 1 })).status, 409);
+  const resumed = await read();
+  assert.equal(resumed.workflow.phase, "retest");
+  assert.deepEqual(resumed.workflow.rounds, [1]);
+  assert.equal(resumed.answers[0].comment, "Edited developer note");
+  assert.deepEqual(resumed.answers[0].commentDocument, developerComment);
+  assert.equal(resumed.answerFiles[0].id, "dev-proof");
+  assert.deepEqual(resumed.workflow.results[0].commentDocument, qaComment);
+  assert.equal(resumed.workflow.files[0].id, "qa-proof");
+  assert.equal((await call(url + "/retest-files/qa-proof", undefined, p.readToken, author)).status, 200);
+  const edit = { ...result, revision: resumed.workflow.results[0].revision, comment: "Edited QA note" };
+  assert.equal((await post("retest-result", edit, { revision: 1 })).status, 409);
+  assert.equal((await post("retest-result", edit, { revision: 2 })).status, 200);
+
+  assert.equal((await post("return-to-corrections", { revision: edit.revision + 1 })).status, 200);
+  const openedAgain = await read();
+  const nextUndo = { at: openedAgain.workflow.undoHandoff.at, edition: openedAgain.edition.version };
+  assert.equal((await post("answers", { ...fields, status: "fixed", revision: openedAgain.answers[0].revision, comment: "New reply" },
+    { ...developer, round: 2 })).status, 200);
+  assert.equal((await read()).workflow.undoHandoff, undefined);
+  assert.equal((await post("undo-handoff", nextUndo, { round: 2 })).status, 409);
+  assert.equal((await read()).answers[0].comment, "New reply");
 });
 
 test("the author can reopen a finished retest on the same link and work on a previously passed point", async t => {

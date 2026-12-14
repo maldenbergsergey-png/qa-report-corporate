@@ -48,6 +48,47 @@ async function assertTimelineOrder(page) {
   }
 }
 
+test("the stage menu reopens the comment editor with its saved text", async t => {
+  const f = await fixture(t, { publisherIdentity: () => ({ id: "author" }) });
+  const post = (action, body = {}) => f.json(`/${f.publication.id}/${action}`,
+    { method: "POST", body, token: f.publication.replyToken });
+  const point = { sectionId: "section", rowId: "row" };
+  assert.equal((await post("answers", { ...point, status: "fixed", comment: "Ответ разработчика", revision: 0 })).status, 200);
+  assert.equal((await post("close-corrections")).status, 200);
+  const browser = await browsers.chromium.launch();
+  t.after(() => browser.close());
+  const page = await browser.newPage({ viewport: { width: 1600, height: 900 }, serviceWorkers: "block" });
+  await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "fixture" } }));
+  await page.goto(f.url(f.publication.replyToken));
+  await chooseAnswerView(page, "table");
+
+  async function undo(label, stage) {
+    await page.locator("#workflow > summary").click();
+    await page.getByRole("button", { name: label, exact: true }).click();
+    await page.locator("#workflow-dialog").getByRole("button", { name: label, exact: true }).click();
+    await page.locator("#workflow-stage").filter({ hasText: stage }).waitFor();
+  }
+  await undo("Вернуться к доработке 1", "Доработка · 1");
+  const developer = page.getByRole("textbox", { name: "Комментарий к пункту 1.1", exact: true });
+  assert.match(await developer.textContent(), /Ответ разработчика/);
+  const answer = page.waitForResponse(response => response.ok() && response.request().method() === "POST" && response.url().endsWith("/answers"));
+  await developer.fill("Уточнённый ответ разработчика");
+  await answer;
+  for (const action of ["close-corrections", "start-retest"]) assert.equal((await post(action)).status, 200);
+  assert.equal((await post("retest-result", { ...point, status: "НЕ ОК", comment: "Комментарий тестировщика", revision: 0 })).status, 200);
+  assert.equal((await post("return-to-corrections", { revision: 1 })).status, 200);
+  await page.reload();
+  await undo("Вернуться к ретесту 1", "Ретест · 1");
+  const tester = page.getByRole("textbox", { name: "Комментарий ретеста пункта 1.1", exact: true });
+  assert.match(await tester.textContent(), /Комментарий тестировщика/);
+  const result = page.waitForResponse(response => response.ok() && response.url().endsWith("/retest-result"));
+  await tester.fill("Уточнённый комментарий тестировщика");
+  await result;
+  const { data: { report } } = await f.read();
+  assert.equal(report.answers[0].comment, "Уточнённый ответ разработчика");
+  assert.equal(report.workflow.results[0].comment, "Уточнённый комментарий тестировщика");
+});
+
 for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || "chromium").split(",")) {
   test("a shared retest comment with an image stays editable in " + engine, { timeout: 30000 }, async t => {
     const f = await fixture(t, { publisherIdentity: () => ({ id: "author" }) });

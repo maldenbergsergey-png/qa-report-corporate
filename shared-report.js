@@ -891,6 +891,7 @@
       method: options.method || "GET",
       headers: { "X-QA-Report-Token": token, Authorization: `Bearer ${token}`, ...(options.body ? { "Content-Type": "application/json" } : {}),
         ...(round && { "X-QA-Report-Round": String(round) }),
+        ...(workflow?.revision !== undefined && { "X-QA-Report-Workflow-Revision": String(workflow.revision) }),
         ...(options.accountToken ? { "X-QA-Report-Session": options.accountToken } : {}),
         ...(csrf ? { "X-QA-CSRF-Token": csrf } : {}) },
       ...(options.body ? { body: JSON.stringify(options.body) } : {}),
@@ -2921,6 +2922,21 @@
       await changeStage("include-all-corrections", {}, includeAllCorrections);
     };
     const retestRevision = () => [...retests.values()].reduce((sum, item) => sum + item.revision, 0);
+    if (!workflow.archived && workflow.undoHandoff) {
+      const undo = document.getElementById("workflow-undo-handoff");
+      const { phase, round, at } = workflow.undoHandoff;
+      const corrections = phase === "corrections";
+      undo.textContent = (corrections ? "Вернуться к доработке " : "Вернуться к ретесту ") + round;
+      undo.hidden = false;
+      undo.onclick = async () => {
+        if (!canChangeStage()) return;
+        const message = corrections
+          ? "Статусы, комментарии и вложения снова можно будет изменить по ссылке с правом ответа."
+          : "Результаты, комментарии и вложения снова откроются для редактирования в этом ретесте.";
+        if (!await confirmStage(undo.textContent + "?", message, undo.textContent) || !canChangeStage()) return;
+        await changeStage("undo-handoff", { at }, undo);
+      };
+    }
     const reopen = document.getElementById("workflow-reopen");
     if (finished && workflow.author) {
       const next = workflow.round + 1;

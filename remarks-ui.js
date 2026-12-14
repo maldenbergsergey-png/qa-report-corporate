@@ -1438,11 +1438,14 @@
     const mode = preset?.mode || "checklist";
     const tracker = container.id === "publishContent";
     container.hidden = !list.length && !preset;
-    container.innerHTML = '<fieldset class="rm-scope-modes"><legend>Состав публикации</legend>' +
+    container.innerHTML = '<fieldset class="share-report-options rm-scope-modes"><legend>Состав публикации</legend>' +
+      '<div class="ui-mode-switch">' +
       Object.entries(model.publicationLabels).map(([value, label]) =>
         '<label><input type="radio" name="' + container.id + '" value="' + value + '"' +
-          (mode === value ? ' checked' : '') + '><span>' + label + '</span></label>').join("") +
-      '</fieldset><div class="rm-scope-settings"><p class="share-report-hint"></p>' +
+          (mode === value ? ' checked' : '') + '><span class="ui-mode-option">' +
+          (value === "both" ? '<span class="rm-mode-full">' + label + '</span><span class="rm-mode-short">Вместе</span>' : label) +
+          '</span></label>').join("") +
+      '</div></fieldset><div class="rm-scope-settings"><p class="share-report-hint"></p>' +
       '<details><summary>Выбрать замечания <strong></strong></summary>' +
       '<div class="rm-scope-actions"><button type="button" value="all">Все</button><button type="button" value="new">Новые</button>' +
       '<button type="button" value="none">Снять выбор</button></div><div class="rm-scope-list">' +

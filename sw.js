@@ -1,9 +1,9 @@
 // Corporate navigation ALWAYS reaches the server's existing session gate.
 // No editor HTML, user data, login responses or API results are cached.
-const CACHE_NAME = 'qa-report-corporate-assets-v384';
+const CACHE_NAME = 'qa-report-corporate-assets-v385';
 const SHELL = [
   "/popup-motion.css?v=1",
-  "/remarks.css?v=21", "/remarks.js?v=7", "/remarks-ui.js?v=16",
+  "/remarks.css?v=22", "/remarks.js?v=7", "/remarks-ui.js?v=17",
   "/share-exclusions.js?v=4", "/share-exclusions.css?v=5",
   "/checklist-tags.js?v=17", "/checklist-tags.css?v=23",
   "/history-controls.js?v=4", "/history-controls.css?v=6",
@@ -11,7 +11,7 @@ const SHELL = [
   "/personal-mcp-settings.js?v=5",
   "/project-mcp-settings.js?v=5",
   "/corporate-profile.js?v=1",
-  "/dialog-controls.css?v=3", "/ui-radius.css?v=1", "/ui-kit.css?v=17", "/ui-select.js?v=4", "/mcp-settings.css?v=7", "/mcp-settings.js?v=6", "/shared-mcp-setup.js?v=11",
+  "/dialog-controls.css?v=3", "/ui-radius.css?v=1", "/ui-kit.css?v=18", "/ui-select.js?v=4", "/mcp-settings.css?v=7", "/mcp-settings.js?v=6", "/shared-mcp-setup.js?v=11",
   "/personal-cloud-client.js?v=3",
   "/shared-table-layout.js?v=10", "/shared-comment-editor.js?v=6", "/retest.js?v=12", "/retest-timeline.css?v=1",
   "/status-palette.css?v=2",

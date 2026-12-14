@@ -613,13 +613,21 @@ body:has(#remarksPanel.rm-split) #linkPopover { z-index: 125; }
   display: none !important;
 }
 .rm-scope { min-width: 0; font-size: 13px; }
-.rm-scope-modes { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 4px; border: 0; border-radius: 12px; background: var(--ui-hover); }
-.rm-scope-modes legend { padding: 0 0 6px; font-weight: 700; }
-.rm-scope-modes label { position: relative; flex: 1 1 auto; }
-.rm-scope-modes input { position: absolute; opacity: 0; inset: 0; }
-.rm-scope-modes span { display: block; padding: 8px; text-align: center; border-radius: 9px; cursor: pointer; font-weight: 600; }
-.rm-scope-modes :checked + span { color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--ui-focus), 0 1px 4px #0002; }
-.rm-scope-modes :focus-visible + span { outline: 2px solid var(--ui-focus); }
+.rm-scope-modes { container-type: inline-size; }
+.rm-scope-modes .ui-mode-switch {
+  --ui-mode-width: 28%;
+  grid-template-columns: repeat(2, var(--ui-mode-width)) 1fr;
+  margin-top: 8px;
+}
+.rm-scope-modes label { position: relative; min-width: 0; }
+.rm-scope-modes input[type="radio"] { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.rm-mode-short { display: none; }
+@container (max-width: 385px) {
+  .rm-scope-modes .ui-mode-switch { --ui-mode-width: calc(100% / 3); }
+  .rm-scope-modes .ui-mode-switch .ui-mode-option { padding-inline: 2px; font-size: 12px; }
+  .rm-mode-full { display: none; }
+  .rm-mode-short { display: inline; }
+}
 .rm-scope-settings { display: grid; gap: 9px; margin-top: 10px; }
 .rm-scope-settings p { margin: 0; }
 .rm-scope-settings details { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }

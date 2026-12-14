@@ -549,8 +549,45 @@ async function main() {
   await page.click('#shareReportClose');
   await open();
   await page.click('#shareReportUpdate');
-  assert.equal(await page.locator('#shareContent input[value="remarks"]').isChecked(), true);
+  const modes = page.locator('#shareContent .rm-scope-modes');
+  const selectedMode = modes.locator('input:checked');
+  assert.equal(await selectedMode.inputValue(), 'remarks');
+  const viewport = page.viewportSize();
+  const theme = await page.evaluate(() => document.documentElement.dataset.theme);
+  await page.mouse.move(1, 1);
+  const modeLayout = () => modes.evaluate(async group => {
+    const strip = group.querySelector('.ui-mode-switch');
+    const tabs = [...strip.querySelectorAll('.ui-mode-option')];
+    const active = strip.querySelector('input:checked + span');
+    await Promise.all(strip.getAnimations({ subtree: true }).map(animation => animation.finished));
+    const indicator = getComputedStyle(strip, '::before');
+    const padding = getComputedStyle(strip).paddingLeft;
+    return {
+      separated: group.querySelector('legend').getBoundingClientRect().bottom < strip.getBoundingClientRect().top,
+      aligned: tabs.every(tab => tab.getBoundingClientRect().top === tabs[0].getBoundingClientRect().top &&
+        tab.offsetHeight === tabs[0].offsetHeight),
+      fits: strip.scrollWidth <= strip.clientWidth && tabs.every(tab => tab.scrollWidth <= tab.clientWidth),
+      marked: Math.abs(parseFloat(indicator.width) - active.offsetWidth) < 1 &&
+        Math.abs(parseFloat(indicator.left) + parseFloat(padding) - active.parentElement.offsetLeft) < 1,
+      insets: [indicator.top, indicator.bottom, padding],
+    };
+  });
+  for (const [width, color] of [[1280, 'graphite'], [375, 'light'], [320, 'dark']]) {
+    await page.setViewportSize({ width, height: 860 });
+    await page.evaluate(color => { document.documentElement.dataset.theme = color; }, color);
+    if (process.env.QA_REPORT_SCREENSHOTS) await page.locator('.share-report-dialog').screenshot({
+      animations: 'disabled', path: path.join(process.env.QA_REPORT_SCREENSHOTS, path.basename(root) + '-scope-' + color + '.png'),
+    });
+    assert.deepEqual(await modeLayout(), { separated: true, aligned: true, fits: true, marked: true, insets: ['3px', '3px', '3px'] }, 'Mode control at ' + width);
+  }
+  await page.setViewportSize(viewport);
+  await page.evaluate(color => { document.documentElement.dataset.theme = color; }, theme);
+  await selectedMode.press('ArrowLeft');
+  assert.equal(await selectedMode.inputValue(), 'checklist');
+  assert.equal(await selectedMode.evaluate(input => getComputedStyle(input.nextElementSibling).outlineStyle), 'solid');
+  assert.ok((await modeLayout()).marked);
   await selectMode('both');
+  assert.ok((await modeLayout()).marked);
   await page.locator('#shareContent input[data-context]').check();
   await submit();
   const combined = requests.at(-1);

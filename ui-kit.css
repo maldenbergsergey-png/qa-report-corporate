@@ -432,7 +432,7 @@
 
 /* Segmented controls share the dialog contour and an inset for their tabs. */
 .qa-ui :is(.feedback-topics, .import-source-tabs, .settings-tabs, .qa-tag-tabs,
-  .qa-tags-modes, .qa-tags-publication-modes, .answer-view-options) {
+  .qa-tags-modes, .qa-tags-publication-modes, .ui-mode-switch) {
   --ui-tab-inset-inline: 3px;
   --ui-tab-inset-block: 5px;
   --ui-tab-radius: calc(var(--radius-dialog) - var(--ui-tab-inset-inline) - 1px);
@@ -695,28 +695,42 @@
   bottom: auto;
 }
 
-/* Two report-reading modes share a single moving selection indicator. */
-#report .answer-view-options {
+/* One moving indicator for the publication picker and the answer layout. */
+.qa-ui .ui-mode-switch {
+  --ui-tab-inset-block: var(--ui-tab-inset-inline);
+  --ui-mode-width: 50%;
   position: relative;
   isolation: isolate;
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
-#report .answer-view-options::before {
+.qa-ui .ui-mode-switch::before {
   position: absolute;
   z-index: -1;
-  inset: var(--ui-tab-inset-block) auto var(--ui-tab-inset-block) var(--ui-tab-inset-inline);
-  width: calc(50% - var(--ui-tab-inset-inline));
+  /* Measure the indicator against the grid tracks, excluding horizontal padding. */
+  grid-column: 1 / -1;
+  inset: var(--ui-tab-inset-block) auto var(--ui-tab-inset-block) 0;
+  width: var(--ui-mode-width);
   border-radius: var(--ui-tab-radius);
   background: var(--ui-pressed);
   pointer-events: none;
   content: "";
 }
 
-#report .answer-view-options:has([data-answer-view="side"][aria-pressed="true"])::before { transform: translateX(100%); }
+.ui-mode-switch:has(> :nth-child(2)[aria-pressed="true"], > label:nth-child(2) :checked)::before {
+  left: var(--ui-mode-width);
+}
 
-#report .answer-view-control [data-answer-view] {
+.ui-mode-switch:has(> label:nth-child(3) :checked)::before {
+  left: calc(2 * var(--ui-mode-width));
+  width: calc(100% - 2 * var(--ui-mode-width));
+}
+
+.qa-ui .ui-mode-switch .ui-mode-option {
+  display: grid;
+  place-items: center;
+  box-sizing: border-box;
   min-height: 34px;
   padding: 3px 9px;
   border: 0;
@@ -727,19 +741,26 @@
   background: transparent;
   box-shadow: none;
   white-space: nowrap;
+  cursor: pointer;
 }
 
-#report .answer-view-control [data-answer-view]:is(:hover, [aria-pressed="true"]) { color: var(--ui-text); }
-#report .answer-view-control [data-answer-view]:focus-visible { outline-offset: -1px; }
+.qa-ui .ui-mode-switch .ui-mode-option:is(:hover, [aria-pressed="true"]),
+.qa-ui .ui-mode-switch input:checked + .ui-mode-option { color: var(--ui-text); }
+.qa-ui .ui-mode-switch .ui-mode-option:focus-visible,
+.qa-ui .ui-mode-switch input:focus-visible + .ui-mode-option {
+  outline: 1px solid var(--ui-focus);
+  outline-offset: -1px;
+}
 
 @media (prefers-reduced-motion: no-preference) {
-  #report .answer-view-options:not(:has(:focus-visible))::before {
-    transition: transform 150ms cubic-bezier(.23, 1, .32, 1);
+  .ui-mode-switch:not(:has(:focus-visible))::before {
+    transition: left 150ms cubic-bezier(.23, 1, .32, 1), width 150ms cubic-bezier(.23, 1, .32, 1);
   }
 }
 
 @media (forced-colors: active) {
-  #report .answer-view-control [data-answer-view][aria-pressed="true"] {
+  .qa-ui .ui-mode-switch .ui-mode-option[aria-pressed="true"],
+  .qa-ui .ui-mode-switch input:checked + .ui-mode-option {
     box-shadow: inset 0 0 0 1px Highlight;
     forced-color-adjust: none;
     color: ButtonText;

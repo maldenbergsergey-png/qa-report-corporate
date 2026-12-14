@@ -106,6 +106,14 @@ async function main() {
   await page.locator('#report-title').click();
   await page.locator('#report-overview-pin').click();
   await chooseAnswerView(page, "side");
+  const sideAligned = await page.locator(".answer-view-options").evaluate(async strip => {
+    await Promise.all(strip.getAnimations({ subtree: true }).map(animation => animation.finished));
+    const selection = getComputedStyle(strip, "::before");
+    const side = strip.querySelector('[data-answer-view="side"]');
+    return Math.abs(parseFloat(selection.left) + 3 - side.offsetLeft) < 1 &&
+      Math.abs(parseFloat(selection.width) - side.offsetWidth) < 1;
+  });
+  assert.ok(sideAligned);
   const spacing = await page.evaluate(() => {
     const bounds = selector => document.querySelector(selector).getBoundingClientRect();
     const toolbar = bounds('#report > .toolbar'), overview = bounds('#report-overview');
@@ -212,11 +220,16 @@ async function main() {
     return {
       track: [group.borderTopWidth, group.borderTopLeftRadius],
       dialogRadius: group.getPropertyValue("--radius-dialog").trim(),
-      selection: [selection.top, selection.bottom, selection.borderTopWidth, selection.backgroundColor],
+      selection: [selection.top, selection.bottom, group.paddingLeft, selection.borderTopWidth, selection.backgroundColor],
+      buttonHeight: element.querySelector("button").offsetHeight,
     };
   });
   assert.deepEqual(answerSelection.track, ["1px", answerSelection.dialogRadius]);
-  assert.deepEqual(answerSelection.selection, ["5px", "5px", "0px", "rgb(50, 56, 65)"]);
+  assert.deepEqual(answerSelection.selection, ["3px", "3px", "3px", "0px", "rgb(50, 56, 65)"]);
+  assert.equal(answerSelection.buttonHeight, 34);
+  if (process.env.QA_REPORT_SCREENSHOTS) await page.locator(".answer-view-control").screenshot({
+    animations: "disabled", path: process.env.QA_REPORT_SCREENSHOTS + "/answer-layout.png",
+  });
   const fullWidth = await page.evaluate(() => {
     const toolbar = document.querySelector('#report > .toolbar').getBoundingClientRect();
     const frame = document.querySelector('.report-scroll-frame').getBoundingClientRect();

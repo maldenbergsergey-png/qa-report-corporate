@@ -444,6 +444,15 @@ async function main() {
     assert.equal(await panel.isVisible(), true);
     await panel.getByRole('button', { name: 'Все', exact: true }).click();
 
+    await page.evaluate(() => { draft.remarks[0].createdAt = '2020-01-02T12:34:00.000Z'; });
+    await panel.getByRole('button', { name: 'Все', exact: true }).click();
+    const oldRemark = page.locator('.rm-entry[data-ref="section:first"]');
+    assert.equal(await oldRemark.locator('.rm-marker').innerText(), 'Весь раздел');
+    assert.match(await oldRemark.locator('time').innerText(), /2020/);
+    assert.match(await oldRemark.locator('time').getAttribute('datetime'), /^2020-01-02/);
+    assert.match(await page.locator('.rm-entry[data-ref="row:two"] .rm-marker').first().innerText(), /Пункт 1\.2.*Вход по коду из SMS/);
+    assert.ok(await page.locator('.rm-entry[data-ref="row:two"] [data-state]').first().isVisible());
+    assert.ok(await page.locator('.rm-entry[data-ref="row:two"] .rm-severity-chip').first().isVisible());
     const sectionRemark = page.locator('.rm-entry[data-ref="section:first"]');
     await sectionRemark.click({ position: { x: 4, y: 35 } });
     assert.equal(await detail.locator('[name="text"]').inputValue(), 'Уточнить тексты ошибок для всех способов входа');
@@ -488,6 +497,7 @@ async function main() {
       button.querySelector('.ui-icon').getBoundingClientRect().left > button.querySelector('span').getBoundingClientRect().right), true);
     await capture('sort-menu');
     await menu.getByRole('button', { name: 'Сначала новые', exact: true }).click();
+    assert.match(await sectionRemark.locator('.rm-marker').innerText(), /Раздел 1.*Авторизация/);
     assert.equal(await page.locator('.rm-entry').first().getAttribute('data-ref'), '');
     await page.click('[data-rm="search"]');
     await page.fill('#rmSearch', 'повторного запроса');
@@ -636,6 +646,10 @@ async function main() {
     await page.setViewportSize({ width: 1380, height: 820 });
     await page.click('#remarksWidget [data-rm="toggle"]');
     await page.click('[data-rm="share"]');
+    const transferPick = page.locator('.rm-pick').filter({ hasText: 'На демо обрезался заголовок' });
+    assert.match(await transferPick.locator('.rm-pick-title').innerText(), /На демо обрезался заголовок/);
+    assert.match(await transferPick.locator('.rm-pick-meta').innerText(), /Без привязки[\s\S]*На доработке[\s\S]*Критический/);
+    assert.equal(await transferPick.locator('input').isChecked(), false);
     await page.click('[data-rm="select-none"]');
     await page.locator('.rm-pick').filter({ hasText: 'На демо обрезался заголовок' }).locator('input').check();
     await page.locator('.rm-dialog').getByRole('combobox', { name: 'Способ передачи' }).click();

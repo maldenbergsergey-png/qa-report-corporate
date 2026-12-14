@@ -17,6 +17,12 @@
   const uuid = () => crypto.randomUUID();
   const fileMarkup = file => root.QaReportAttachments.render(file);
   const time = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
+  const shortDate = new Intl.DateTimeFormat("ru-RU", { day: "numeric", month: "short", year: "numeric" });
+  function remarkTime(date) {
+    const now = new Date();
+    const sameDay = date.getFullYear() === now.getFullYear() && date.getMonth() === now.getMonth() && date.getDate() === now.getDate();
+    return sameDay ? time.format(date) : shortDate.format(date) + ", " + time.format(date);
+  }
   const resetFilters = () => ({ ref: null, state: "", severity: "", search: "", order: "list" });
 
   // Extract attachment metadata without mounting the source document.
@@ -661,13 +667,13 @@
           <button type="button" class="rm-body" aria-controls="rmDetails"><span class="rm-text">${esc(item.text)}</span></button>
           ${tool("more", "more", "Действия с замечанием")}
           <div class="rm-entry-meta"><button type="button" data-rm="${ref ? "jump" : "edit"}" data-kind="${info.kind}" class="rm-marker"
-            aria-label="${esc(target)}" title="${esc(target)}">${icon(info.symbol)}<strong>${esc(info.type)}</strong>
-            ${info.name ? '<span>' + esc(info.name) + '</span>' : ""}</button>
+            aria-label="${esc(target)}" title="${esc(target)}">${icon(info.symbol)}<span>${esc(info.kind === "section" && filters.order === "list" ? "Весь раздел" : [info.type, info.name].filter(Boolean).join(" · "))}</span></button>
           <span class="rm-meta"><span data-state="${item.state}">${states[item.state]}</span>
           <button type="button" class="rm-severity-chip" data-rm="severity" data-severity="${severity}"
             aria-label="Уровень · ${severities[severity]}" title="Показать замечания этого уровня">${severities[severity]}</button>
-          ${item.assignee ? "<span>" + esc(item.assignee) + "</span>" : ""}${/\bcell-(?:image|file)\b/.test(item.evidence) ? icon("paperclip") : ""}
-          ${Number.isFinite(date.getTime()) ? '<time title="' + esc(date.toLocaleString("ru-RU")) + '">' + time.format(date) + "</time>" : ""}</span></div></article>`;
+          ${item.assignee ? '<span class="rm-assignee">' + esc(item.assignee) + "</span>" : ""}
+          ${/\bcell-(?:image|file)\b/.test(item.evidence) ? '<span class="rm-attachment" aria-label="Есть вложения" title="Есть вложения">' + icon("paperclip") + '</span>' : ""}
+          ${Number.isFinite(date.getTime()) ? '<time datetime="' + esc(date.toISOString()) + '" title="' + esc(date.toLocaleString("ru-RU")) + '">' + esc(remarkTime(date)) + "</time>" : ""}</span></div></article>`;
       }).join("") || `<div class="rm-empty">${icon("comment")}<strong>${items().length ? "Ничего не найдено" : "Замечаний пока нет"}</strong>
         ${items().length ? button("all", "Показать все") : "Запишите замечание здесь или добавьте его через меню пункта."}</div>`;
       markSelected();
@@ -1140,7 +1146,7 @@
       showDialog("Передать на доработку", `<div class="rm-options">
         <div class="rm-pick-head"><strong id="rmPicked"></strong>${button("select-all", "Все", "", "ghost")}${button("select-none", "Снять", "", "ghost")}</div>
         ${list.map(n => `<label class="rm-pick"><input type="checkbox" value="${esc(n.id)}" ${single || scoped() || n.state === "new" ? "checked" : ""}>
-          <span>${esc(n.text)}<small>${esc(refs.get(n.ref)?.label || "Без привязки")} · ${states[n.state]} · ${severities[normalizeSeverity(n.severity)]}</small></span></label>`).join("")}</div>
+          <span class="rm-pick-content"><span class="rm-pick-title">${esc(n.text)}</span><small class="rm-pick-meta"><span>${esc(refs.get(n.ref)?.label || "Без привязки")}</span><span data-state="${n.state}">${states[n.state]}</span><span data-severity="${normalizeSeverity(n.severity)}">${severities[normalizeSeverity(n.severity)]}</span></small></span></label>`).join("")}</div>
         <div class="rm-options">
         ${field("Способ передачи", select("Способ передачи",
           option("link", "QA Report · по ссылке") + option("tracker", provider + (tracker ? " · " + tracker.key : " · указать задачу")) +

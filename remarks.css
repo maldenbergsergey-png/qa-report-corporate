@@ -117,7 +117,6 @@ button.rm-badge:hover { background: var(--rm-tint); color: var(--rm-accent); }
     & #addSectionButton {
       position: absolute; inset: auto 0 0; min-height: var(--rm-add-section-height); margin: 0 auto;
     }
-    & #remarksWidget { position: relative; inset-block-start: var(--rm-widget-offset, 0px); }
   }
   #reportWorkspace.rm-open:not(.rm-overlay, [hidden]) {
     min-height: calc(100dvh - var(--summary-sticky-top, 72px) - 12px);

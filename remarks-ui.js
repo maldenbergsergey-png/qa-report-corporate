@@ -721,22 +721,7 @@
       renderList();
     }
     function fitFeed(headerBottom) {
-      if (workspace.classList.contains("rm-overlay")) return;
-      if (!panelOpen) {
-        if (small.matches || !widget.offsetHeight) return;
-        const scroller = document.scrollingElement;
-        const scrollRange = scroller.scrollHeight - scroller.clientHeight;
-        // The rest of the editor can scroll even when the checklist sections fit on screen.
-        if (!scrollRange || sections.offsetHeight <= scroller.clientHeight - headerBottom) {
-          widget.style.removeProperty("--rm-widget-offset");
-          return;
-        }
-        const remaining = Math.max(0, scrollRange - scroller.scrollTop);
-        const progress = 1 - Math.min(1, remaining / Math.min(scrollRange, 96));
-        const gap = progress ? Math.max(0, workspace.getBoundingClientRect().bottom - rail.getBoundingClientRect().bottom) : 0;
-        widget.style.setProperty("--rm-widget-offset", progress * gap + "px");
-        return;
-      }
+      if (!panelOpen || workspace.classList.contains("rm-overlay")) return;
       const railBox = rail.getBoundingClientRect();
       const top = Math.max(headerBottom, railBox.top);
       const bottom = Math.max(12, document.documentElement.clientHeight - workspace.getBoundingClientRect().bottom);

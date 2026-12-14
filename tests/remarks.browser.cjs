@@ -79,23 +79,18 @@ async function main() {
     assert.equal(aligned, true, 'Remark dates align to the right edge');
   };
   const checkWidgetBelowSummary = async () => {
-    await page.evaluate(() => scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
+    await page.evaluate(() => {
+      scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' });
+      return new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+    });
     await page.waitForFunction(() => {
       const widget = document.querySelector('#remarksWidget');
       const summary = document.querySelector('#remarksRail .summary-card').getBoundingClientRect();
-      const { top, height } = widget.getBoundingClientRect();
+      const { top, bottom, height } = widget.getBoundingClientRect();
       const gap = parseFloat(getComputedStyle(widget).marginTop);
-      return height > 0 && Math.abs(top - summary.bottom - gap) <= 1;
-    });
-  };
-  const checkWidgetAlignment = async () => {
-    await page.evaluate(() => scrollTo({ top: document.scrollingElement.scrollHeight, behavior: 'instant' }));
-    await page.waitForFunction(() => {
-      const widget = document.querySelector('#remarksWidget').getBoundingClientRect();
-      const addSection = document.querySelector('#addSectionButton').getBoundingClientRect();
       const footer = document.querySelector('.project-signature');
-      return widget.height > 0 && Math.abs(widget.bottom - addSection.bottom) <= 1 &&
-        (!footer || footer.getBoundingClientRect().top >= widget.bottom + 23);
+      return height > 0 && Math.abs(top - summary.bottom - gap) <= 1 &&
+        (!footer || footer.getBoundingClientRect().top >= bottom + 23);
     });
   };
   page.on('pageerror', error => console.error(error));
@@ -843,15 +838,15 @@ async function main() {
     await detail.waitFor({ state: 'hidden' });
     assert.equal(await page.evaluate(() => draft.remarks.some(item => item.text === 'Несохранённые правки')), false);
     await page.click('#remarksPanel [data-rm="close"]');
-    await page.evaluate(() => applyDraftLocally({ ...draft, intro: 'Вводный текст длинного отчёта', sections: draft.sections.map(section => ({
+    await page.evaluate(() => applyDraftLocally({ ...draft, remarks: [], intro: 'Вводный текст длинного отчёта', sections: draft.sections.map(section => ({
       ...section,
       rows: [...section.rows, ...Array.from({ length: 14 }, (_, index) => ({
         ...section.rows[0], id: 'long-' + section.id + '-' + index,
       }))],
     })) }));
     await page.locator('#addSectionButton').scrollIntoViewIfNeeded();
-    await checkWidgetAlignment();
-    assert.equal(await page.locator('#introHome').evaluate(home => home.classList.contains('is-resize-covered')), true);
+    await checkWidgetBelowSummary();
+    await page.waitForFunction(() => document.getElementById('introHome').classList.contains('is-resize-covered'));
     await capture('widget-at-page-bottom');
     assert.deepEqual(errors, []);
     console.log(path.basename(root), 'Remarks OK');

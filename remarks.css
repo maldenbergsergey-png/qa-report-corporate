@@ -109,10 +109,9 @@ button.rm-badge:hover { background: var(--rm-tint); color: var(--rm-accent); }
 @media (width > 900px) {
   :is(.app-shell:not(.focus-mode) > #reportWorkspace, #reportWorkspace.rm-open):not(.rm-overlay, [hidden]) {
     --rm-add-section-height: 44px;
-    margin-block-end: 24px;
-
     /* Reserve the covered intro's scroll space after both columns. */
-    &:has(> .report-card > .intro-home.is-resize-covered > .intro-panel) { margin-block-end: 56px; }
+    margin-block-end: calc(24px + var(--covered-intro-offset, 0px));
+
     & > .report-card {
       position: relative; align-self: stretch; padding-block-end: calc(10px + var(--rm-add-section-height));
     }

@@ -6025,8 +6025,18 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
 .context-task-trigger, .context-task-trigger:hover { color: var(--button-primary-bg); }
 .context-task-trigger:is(:hover, :focus-visible) #reportContextKey { text-decoration: underline; text-underline-offset: 1px; }
 #reportContextKey { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#reportContextTitle { display: none; flex: 0 0 100%; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--ink); font-weight: 650; line-height: 20px; }
-.report-editor-dock.is-stuck #reportContextTitle:not([hidden]) { display: block; }
+#reportContextTitle {
+  height: calc(28px * var(--report-context-title-progress, 0));
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--ink);
+  font-weight: 650;
+  line-height: 20px;
+  opacity: var(--report-context-title-progress, 0);
+}
+#reportContextTitle:not([hidden]) { display: block; }
+.report-editor-dock:not(.is-stuck) #reportContextTitle { visibility: hidden; }
 #editorRetestButtonStage, #reportContextEnvironment, #reportContextStatus, #checklistRunsLabel { max-width: 220px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; }
 #reportContextStatus[class*="status-"] { background: none; }
 :root[data-cloud-access="locked"] #checklistRunsButton { display: none; }
@@ -6129,15 +6139,14 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
 .report-editor-dock.is-stuck { background: transparent; box-shadow: none; }
 .report-editor-dock.is-stuck::before {
   content: ""; position: absolute; z-index: -1;
-  inset: -18px -12px calc(-1 * var(--editor-dock-cover-overhang));
+  inset: -18px -12px calc(-1 * var(--editor-dock-cover-extension, 0px));
   border-radius: 8px; background: var(--canvas);
   background: color-mix(in srgb, var(--canvas) 94%, transparent);
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px);
   pointer-events: none;
 }
-.report-editor-dock.is-stuck.is-covering-intro:not(:has(.intro-quick-panel:not([hidden]), ~ .intro-home.is-resize-covered))::before {
-  bottom: calc(-1 * (var(--editor-dock-cover-overhang) + var(--intro-scroll-fade-depth)));
-  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--intro-scroll-fade-depth)), transparent);
+.report-editor-dock.is-stuck.is-covering-intro::before {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--intro-cover-fade)), transparent);
 }
 .report-editor-dock.is-stuck::after {
   content: "";
@@ -6147,7 +6156,6 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
   background: var(--canvas);
   pointer-events: none;
 }
-.report-editor-dock.is-stuck:has(.intro-quick-panel:not([hidden]))::before { bottom: -4px; }
 .report-filter-trailing #selectionToggle { border-color: var(--line); background: var(--surface); font-weight: 600; }
 #reportContextStatus[class*="status-"] { display: inline-flex; align-items: center; gap: 6px; }
 #reportContextStatus[class*="status-"]::before { content: ""; width: 7px; height: 7px; flex: none; border-radius: 50%; background: currentColor; }
@@ -6161,12 +6169,11 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
   border-radius: 6px; background: var(--surface); cursor: ns-resize; touch-action: none;
 }
 .intro-resize-handle::after { content: ""; display: block; width: 22px; height: 2px; margin: auto; border-radius: 2px; background: var(--muted); }
+/* Prevent a focused intro from anchoring the page while the dock title grows. */
+.intro-home { overflow-anchor: none; }
 .intro-home.is-resize-covered .intro-resize-handle { visibility: hidden; }
 /* Keep the scroll range stable as the table moves into the covered space. */
-.report-card:has(> .intro-home.is-resize-covered > .intro-panel) {
-  --covered-intro-offset: 32px;
-  padding-bottom: var(--covered-intro-offset);
-}
+.report-card:has(> .intro-home > .intro-panel) { padding-bottom: var(--covered-intro-offset, 0px); }
 .intro-resize-handle:hover { background: var(--line-soft); }
 .intro-resize-handle:focus-visible { outline: 1px solid var(--primary); outline-offset: 2px; }
 @media (max-width: 470px) { #selectionToggle > span { display: inline; } }
@@ -6263,6 +6270,8 @@ details[open] > .share-report-setting .share-report-setting-arrow { transform: r
   display: grid; place-items: center; width: 72px; min-width: 72px; height: 20px; padding: 0;
   border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--muted);
 }
+#introQuickToggle { opacity: var(--intro-tab-progress, 1); }
+#introQuickToggle:focus-visible { opacity: 1; }
 .editor-toolbar #introQuickToggle[hidden], .intro-quick-panel[hidden] { display: none !important; }
 .editor-toolbar #introQuickToggle:hover, .editor-toolbar #introQuickToggle[aria-expanded="true"] { background: var(--line-soft); color: var(--ink); }
 #introQuickToggle .ui-icon { width: 15px; height: 15px; }

@@ -672,7 +672,9 @@ const selectionUi = Object.fromEntries([
   "FilterButton", "FilterMenu", "FilterOptions", "FilterAll", "FilterCount", "FilterApply", "FilterReset", "FilterClose",
   "MoveButton", "MoveMenu", "TransferHint", "Search", "Destinations", "NewSection", "CreateForm", "CreateSubmit", "NewTitle", "CopyButton", "Delete", "Exit",
 ].map((name) => [name, document.getElementById(`selection${name}`)]));
+const reportWorkspace = document.getElementById("reportWorkspace");
 const editorDock = document.querySelector(".report-editor-dock");
+const editorToolbar = editorDock.querySelector(".editor-toolbar");
 const editorTopbar = document.querySelector(".topbar");
 const reportHeaderToggle = document.getElementById("reportHeaderToggle");
 const reportHeaderAreas = ["reportHeadingArea", "reportContextArea"].map(id => document.getElementById(id));
@@ -2935,10 +2937,16 @@ function updateStickyOffsets() {
   if (dock.width) {
     reportHeaderToggle.style.right = `${topbar.right - editorTopbar.clientLeft - dock.right}px`;
   }
-  editorDock.classList.toggle("is-stuck", dock.height > 0 && dock.top <= dockTop + 1);
-  updateIntroQuickVisibility();
+  const isStuck = dock.height > 0 && dock.top <= dockTop + 1;
+  const inFocusMode = document.body.classList.contains("focus-mode-active");
+  // The heading ends where the dock would be in normal flow, even while the dock is stuck.
+  const stickyTravel = isStuck ? Math.max(0, dockTop - reportHeaderAreas[0].getBoundingClientRect().bottom) : 0;
+  const titleProgress = isStuck && inFocusMode ? 1 : Math.min(1, stickyTravel / 56);
+  editorDock.classList.toggle("is-stuck", isStuck);
+  editorDock.style.setProperty("--report-context-title-progress", String(titleProgress));
+  const sectionClearance = updateIntroQuickVisibility(stickyTravel, inFocusMode);
   const dockBottom = editorDock.getBoundingClientRect().bottom;
-  const stickyTop = Math.max(0, dockBottom) + (!introQuickToggle.hidden && introQuickPanel.hidden ? 16 : !introQuickPanel.hidden ? 4 : 8);
+  const stickyTop = Math.max(0, dockBottom) + sectionClearance;
   document.documentElement.style.setProperty("--section-sticky-top", `${stickyTop}px`);
   updateSelectionMenuLayout();
   updateContextPanelLayout();
@@ -11999,23 +12007,34 @@ function closeIntroQuickPanel(restoreFocus = false) {
   scheduleStickySectionUpdate();
 }
 
-function updateIntroQuickVisibility() {
-  const inFocusMode = document.querySelector(".app-shell").classList.contains("focus-mode");
-  const toolbarBottom = document.querySelector(".editor-toolbar").getBoundingClientRect().bottom;
-  editorDock.style.setProperty("--intro-quick-available", `${Math.max(120, innerHeight - toolbarBottom - 100)}px`);
-  // The dock includes the open panel's layout height throughout the opening animation.
-  const coverBottom = introQuickPanel.hidden ? toolbarBottom : editorDock.getBoundingClientRect().bottom;
+function updateIntroQuickVisibility(stickyTravel, inFocusMode) {
+  const toolbarBottom = editorToolbar.getBoundingClientRect().bottom;
   const inlineIntro = introHome.getBoundingClientRect();
-  const backdropDepth = editorDock.classList.contains("is-stuck") ? introCoverOverhang + introScrollFadeDepth : 0;
-  const covered = inlineIntro.width > 0 && inlineIntro.top < coverBottom + backdropDepth;
-  const dockCoverBottom = toolbarBottom + introCoverOverhang;
-  const hasInlineIntro = introQuickPanel.hidden && inlineIntro.height > 0;
-  editorDock.classList.toggle("is-covering-intro", hasInlineIntro && covered && inlineIntro.bottom > dockCoverBottom);
-  introHome.classList.toggle("is-resize-covered", hasInlineIntro &&
-    introResize.getBoundingClientRect().top <= dockCoverBottom);
+  const quickOpen = !introQuickPanel.hidden;
+  const hasInlineIntro = !quickOpen && inlineIntro.height > 0;
+  const coverProgress = Math.min(1, stickyTravel / 24);
+  const overhang = introCoverOverhang * coverProgress;
+  const fadeLimit = introScrollFadeDepth * coverProgress;
+  const handleClearance = hasInlineIntro ? introResize.getBoundingClientRect().top - toolbarBottom - overhang : 0;
+  const fade = hasInlineIntro ? Math.max(0, Math.min(fadeLimit, handleClearance)) : fadeLimit;
+  const coverStart = quickOpen ? editorDock.getBoundingClientRect().bottom : toolbarBottom;
+  const overlap = coverStart + overhang + fade - inlineIntro.top;
+  const covered = inlineIntro.width > 0 && overlap > 0;
   const showToggle = inFocusMode || covered;
+  const tabProgress = inFocusMode || quickOpen ? 1 : Math.min(1, Math.max(0, overlap / 8));
+
+  // Move the checklist into the covered space as the handle approaches the dock.
+  const sectionOffset = hasInlineIntro ? 32 * Math.min(1, Math.max(0, 1 - handleClearance / 40)) : 0;
+  reportWorkspace.style.setProperty("--covered-intro-offset", `${sectionOffset}px`);
+  editorDock.style.setProperty("--intro-quick-available", `${Math.max(120, innerHeight - toolbarBottom - 100)}px`);
+  editorDock.style.setProperty("--editor-dock-cover-extension", `${quickOpen ? 4 : overhang + (covered ? fade : 0)}px`);
+  editorDock.style.setProperty("--intro-cover-fade", `${fade}px`);
+  editorDock.classList.toggle("is-covering-intro", hasInlineIntro && covered && fade > 0);
+  introHome.classList.toggle("is-resize-covered", hasInlineIntro && handleClearance <= 0);
   if (!showToggle) closeIntroQuickPanel();
   introQuickToggle.hidden = !showToggle;
+  introQuickToggle.style.setProperty("--intro-tab-progress", String(tabProgress));
+  return introQuickPanel.hidden ? 8 + (showToggle ? 8 * tabProgress : 0) : 4;
 }
 
 introQuickToggle.addEventListener("click", () => {

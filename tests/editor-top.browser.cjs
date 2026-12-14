@@ -408,6 +408,42 @@ async function main() {
     renderSections();
   });
   await page.waitForTimeout(200); // renderSections restores the previous viewport on the next frame.
+  // A small change in scroll position should stay small at both layout boundaries.
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 900 });
+    const { title, intro } = await page.evaluate(async () => {
+      const rect = selector => document.querySelector(selector).getBoundingClientRect();
+      const settle = () => new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      const scrollAt = async top => { window.scrollTo({ top, behavior: 'instant' }); await settle(); };
+      const sample = async (boundary, selector, property) => {
+        const positions = [];
+        for (const delta of [-8, -4, 0, 4, 8, 4, 0, -4, -8]) {
+          await scrollAt(boundary + delta);
+          positions.push(rect(selector)[property]);
+        }
+        return positions;
+      };
+      const start = window.scrollY;
+      await settle();
+      const dock = getComputedStyle(document.querySelector('.report-editor-dock'));
+      const pinAt = window.scrollY + rect('#reportHeadingArea').bottom - parseFloat(dock.top);
+      const title = await sample(pinAt, '#reportContextTitle', 'height');
+      await scrollAt(pinAt + 68);
+      const handleCoversAt = window.scrollY + rect('#introResize').top - rect('.editor-toolbar').bottom
+        - parseFloat(dock.getPropertyValue('--editor-dock-cover-overhang'));
+      const intro = await sample(handleCoversAt, '.sections', 'top');
+      await scrollAt(start);
+      return { title, intro };
+    });
+    for (const [name, positions] of Object.entries({ title, intro })) {
+      assert.ok(positions.slice(1).every((position, index) => Math.abs(position - positions[index]) <= 8),
+        `${width}px: the ${name} moves gradually on scroll: ${positions}`);
+      assert.deepEqual(positions.slice(5).reverse(), positions.slice(0, 4),
+        `${width}px: the ${name} follows the same positions when scroll direction reverses`);
+    }
+    assert.ok(title[4] > title[0] && intro[4] < intro[0], `${width}px: both scroll boundaries were crossed`);
+  }
+  await page.setViewportSize({ width: 1440, height: 900 });
   await headerToggle.press('Enter');
   assert.equal(await headerToggle.getAttribute('aria-expanded'), 'false');
   await page.evaluate(() => {

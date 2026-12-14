@@ -11,6 +11,16 @@
   const plainTags = new Set(["p", "div", "br"]);
   const attachmentSelector = "[data-answer-attachment], [data-answer-upload]";
   const caretLineSelector = "[data-answer-caret-line]";
+  const textColors = [
+    ["#172b4d", "Чёрный"], ["#344563", "Тёмно-серый"], ["#5e6c84", "Серый"],
+    ["#c1c7d0", "Светло-серый"], ["#ebecf0", "Серебристый"], ["#ffffff", "Белый"],
+    ["#0052cc", "Синий"], ["#4c9aff", "Голубой"], ["#b3d4ff", "Светло-голубой"],
+    ["#00a3bf", "Бирюзовый"], ["#00875a", "Зелёный"], ["#57d9a3", "Мятный"],
+    ["#bf2600", "Тёмно-красный"], ["#de350b", "Красный"], ["#ff7452", "Коралловый"],
+    ["#ff8b00", "Оранжевый"], ["#ffab00", "Жёлтый"], ["#fff0b3", "Светло-жёлтый"],
+    ["#403294", "Фиолетовый"], ["#998dd9", "Сиреневый"], ["#eae6ff", "Лавандовый"],
+    ["#c2185b", "Малиновый"], ["#ec407a", "Ярко-розовый"], ["#ffbdad", "Розовый"],
+  ];
 
   function isEmptyCaretLine(node) {
     return node.matches?.(caretLineSelector) && !node.textContent &&
@@ -262,7 +272,19 @@
     return true;
   }
 
-  function bind(toolbar, selects) {
+  function createColorSwatches() {
+    return textColors.map(([color, label]) => {
+      const swatch = document.createElement("button");
+      swatch.type = "button";
+      swatch.title = label;
+      swatch.setAttribute("aria-label", label);
+      swatch.dataset.color = color;
+      swatch.style.setProperty("--swatch", color);
+      return swatch;
+    });
+  }
+
+  function bind(toolbar, selects, icon) {
     let activeEditor;
     let selectFiles;
     let range;
@@ -314,11 +336,11 @@
       return true;
     }
 
-    function addButton(parent, label, caption, callback) {
+    function addButton(parent, label, content, callback) {
       const button = document.createElement("button");
       button.className = "comment-editor-tool";
       button.type = "button";
-      button.textContent = caption;
+      button.append(content);
       button.title = label;
       button.setAttribute("aria-label", label);
       button.addEventListener("mousedown", event => event.preventDefault());
@@ -395,27 +417,84 @@
 
     const blockFormat = addSelect("Стиль текста", [["p", "Обычный текст"], ["h2", "Заголовок 2"], ["h3", "Заголовок 3"]]);
     blockFormat.select.addEventListener("change", () => command("formatBlock", blockFormat.select.value));
-    for (const [name, label, caption] of [
-      ["bold", "Жирный", "B"], ["italic", "Курсив", "I"], ["underline", "Подчёркнутый", "U"],
-      ["strikeThrough", "Зачёркнутый", "S"], ["insertUnorderedList", "Маркированный список", "• ≡"],
-      ["insertOrderedList", "Нумерованный список", "1. ≡"],
-    ]) addButton(controls, label, caption, () => command(name));
-    addButton(controls, "Добавить или изменить ссылку", "Ссылка", openLinkFields);
-    const color = addSelect("Цвет текста", [
-      ["", "Цвет текста"], ["#172b4d", "Чёрный"], ["#5e6c84", "Серый"], ["#c1c7d0", "Светло-серый"],
-      ["#0052cc", "Синий"], ["#4c9aff", "Голубой"], ["#00875a", "Зелёный"], ["#57d9a3", "Мятный"],
-      ["#de350b", "Красный"], ["#ff8b00", "Оранжевый"], ["#ffab00", "Жёлтый"], ["#403294", "Фиолетовый"],
-      ["#ffbdad", "Розовый"],
-    ]);
-    color.select.addEventListener("change", () => {
-      if (color.select.value) command("foreColor", color.select.value);
-      color.select.value = "";
-      color.sync();
+    for (const [name, label, symbol] of [
+      ["bold", "Жирный", "format-bold"], ["italic", "Курсив", "format-italic"], ["underline", "Подчёркнутый", "format-underline"],
+      ["strikeThrough", "Зачёркнутый", "format-strikethrough"], ["insertUnorderedList", "Маркированный список", "format-list"],
+      ["insertOrderedList", "Нумерованный список", "format-list-ordered"],
+    ]) addButton(controls, label, icon(symbol), () => command(name));
+    const linkButton = addButton(controls, "Добавить или изменить ссылку", icon("format-link"), openLinkFields);
+    linkButton.append(icon("chevron-down"));
+    const colorControl = document.createElement("div");
+    controls.append(colorControl);
+    const palette = document.createElement("div");
+    palette.id = "comment-text-color-palette";
+    palette.className = "comment-editor-palette";
+    palette.setAttribute("popover", "auto");
+    palette.setAttribute("role", "group");
+    palette.setAttribute("aria-label", "Палитра цветов текста");
+
+    function positionPalette() {
+      if (!palette.matches(":popover-open")) return;
+      const margin = 8;
+      const gap = 6;
+      const anchor = colorButton.getBoundingClientRect();
+      const { clientWidth, clientHeight } = document.documentElement;
+      const above = anchor.top - gap - margin;
+      const below = clientHeight - anchor.bottom - gap - margin;
+      const placeAbove = palette.scrollHeight + 2 > below && above > below;
+      palette.style.maxHeight = `${Math.max(0, placeAbove ? above : below)}px`;
+      palette.style.left = `${Math.max(margin, Math.min(anchor.left, clientWidth - palette.offsetWidth - margin))}px`;
+      palette.style.top = `${placeAbove ? anchor.top - gap - palette.offsetHeight : anchor.bottom + gap}px`;
+    }
+
+    function dismissPalette() {
+      colorButton.focus({ preventScroll: true });
+      palette.hidePopover();
+    }
+
+    const colorButton = addButton(colorControl, "Цвет текста", icon("format-baseline"), () => {
+      if (palette.matches(":popover-open")) {
+        dismissPalette();
+        return;
+      }
+      rememberSelection();
+      selects.close();
+      palette.showPopover({ source: colorButton });
+      positionPalette();
+      palette.firstElementChild.focus({ preventScroll: true });
     });
-    addButton(controls, "Вставить блок кода", "Код", () => command("formatBlock", "pre"));
-    addButton(controls, "Отменить", "↶", () => command("undo"));
-    addButton(controls, "Повторить", "↷", () => command("redo"));
-    const attachmentButton = addButton(controls, "Добавить вложение", "Вложение", () => {
+    colorButton.append(icon("chevron-down"));
+    colorButton.setAttribute("aria-controls", palette.id);
+    colorButton.setAttribute("aria-expanded", "false");
+    colorControl.append(palette);
+    palette.append(...createColorSwatches());
+    palette.addEventListener("mousedown", event => event.preventDefault());
+    palette.addEventListener("click", event => {
+      const swatch = event.target.closest("button[data-color]");
+      if (!swatch) return;
+      command("foreColor", swatch.dataset.color);
+      palette.hidePopover();
+    });
+    palette.addEventListener("beforetoggle", event => {
+      colorButton.setAttribute("aria-expanded", String(event.newState === "open"));
+    });
+    colorControl.addEventListener("focusout", event => {
+      if (!colorControl.contains(event.relatedTarget)) palette.hidePopover();
+    });
+    colorControl.addEventListener("keydown", event => {
+      if (event.key === "Escape" && palette.matches(":popover-open")) {
+        event.preventDefault();
+        dismissPalette();
+      }
+    });
+    window.addEventListener("resize", positionPalette);
+    window.addEventListener("scroll", event => {
+      if (event.target !== palette) positionPalette();
+    }, { capture: true, passive: true });
+    addButton(controls, "Вставить блок кода", icon("format-code-xml"), () => command("formatBlock", "pre"));
+    addButton(controls, "Отменить", icon("undo"), () => command("undo"));
+    addButton(controls, "Повторить", icon("redo"), () => command("redo"));
+    const attachmentButton = addButton(controls, "Добавить вложение", icon("format-paperclip"), () => {
       rememberSelection();
       selectFiles?.(range?.cloneRange());
     });
@@ -456,6 +535,7 @@
       if (activeEditor !== editor) {
         range = undefined;
         selects.close();
+        palette.hidePopover();
         closeLinkFields();
         blockFormat.select.value = "p";
         blockFormat.sync();
@@ -469,6 +549,6 @@
   }
 
   window.QaReportSharedComment = {
-    read, render, bind, paste, selectionRange, insertAttachment, ensureAttachmentCaret, restoreAttachmentCaret,
+    read, render, bind, paste, selectionRange, insertAttachment, ensureAttachmentCaret, restoreAttachmentCaret, createColorSwatches,
   };
 })();

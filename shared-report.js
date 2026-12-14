@@ -92,7 +92,7 @@
       return bounds.bottom > clip.top && bounds.top < clip.bottom;
     },
   });
-  const activateCommentTools = commentTools.bind(commentToolbar, commentSelect);
+  const activateCommentTools = commentTools.bind(commentToolbar, commentSelect, objectIcon);
   window.addEventListener("resize", commentSelect.layout);
   window.addEventListener("scroll", event => {
     if (event.target !== commentSelect.list) commentSelect.layout();

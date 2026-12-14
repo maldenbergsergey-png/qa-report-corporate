@@ -12839,6 +12839,7 @@ document.addEventListener("keydown", event => {
     openLinkPopover();
   }
 });
+elements.textColorMenu.append(...window.QaReportSharedComment.createColorSwatches());
 elements.textColorInput.addEventListener("pointerdown", () => {
   const selection = window.getSelection();
   if (selection?.rangeCount && activeEditor?.contains(selection.anchorNode)) {

@@ -19,7 +19,9 @@ for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || "chromium").split
     await page.route("**/api/auth/csrf", route => route.fulfill({ json: { csrfToken: "fixture" } }));
     const toolbar = page.getByRole("toolbar", { name: "Форматирование комментария" });
     const style = toolbar.getByRole("combobox", { name: "Стиль текста" });
-    const color = toolbar.getByRole("combobox", { name: "Цвет текста" });
+    const color = toolbar.getByRole("button", { name: "Цвет текста", exact: true });
+    const palette = toolbar.getByRole("group", { name: "Палитра цветов текста" });
+    const swatch = name => palette.getByRole("button", { name, exact: true });
     const menu = page.locator("#comment-format-options");
     const option = name => menu.getByRole("option", { name, exact: true });
     const button = name => toolbar.getByRole("button", { name, exact: true });
@@ -47,6 +49,8 @@ for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || "chromium").split
     await page.keyboard.insertText("Текст комментария");
     const body = answer.getByText("Текст комментария", { exact: true });
     await answer.press("ArrowUp");
+    assert.equal(await toolbar.evaluate(node => getComputedStyle(node).position), "sticky");
+    assert.equal(await color.locator("use").first().getAttribute("href"), "#shared-icon-format-baseline");
 
     for (const theme of ["light", "dark", "graphite"]) {
       await page.evaluate(theme => { document.documentElement.dataset.theme = theme; }, theme);
@@ -81,9 +85,18 @@ for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || "chromium").split
     await body.click();
     await selectText(body);
     await color.click();
-    await option("Красный").click();
+    assert.equal(await color.getAttribute("aria-expanded"), "true");
+    assert.equal(await palette.getByRole("button").count(), 24);
+    assert.equal(await palette.evaluate(node => getComputedStyle(node).display), "grid");
+    const red = swatch("Красный");
+    await red.hover();
+    assert.deepEqual(await red.evaluate(node => {
+      const style = getComputedStyle(node);
+      return [style.backgroundColor, style.outlineStyle];
+    }), ["rgb(222, 53, 11)", "solid"]);
+    await red.click();
     assert.equal(await selection(), "Текст комментария");
-    assert.equal(await color.textContent(), "Цвет текста");
+    assert.equal(await color.getAttribute("aria-expanded"), "false");
     await button("Жирный").click();
     await button("Курсив").click();
     await button("Подчёркнутый").click();
@@ -99,6 +112,7 @@ for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || "chromium").split
     await chooseAnswerView(page, "table");
     assert.equal(await answer.locator("h3").textContent(), "Заголовок");
     await answer.locator("h3").click();
+    assert.equal(await toolbar.evaluate(node => getComputedStyle(node).position), "absolute");
     await style.click();
     await screenshot("style-table");
     await option("Обычный текст").click();
@@ -138,20 +152,26 @@ for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || "chromium").split
     await page.setViewportSize({ width: 390, height: 750 });
     await retest.locator("h3").click();
     await color.click();
-    const bounds = await menu.boundingBox();
+    const bounds = await palette.boundingBox();
     assert.ok(bounds.x >= 0 && bounds.x + bounds.width <= 390 && bounds.y >= 0 && bounds.y + bounds.height <= 750);
+    assert.equal(await swatch("Белый").evaluate(node => getComputedStyle(node).backgroundColor), "rgb(255, 255, 255)");
     await screenshot("color-narrow");
-    await color.press("Tab");
-    await menu.waitFor({ state: "hidden" });
-    await retest.locator("h3").click();
+    await page.keyboard.press("Escape");
+    await palette.waitFor({ state: "hidden" });
+    assert.equal(await color.evaluate(node => node === document.activeElement), true);
     await style.click();
     await option("Заголовок 2").click();
+    await selectText(retest.locator("h2"));
+    await color.press("Enter");
+    await swatch("Белый").press("Enter");
+    assert.equal(await selection(), "Повторная проверка");
     const savedNarrow = page.waitForResponse(response => response.url().endsWith("/retest-result") && response.ok());
     await page.locator("#answer-panel-title").click();
     await savedNarrow;
     await page.reload();
     await retest.locator("h2").waitFor();
     assert.equal(await retest.locator("h2").textContent(), "Повторная проверка");
+    assert.equal(await retest.locator("h2 span").evaluate(node => getComputedStyle(node).color), "rgb(255, 255, 255)");
     assert.deepEqual(errors, []);
   });
 }

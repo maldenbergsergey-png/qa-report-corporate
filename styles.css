@@ -725,7 +725,9 @@ body.focus-mode-active .floating-help-button {
   display: grid;
   grid-template-columns: repeat(4, 32px);
   gap: 8px;
+  max-height: 50dvh;
   padding: 12px;
+  overflow: auto;
   border: 1px solid var(--line);
   border-radius: 6px;
   background: var(--surface);
@@ -743,6 +745,8 @@ body.focus-mode-active .floating-help-button {
   padding: 0;
   border-radius: 3px;
   background: var(--swatch);
+  box-shadow: inset 0 0 0 1px var(--line);
+  forced-color-adjust: none;
 }
 
 .toolbar-color-menu button:hover,
@@ -3379,7 +3383,7 @@ body.resizing-code * {
 :root[data-theme="dark"] .header-dropdown-trigger:hover,
 :root[data-theme="dark"] .header-dropdown.open .header-dropdown-trigger,
 :root[data-theme="dark"] .header-dropdown-item:hover,
-:root[data-theme="dark"] .editor-toolbar button:not(.ui-select-trigger):hover,
+:root[data-theme="dark"] .editor-toolbar button:not(.ui-select-trigger, [data-color]):hover,
 :root[data-theme="dark"] .editor-toolbar select:hover,
 :root[data-theme="dark"] .row-menu-button:hover,
 :root[data-theme="dark"] .floating-context-menu button:hover {
@@ -3391,14 +3395,14 @@ body.resizing-code * {
 :root[data-theme="graphite"] .header-dropdown-trigger:hover,
 :root[data-theme="graphite"] .header-dropdown.open .header-dropdown-trigger,
 :root[data-theme="graphite"] .header-dropdown-item:hover,
-:root[data-theme="graphite"] .editor-toolbar button:not(.ui-select-trigger):hover,
+:root[data-theme="graphite"] .editor-toolbar button:not(.ui-select-trigger, [data-color]):hover,
 :root[data-theme="graphite"] .editor-toolbar select:hover,
 :root[data-theme="graphite"] .row-menu-button:hover,
 :root[data-theme="graphite"] .floating-context-menu button:hover {
   background: #2b3037;
 }
 
-:root[data-theme="dark"] .editor-toolbar button:not(.ui-select-trigger):hover {
+:root[data-theme="dark"] .editor-toolbar button:not(.ui-select-trigger, [data-color]):hover {
   background-color: #2d3b50 !important;
 }
 
@@ -3419,7 +3423,7 @@ body.resizing-code * {
   background: #222e3f;
 }
 
-:root[data-theme="graphite"] .editor-toolbar button:not(.ui-select-trigger):hover {
+:root[data-theme="graphite"] .editor-toolbar button:not(.ui-select-trigger, [data-color]):hover {
   background-color: #2b3037 !important;
 }
 

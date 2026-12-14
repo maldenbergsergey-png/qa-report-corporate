@@ -73,6 +73,20 @@ async function main() {
     assert.equal(await themeMenu.locator(`[data-theme="${theme}"]`).getAttribute('aria-checked'), 'true');
     assert.equal(await themeToggle.evaluate(node => node === document.activeElement), true);
     assert.equal(await themeToggle.locator('use').getAttribute('href'), '#icon-sun');
+    await page.locator('#textColorInput').click();
+    const palette = page.getByRole('group', { name: 'Палитра цветов текста' });
+    const mint = palette.getByRole('button', { name: 'Мятный', exact: true });
+    const white = palette.getByRole('button', { name: 'Белый', exact: true });
+    assert.equal(await palette.getByRole('button').count(), 24);
+    assert.equal(await white.evaluate(button => getComputedStyle(button).backgroundColor), 'rgb(255, 255, 255)');
+    await mint.hover();
+    assert.deepEqual(await mint.evaluate(async button => {
+      await Promise.all(button.getAnimations().map(animation => animation.finished));
+      const style = getComputedStyle(button);
+      return [style.backgroundColor, style.outlineStyle];
+    }), ['rgb(87, 217, 163)', 'solid'], theme + ' keeps the swatch color on hover');
+    await page.keyboard.press('Escape');
+    assert.equal(await palette.isHidden(), true);
     await page.mouse.move(0, 0);
     await page.waitForFunction(() => getComputedStyle(document.getElementById('headerThemeToggle')).backgroundColor === 'rgba(0, 0, 0, 0)');
     await page.locator('#reportTitleButton').press('Enter');

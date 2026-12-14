@@ -71,3 +71,22 @@ test('handoff includes only selected content and escapes plain text in editor an
   assert.match(html, /download="demo.txt"/);
   assert.doesNotMatch(html, /<script>|Проверка a|local-only|private/);
 });
+
+test('retests apply to individual remarks by publication and round, with manual review of conflicts', () => {
+  const doc = fixture();
+  const report = { id: 'a'.repeat(32), workflow: { round: 2 }, sections: [{ rows: [
+    ...doc.remarks.map(item => ({ id: 'rm-' + item.id, status: 'Новое', cells: { check: { text: item.text } } })),
+    { id: 'rm-deleted', cells: { check: { text: 'Удалено' } } },
+  ] }] };
+  doc.remarks[0].text = 'Изменено';
+  doc.remarks[3].retests = [{ publication: report.id, round: 2 }];
+  doc.remarks[4].retests = [{ publication: 'b'.repeat(32), round: 2 }];
+  const results = ['OK', 'НЕ ПРОВЕРЕНО', 'НЕ ОК', 'OK', 'OK', 'OK'].map((status, i) =>
+    ({ status, rowId: 'rm-' + (i === 5 ? 'deleted' : i), sectionId: 'qa-remarks' }));
+  const { changes, skipped } = remarks.retestPlan(doc, report, results);
+  assert.deepEqual(skipped, ['Удалено']);
+  assert.deepEqual(changes.map(({ item, state, changed }) => [item.id, state, changed]), [
+    ['0', 'closed', true], ['2', 'sent', true], ['4', 'closed', true],
+  ]);
+  assert.equal(doc.remarks[4].state, 'new');
+});

@@ -1072,6 +1072,10 @@
               ${fields.custom.map(field => fieldEditor(field.id, field.title)).join("")}
             </div>
           </details>
+          ${item.retests?.length ? '<details class="rm-secondary"><summary>История ретеста ' + icon("chevron-down") + '</summary>' +
+            item.retests.slice().reverse().map(entry => '<p><strong>Ретест ' + entry.round + ' · ' + esc(entry.status) +
+              '</strong> · ' + esc(new Date(entry.finishedAt).toLocaleString("ru-RU")) + '<br>' + textMarkup(entry.comment) + '</p>').join("") +
+            '</details>' : ""}
           ${item.bundle ? button("bundle", "Сохранить и открыть подборку", "external", "ghost") : ""}
         </div>
         <p class="rm-error" role="alert"></p>
@@ -1176,8 +1180,9 @@
       $("rmPicked").textContent = "Выбрано " + rows.length + " из " + transfer.list.length;
       $("rmPreview").textContent = model.plain(rows) || "Выберите замечания для передачи";
       $("rmExplain").textContent = mode === "bug" ? "Откроется форма бага для первого замечания. Остальные можно оформить по очереди из подборки." :
+        mode === "tracker" && !transfer.tracker ? "Для отправки добавьте ссылку на задачу в чек-листе и снова откройте публикацию." :
         mode === "local" ? "В истории сохранится отдельный чек-лист только с выбранными замечаниями." :
-        "Подборка сохранится в истории. Подтвердите публикацию в следующем окне. Статусы в исходной ленте меняются вручную.";
+        "Выбор откроется в окне публикации этого чек-листа. Проверьте состав перед отправкой.";
       for (const b of dialog.querySelectorAll(".rm-bottom button")) b.disabled = !rows.length;
     }
     async function runTransfer(action) {
@@ -1207,8 +1212,12 @@
       const process = transfer;
       process.busy = true; dialog.querySelector('[data-rm="continue"]').disabled = true;
       try {
-        await host.prepare(ids, model.asSection(rows, uuid, fileMarkup), input("Способ передачи").value,
-          () => dialog.open && transfer === process);
+        const mode = input("Способ передачи").value;
+        const isCurrent = () => dialog.open && transfer === process;
+        if (mode === "link" || mode === "tracker") {
+          await host.publish(mode, { mode: "remarks", ids: [...ids], context: input("context").checked,
+            files: input("files").checked, assignee: input("owner").value.trim() }, isCurrent);
+        } else await host.prepare(ids, model.asSection(rows, uuid, fileMarkup), mode, isCurrent);
       } finally {
         process.busy = false;
         if (dialog.open && transfer === process) preview();
@@ -1422,5 +1431,73 @@
     return { sync, badge, open, close, fitFeed, withFiles, editorHistory,
       cancelVoice: voice.cancel, fillSettings: fieldSettings.fill, saveSettings: fieldSettings.save };
   }
-  root.QaRemarksUI = { init };
+  function publicationPicker(container, source, preset, change, additionsOnly = false) {
+    const refs = model.references(source, root.ChecklistNumbering, pointTitle);
+    const list = model.filter(source.remarks || [], refs);
+    const selected = new Set(preset?.ids || list.filter(item => item.state !== "closed").map(item => item.id));
+    const mode = preset?.mode || "checklist";
+    const tracker = container.id === "publishContent";
+    container.hidden = !list.length && !preset;
+    container.innerHTML = '<fieldset class="rm-scope-modes"><legend>Состав публикации</legend>' +
+      Object.entries(model.publicationLabels).map(([value, label]) =>
+        '<label><input type="radio" name="' + container.id + '" value="' + value + '"' +
+          (mode === value ? ' checked' : '') + '><span>' + label + '</span></label>').join("") +
+      '</fieldset><div class="rm-scope-settings"><p class="share-report-hint"></p>' +
+      '<details><summary>Выбрать замечания <strong></strong></summary>' +
+      '<div class="rm-scope-actions"><button type="button" value="all">Все</button><button type="button" value="new">Новые</button>' +
+      '<button type="button" value="none">Снять выбор</button></div><div class="rm-scope-list">' +
+      list.map(item => '<label><input type="checkbox" value="' + esc(item.id) + '"' + (selected.has(item.id) ? ' checked' : '') +
+        '><span>' + esc(item.text) + '<small>' + esc([states[item.state], severities[normalizeSeverity(item.severity)],
+          refs.get(item.ref)?.label || "Без привязки"].join(" · ")) + '</small></span></label>').join("") +
+      '</div></details><label><input type="checkbox" data-context' + ((preset?.context ?? tracker) ? " checked" : "") +
+      '>Названия проверок и разделов</label><label><input type="checkbox" data-files' + (preset?.files === false ? "" : " checked") +
+      '>Вложения замечаний</label>' + (preset?.assignee ? '<label>Исполнитель в тексте <input type="text" maxlength="150" value="' +
+        esc(preset.assignee) + '"></label>' : '') + '</div>';
+    const boxes = [...container.querySelectorAll(".rm-scope-list input")];
+    if (additionsOnly) {
+      container.querySelector("details").open = true;
+      boxes.forEach(box => { box.disabled = box.checked; });
+    }
+    const settings = container.querySelector(".rm-scope-settings");
+    const context = container.querySelector("[data-context]");
+    const read = () => {
+      const mode = container.querySelector("input[type=radio]:checked").value;
+      if (mode === "checklist") return null;
+      return { mode, ids: boxes.filter(box => box.checked).map(box => box.value), context: context.checked,
+        files: container.querySelector("[data-files]").checked, assignee: container.querySelector("input[type=text]")?.value.trim() || "" };
+    };
+    function render() {
+      const scope = read();
+      settings.hidden = !scope;
+      container.parentElement.dataset.content = scope?.mode || "checklist";
+      const types = container.parentElement.querySelector(".share-report-composition details:has(.share-report-attachments)");
+      if (types) types.querySelector(".share-report-setting-label").textContent = scope ? "Типы вложений" : "Вложения";
+      if (!scope) return;
+      settings.querySelector("strong").textContent = scope.ids.length + " из " + list.length;
+      settings.querySelector("p").textContent = !list.length ? "В исходной ленте больше нет замечаний." :
+        scope.mode === "both" ? (container.id === "shareContent" ? "Чек-лист для справки. Ответы и ретест доступны только у замечаний. " : "Замечания появятся отдельной таблицей. ") +
+          "Фильтры чек-листа не меняют выбор замечаний. У исключённых пунктов скроются названия." :
+          "Войдут только отмеченные замечания. Номера связанных пунктов сохранятся.";
+    }
+    let useDefaultContext = !preset;
+    container.onchange = event => {
+      if (event.target === context) useDefaultContext = false;
+      if (event.target.type === "radio" && useDefaultContext) context.checked = tracker || event.target.value === "both";
+      render(); change();
+    };
+    container.onclick = event => {
+      const button = event.target.closest("button");
+      if (!button) return;
+      boxes.forEach((box, index) => { box.checked = button.value === "all" || button.value === "new" && list[index].state === "new"; });
+      render(); change();
+    };
+    render();
+    return read;
+  }
+
+  function publicationSection(source, scope, visible) {
+    const refs = model.references(source, root.ChecklistNumbering, pointTitle);
+    return model.publicationSection(source, scope, refs, visible, evidence, richContent, fileMarkup);
+  }
+  root.QaRemarksUI = { init, publicationPicker, publicationSection };
 })(window);

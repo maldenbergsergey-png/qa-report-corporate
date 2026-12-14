@@ -46,6 +46,10 @@
         ref: refs.has(item.ref) ? item.ref : "", state: Object.hasOwn(states, clean(item.state)) ? item.state : "new",
         severity: normalizeSeverity(item.severity), createdAt: clean(item.createdAt), evidence: clean(item.evidence),
         ...(extra.length ? { extra } : {}),
+        ...(Array.isArray(item.retests) && { retests: item.retests.filter(entry =>
+          /^[a-f0-9]{32}$/.test(clean(entry?.publication)) && Number.isSafeInteger(entry.round) && entry.round > 0
+        ).map(entry => ({ publication: entry.publication, round: entry.round, status: clean(entry.status),
+          comment: clean(entry.comment), finishedAt: clean(entry.finishedAt) })) }),
         ...(!portable && clean(item.bundle) ? { bundle: item.bundle } : {}),
       });
     }
@@ -120,7 +124,7 @@
       ...fields.filter(field => field.visible),
       { text: ["Уровень — " + severities[normalizeSeverity(item.severity)], item.context,
         item.assignee && "Исполнитель — " + item.assignee].filter(Boolean).join("\n"), files: [] },
-    ].filter(part => part.text || part.files.length);
+    ].filter(part => part.text || part.files.length || item.rich?.has(part.id));
   }
   function plain(items) {
     return items.map((item, index) => (index + 1) + ". " +
@@ -151,7 +155,80 @@
           escape(file.name) + '</a>').join("")).join("\n\n") + '</li>').join("") + '</ol></html>';
   }
 
-  const api = { states, severities, defaultSeverity, normalizeSeverity, bugFields, fieldTexts, extraFields, isEvidenceField, escape, refKey, normalize, references, filter, selection, plain, asSection, html };
+  // A publication is a selection from the original board. Only explicit IDs
+  // are retained, so adding a private remark cannot change an existing link.
+  const publicationLabels = { checklist: "Чек-лист", remarks: "Замечания", both: "Чек-лист и замечания" };
+  function publicationLabel(scope) {
+    return publicationLabels[scope?.mode] || publicationLabels.checklist;
+  }
+  const publicationId = id => "rm-" + id;
+  function publicationSection(source, scope, refs, visible, readFiles, readContent, renderFile) {
+    const byId = new Map((source.remarks || []).map(item => [item.id, item]));
+    const items = scope.ids.map(id => byId.get(id)).filter(Boolean);
+    const context = new Map([...refs].filter(([key]) => !visible || visible.has(key)));
+    const values = selection(items, context, scope, readFiles, readContent);
+    return {
+      id: "qa-remarks", title: "Замечания",
+      columns: [["check", "Замечание"], ["details", "Описание"], ["severity", "Уровень"],
+        ["assignee", "Исполнитель"], ["context", "Привязка"]].map(([id, title]) => ({ id, title })),
+      rows: values.map((value, index) => {
+        const item = items[index];
+        const ref = context.get(item.ref);
+        const point = ref ? (ref.row ? "Пункт " : "Раздел ") + ref.number : "";
+        const details = parts({ ...value, text: "", context: "", assignee: "" }).filter(part => part.id)
+          .map(part => {
+            const rich = value.rich?.get(part.id);
+            return rich ? (part.label ? "<p><strong>" + escape(part.label) + "</strong></p>" : "") + rich
+              : escape(part.text).replace(/\r?\n/g, "<br>") + part.files.map(renderFile).join("");
+          }).join("<br><br>");
+        return { id: publicationId(item.id), number: String(index + 1), status: states[item.state] || states.new,
+          ...(visible?.has(item.ref) && { ref: item.ref }),
+          cells: { check: escape(value.text), details, severity: severities[value.severity],
+            assignee: escape(value.assignee), context: escape(value.context || point ||
+              (visible && item.ref && !visible.has(item.ref) ? "Вне выборки" : "")) } };
+      }),
+    };
+  }
+
+  function trackerTable(section) {
+    const hasAssignee = section.rows.some(row => row.cells.assignee);
+    const columns = [
+      { id: "context", title: "Пункт чек-листа" },
+      { id: "check", title: "Замечание" }, { id: "severity", title: "Уровень" },
+      ...(hasAssignee ? [{ id: "assignee", title: "Исполнитель" }] : []),
+    ];
+    const rows = section.rows.map(row => {
+      const { check, details, severity, assignee, context: label } = row.cells;
+      return { ...row, cells: {
+        context: label || "Без привязки",
+        check: details ? "<strong>" + check + "</strong><br>" + details : check,
+        severity, ...(hasAssignee && { assignee }),
+      } };
+    });
+    return { ...section, columns, rows, isRemark: true };
+  }
+
+  function retestPlan(source, report, results) {
+    const changes = [], skipped = [];
+    const items = new Map((source.remarks || []).map(item => [publicationId(item.id), item]));
+    const published = new Map(report.sections[0].rows.map(row => [row.id, row]));
+    for (const result of results) {
+      if (result.sectionId !== "qa-remarks" || !result.status || result.status === "НЕ ПРОВЕРЕНО") continue;
+      const row = published.get(result.rowId), item = items.get(result.rowId);
+      if (!row) continue;
+      if (!item) { skipped.push(row.cells.check.text); continue; }
+      if (item.retests?.some(entry => entry.publication === report.id && entry.round >= report.workflow.round)) continue;
+      const state = result.status === "OK" ? "closed" : "sent";
+      const entry = { publication: report.id, round: report.workflow.round, status: result.status,
+        comment: result.comment || "", finishedAt: report.workflow.finishedAt || "" };
+      const otherLink = item.retests?.some(previous => previous.publication !== report.id);
+      const edited = row.status !== states[item.state] || row.cells.check.text.trim() !== item.text.trim();
+      changes.push({ item, state, entry, changed: edited || Boolean(otherLink), otherLink });
+    }
+    return { changes, skipped };
+  }
+
+  const api = { publicationLabels, publicationLabel, publicationSection, trackerTable, retestPlan, states, severities, defaultSeverity, normalizeSeverity, bugFields, fieldTexts, extraFields, isEvidenceField, escape, refKey, normalize, references, filter, selection, plain, asSection, html };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.QaRemarks = api;
 })(typeof window === "undefined" ? globalThis : window);

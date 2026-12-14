@@ -70,7 +70,7 @@
       && ["string", "number"].includes(typeof value.id) && String(value.id) && issueIdentity(value.issueUrl)
       && (value.hash === "" || /^[a-f0-9]{64}$/.test(value.hash || "")))
       .map(value => ({ attachmentId: value.attachmentId, id: String(value.id), issueUrl: issueIdentity(value.issueUrl),
-        hash: value.hash, filename: String(value.filename || ""), content: sourceUrl(value.content, value.issueUrl) }));
+        hash: value.hash, ...(value.exactUrl === true && { exactUrl: true }), filename: String(value.filename || ""), content: sourceUrl(value.content, value.issueUrl) }));
   }
   function remember(value, changes) {
     const entries = new Map();
@@ -164,5 +164,19 @@
     value.intro=html(value.intro);
     for(const section of value.sections || [])for(const row of section.rows || [])for(const column of Object.keys(row.cells || {}))row.cells[column]=html(row.cells[column]);
   }
-  root.QaReportJiraReuse={issueIdentity,sourceUrl,attachmentKind,collect,digest,uniqueName,normalizeLinks,remember,plan,bindings,apply,applyRoot};
+  // Remark editors deliberately strip Jira attributes. Reapply the confirmed
+  // links only to the ephemeral export, never to the original rich text.
+  function applyPublicationLinks(section, source) {
+    const target = issueIdentity(source.issueUrl);
+    const links = new Map(normalizeLinks(source.jiraAttachmentLinks)
+      .filter(link => link.issueUrl === target).map(link => [link.attachmentId, link]));
+    if (!links.size) return;
+    const value = { sections: [section] };
+    const changes = collect(value).flatMap(asset => {
+      const link = links.get(asset.attachmentId);
+      return link ? [{ ...link, key: key(asset) }] : [];
+    });
+    if (changes.length) apply(value, changes);
+  }
+  root.QaReportJiraReuse={applyPublicationLinks,issueIdentity,sourceUrl,attachmentKind,collect,digest,uniqueName,normalizeLinks,remember,plan,bindings,apply,applyRoot};
 })(typeof window === "undefined" ? globalThis : window);

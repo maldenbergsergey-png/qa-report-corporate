@@ -486,8 +486,24 @@
     return row.status !== "НЕ ПРОВЕРЕНО" || bugs.length > 0 || entries.some(([, cell]) => cell.text || cell.attachments.length);
   }
 
+  // Only work items go through the answer/round machinery. Reference checks
+  // still use the same rich-text conversion and attachment manifest.
+  function sharedDocument(value, remarkScope) {
+    if (remarkScope?.mode === "remarks") return { intro: "", sections: [], environment: "", overallStatus: "", issueUrl: "" };
+    return documentFields(value);
+  }
+
+  function sharedRemarks(scope, build, sections) {
+    const visible = new Set();
+    for (const section of sections) {
+      visible.add(Remarks.refKey("section", section.id));
+      for (const row of section.rows) visible.add(Remarks.refKey("row", row.id));
+    }
+    return build(scope.mode === "both" ? visible : null);
+  }
+
   function inspectSharedSnapshot(value, options) {
-    const report = documentFields(value);
+    const report = sharedDocument(value, options.remarkScope);
     const attachments = [];
     const inspectPart = (html, position) => {
       const { attachments: files, ...part } = sharedPart(html, report.issueUrl, options);
@@ -511,14 +527,26 @@
       }
       if (rows.length) structure.push([section.id, options.sectionTitle(section), columns.map(column => [column.id, column.title, ...(column.type === "tags" ? ["tags"] : [])]), rows]);
     }
+    if (options.remarkScope) {
+      const included = structure.map(([id, , , rows]) => ({ id, rows: rows.map(([id]) => ({ id })) }));
+      const section = sharedRemarks(options.remarkScope, options.buildRemarks, included);
+      structure.push([section.id, section.rows.map(row => [row.id, row.ref])]);
+      for (const row of section.rows) {
+        statuses.push(row.status);
+        checks.push(Object.entries(row.cells).map(([id, html]) => {
+          const { attachments, ...part } = inspectPart(html, [row.id, id]);
+          return part;
+        }));
+      }
+    }
     return { metadata: [options.title, shareLink(shareUrl(report.issueUrl)), report.environment, report.overallStatus, ...(report.taskInfo ? [report.taskInfo] : [])],
       intro, structure, statuses, checks, attachments };
   }
 
   async function prepareSharedSnapshot(value, {
-    title, load, toText, toCode, rowNumbers, sectionTitle, includeImages, includeFiles, onProgress, onAttachment, signal, tagFilter, includeRow = () => true,
+    title, load, toText, toCode, rowNumbers, sectionTitle, remarkScope, buildRemarks, includeImages, includeFiles, onProgress, onAttachment, signal, tagFilter, includeRow = () => true,
   }) {
-    const report = documentFields(value);
+    const report = sharedDocument(value, remarkScope);
     const maximumFile = 50 * 1024 * 1024;
     const maximumTotal = 90 * 1024 * 1024;
     const files = new Map();
@@ -580,7 +608,21 @@
       }
       if (rows.length) sections.push({ id: section.id, title: sectionTitle(section), columns, rows });
     }
-    if (!sections.length) fail("В публикации должен остаться хотя бы один заполненный пункт.");
+    if (!sections.length && remarkScope?.mode !== "remarks") fail("В публикации должен остаться хотя бы один заполненный пункт.");
+    if (remarkScope) {
+      const section = sharedRemarks(remarkScope, buildRemarks, sections);
+      if (!section.rows.length || section.rows.length !== remarkScope.ids.length) fail("Список замечаний изменился. Проверьте состав публикации.");
+      const columns = section.columns.map(({ id, title }) => ({ id, label: title }));
+      const rows = [];
+      for (const row of section.rows) {
+        const cells = {};
+        for (const column of columns) cells[column.id] = await preparePart(row.cells[column.id]);
+        rows.push({ ...row, cells, bugs: [] });
+      }
+      return { snapshot: { title, publicationKind: "remarks", sections: [{ ...section, columns, rows }],
+        ...(sections.length && { referenceSections: sections }), intro, environment: report.environment, overallStatus: report.overallStatus,
+        issueUrl: shareLink(shareUrl(report.issueUrl)), ...(report.taskInfo && { taskInfo: report.taskInfo }) }, files: [...files.values()] };
+    }
     return { snapshot: { title, issueUrl: shareLink(shareUrl(report.issueUrl)), ...(report.taskInfo ? { taskInfo: report.taskInfo } : {}), environment: report.environment,
       overallStatus: report.overallStatus, intro, sections }, files: [...files.values()] };
   }

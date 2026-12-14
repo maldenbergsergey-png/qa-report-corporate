@@ -1992,10 +1992,10 @@ function validateReportMetadata() {
   return false;
 }
 
-async function validateReportPublication() {
+async function validateReportPublication(requireChecklist = true) {
   const message = reportMetadataError(elements.issueUrl);
   setReportMetadataError(elements.issueUrl, message);
-  if (!message) return validateReportMetadata();
+  if (!message) return !requireChecklist || validateReportMetadata();
   environmentPicker.close();
   const previousFocus = document.activeElement;
   const edit = await askConfirmation(
@@ -4484,10 +4484,10 @@ function generateMarkup(options = {}) {
   const intro = htmlToWiki(source.intro, options);
   if (intro) blocks.push(intro);
 
-  sectionsForPublication(sectionIds, source, statuses, options.tagFilter, options.excludedRows).forEach((section) => {
+  (options.publicationSections || sectionsForPublication(sectionIds, source, statuses, options.tagFilter, options.excludedRows)).forEach((section) => {
     const rows = section.rows.filter(hasRowContent);
     if (!rows.length) return;
-    const lines = [`h2. ${escapeWikiNotEquals(publicationText(ChecklistNumbering.sectionTitle(source, section)))}`];
+    const lines = [`h2. ${escapeWikiNotEquals(publicationText(section.isRemark ? section.title : ChecklistNumbering.sectionTitle(source, section)))}`];
     lines.push(
       `||${["Номер", ...section.columns.map((column) => escapeWikiNotEquals(publicationText(column.title || "Без названия"))), "Статус"].join("||")}||`,
     );
@@ -4500,8 +4500,8 @@ function generateMarkup(options = {}) {
         const retestHistory = forPublication && window.QaReportRetest.isHistoryColumn(column);
         return jiraCell(value, retestHistory ? { ...options, retestHistory } : options);
       });
-      const status = `{color:${STATUS_META[row.status].jiraColor}}*${row.status}*{color}`;
-      lines.push(`|${[jiraCell(escapeHtml(rowNumbers.get(row.id)), {forPublication}), ...values, status].join("|")}|`);
+      const status = `{color:${STATUS_META[row.status]?.jiraColor || "#505f79"}}*${row.status}*{color}`;
+      lines.push(`|${[jiraCell(escapeHtml(section.isRemark ? row.number : rowNumbers.get(row.id)), {forPublication}), ...values, status].join("|")}|`);
     });
     blocks.push(lines.join("\n"));
   });
@@ -4519,9 +4519,9 @@ function generateVisualPreview(sourceDraft = draft, compareDraft = null, options
   const oppositeDraft = compareDraft ? normalizeDraft(compareDraft) : null;
   const oppositeSections = byId(oppositeDraft?.sections || []);
   const wrapper = document.createElement("div");
-  const heading = jiraReportHeading(previewDraft).map(({ text, color }) =>
+  const heading = jiraReportHeading(options.remarkScope?.mode === "remarks" ? {} : previewDraft).map(({ text, color }) =>
     `<strong${color ? ` style="color:${color}"` : ""}>${escapeHtml(text)}</strong>`);
-  wrapper.innerHTML = `<h1>Отчёт о тестировании</h1>${heading.length ? `<p>${heading.join("<br>")}</p>` : ""}`;
+  wrapper.innerHTML = options.remarkScope?.mode === "remarks" ? "" : `<h1>Отчёт о тестировании</h1>${heading.length ? `<p>${heading.join("<br>")}</p>` : ""}`;
   if (htmlToText(previewDraft.intro) || /<img|<pre/i.test(previewDraft.intro)) {
     const intro = document.createElement("div");
     intro.className =
@@ -4531,7 +4531,7 @@ function generateVisualPreview(sourceDraft = draft, compareDraft = null, options
     intro.innerHTML = previewEditorHtml(previewDraft.intro);
     wrapper.append(intro);
   }
-  sectionsForPublication(options.sectionIds, previewDraft, options.statuses, options.tagFilter, options.excludedRows).forEach((section) => {
+  (options.publicationSections || sectionsForPublication(options.sectionIds, previewDraft, options.statuses, options.tagFilter, options.excludedRows)).forEach((section) => {
     const oppositeSection = oppositeSections.get(section.id);
     const sectionOnlyHere = Boolean(oppositeDraft && !oppositeSection);
     const oppositeColumns = byId(oppositeSection?.columns || []);
@@ -4539,7 +4539,7 @@ function generateVisualPreview(sourceDraft = draft, compareDraft = null, options
     const rows = section.rows.filter(hasRowContent);
     if (!rows.length && !sectionOnlyHere) return;
     const heading = document.createElement("h2");
-    heading.textContent = ChecklistNumbering.sectionTitle(previewDraft, section);
+    heading.textContent = section.isRemark ? section.title : ChecklistNumbering.sectionTitle(previewDraft, section);
     if (sectionOnlyHere || (oppositeSection && (section.title || "") !== (oppositeSection.title || ""))) {
       heading.className = "version-diff-changed";
     }
@@ -4559,7 +4559,7 @@ function generateVisualPreview(sourceDraft = draft, compareDraft = null, options
       const oppositeRow = oppositeRows.get(row.id);
       const rowOnlyHere = Boolean(oppositeDraft && !oppositeRow);
       if (sectionOnlyHere || rowOnlyHere) tr.classList.add("version-diff-row");
-      tr.innerHTML = `<td>${escapeHtml(rowNumbers.get(row.id))}</td>${section.columns
+      tr.innerHTML = `<td>${escapeHtml(section.isRemark ? row.number : rowNumbers.get(row.id))}</td>${section.columns
         .map((column) => {
           const oppositeColumn = oppositeColumns.get(column.id);
           const columnOnlyHere = Boolean(oppositeDraft && !oppositeColumn);
@@ -5210,8 +5210,8 @@ async function uploadPendingImages(settings, issue, options = {}) {
   const summary = document.getElementById("publishAttachmentSummary"); summary.hidden = true;
   if (!includeImages && !includeFiles) return [];
   const reuse = window.QaReportJiraReuse;
-  const source = options.includeRetestColumns ? draft : window.QaReportRetest.withoutServiceColumns(draft);
-  const publication = { ...source, sections: sectionsForPublication(sectionIds, source, statuses, tagFilter, options.excludedRows) };
+  const { source, publicationSections } = trackerComposition(options, draft);
+  const publication = { ...source, sections: publicationSections };
   const assets = reuse.collect(publication).filter((asset) => asset.source.kind === "image" ? includeImages : includeFiles);
   if (!assets.length) return [];
   setPublishProgress({ step: "prepare", percent: 10, status: "Проверяем вложения в Jira…" });
@@ -5336,6 +5336,7 @@ async function publishCommentWithFallback(settings, issue, comment, signal, onPu
   }
 }
 
+let readTrackerRemarks;
 function updatePublishScopeState() {
   const checkboxes = [...elements.publishScopeList.querySelectorAll("input[type='checkbox']")];
   const selectedCount = checkboxes.filter((checkbox) => checkbox.checked).length;
@@ -5359,11 +5360,16 @@ function updatePublishScopeState() {
   const sections = sectionsForPublication(checkboxes.filter(input => input.checked).map(input => input.value), source, selectedStatuses, tagScopes.publish, excludedRows);
   const rowCount = sections.reduce((sum, section) => sum + section.rows.length, 0);
   elements.publishScopeSummary.textContent = `К отправке: разделов — ${sections.length}, строк — ${rowCount}`;
-  elements.acceptPublishScopeButton.disabled = rowCount === 0;
+  const remarks = readTrackerRemarks?.();
+  if (remarks) elements.publishScopeSummary.textContent = (remarks.mode === "both" ? "Пунктов: " + rowCount + " · " : "") +
+    "Замечаний: " + remarks.ids.length;
+  elements.acceptPublishScopeButton.disabled = (remarks?.mode !== "remarks" && !rowCount) || (remarks && !remarks.ids.length);
 }
 
-function askPublishScope(link = null) {
+function askPublishScope(link = null, preset = null) {
   if (publishScopeResolver) return Promise.resolve(null);
+  readTrackerRemarks = window.QaRemarksUI.publicationPicker(document.getElementById("publishContent"), draft,
+    preset || link?.remarkScope, updatePublishScopeState);
   const hasRetestColumns = draft.sections.some(section => section.columns.some(window.QaReportRetest.serviceColumn));
   document.getElementById("publishRetestColumns").hidden = !hasRetestColumns;
   document.getElementById("publishIncludeRetest").checked = hasRetestColumns && link?.includeRetestColumns === true;
@@ -5411,9 +5417,11 @@ function askPublishScope(link = null) {
   elements.publishScopeModal.hidden = false;
   syncBodyModalOverflow();
   elements.publishScopeModal.querySelector(".publish-scope-body").scrollTop = 0;
-  document.getElementById("publishStatusSelectAll").focus({ preventScroll: true });
+  (document.querySelector("#publishContent:not([hidden]) input:checked") ||
+    document.getElementById("publishStatusSelectAll")).focus({ preventScroll: true });
+  const reportId = draft.reportId;
   return new Promise((resolve) => {
-    publishScopeResolver = resolve;
+    publishScopeResolver = scope => resolve(scope && { ...scope, reportId });
   });
 }
 
@@ -5433,7 +5441,7 @@ function resolvePublishScope(accepted) {
   elements.publishScopeModal.hidden = true;
   syncBodyModalOverflow();
   resolve(accepted ? {
-    sectionIds,
+    remarkScope: readTrackerRemarks(), sectionIds,
     statuses: new Set([...document.querySelectorAll('#publishStatusList input:checked')].map((input) => input.value)),
     tagFilter: window.QaReportTags.scope(tagScopes.publish),
     excludedRows,
@@ -5529,9 +5537,38 @@ function historyPublication(report) {
   return api.normalize(value, report.id);
 }
 
+function validateTrackerSelection(scope) {
+  const ids = new Set(draft.remarks?.map(item => item.id));
+  const selected = scope.remarkScope?.ids;
+  if (scope.reportId !== draft.reportId || (selected && (!selected.length || selected.some(id => !ids.has(id))))) {
+    throw new Error("Чек-лист изменился. Проверьте состав публикации.");
+  }
+}
+
+function trackerComposition(scope, draftValue) {
+  const remarks = scope.remarkScope;
+  const only = remarks?.mode === "remarks";
+  let source = scope.includeRetestColumns ? draftValue : window.QaReportRetest.withoutServiceColumns(draftValue);
+  if (only) source = { ...source, intro: "", environment: "", overallStatus: "" };
+  const publicationSections = only ? [] : [...sectionsForPublication(scope.sectionIds, source, scope.statuses, scope.tagFilter, scope.excludedRows)];
+  if (remarks) {
+    const visible = new Set();
+    for (const section of publicationSections) {
+      for (const row of section.rows.filter(hasRowContent)) {
+        visible.add("section:" + section.id);
+        visible.add("row:" + row.id);
+      }
+    }
+    const section = window.QaRemarks.trackerTable(
+      window.QaRemarksUI.publicationSection(source, remarks, only ? null : visible));
+    window.QaReportJiraReuse.applyPublicationLinks(section, source);
+    publicationSections.push(section);
+  }
+  return { source, publicationSections };
+}
+
 function trackerPublicationBody(format, scope, source = draft) {
-  if (!scope.includeRetestColumns) source = window.QaReportRetest.withoutServiceColumns(source);
-  const options = { ...scope, source, forPublication: true };
+  const options = { ...scope, ...trackerComposition(scope, source), forPublication: true };
 
   return generateMarkup(options);
 }
@@ -5542,7 +5579,8 @@ function publicationSnapshot(parts) {
 }
 
 function trackerPublicationSnapshot(scope, body, source = draft) {
-  if (!scope.includeRetestColumns) source = window.QaReportRetest.withoutServiceColumns(source);
+  const composition = trackerComposition(scope, source);
+  source = composition.source;
   const attachments = [];
   const content = html => {
     if (!/<(?:a\b|figure\b|img\b|video\b|audio\b|[^>]+class=["'][^"']*(?:cell-file|jira-))/i.test(html)) return html;
@@ -5562,14 +5600,14 @@ function trackerPublicationSnapshot(scope, body, source = draft) {
     return template.innerHTML;
   };
   const numbers = ChecklistNumbering.rowNumbers(source);
-  const sections = sectionsForPublication(scope.sectionIds, source, scope.statuses, scope.tagFilter, scope.excludedRows)
+  const sections = composition.publicationSections
     .map(section => ({ ...section, rows: section.rows.filter(hasRowContent) })).filter(section => section.rows.length);
   return publicationSnapshot({
     body,
     metadata: [source.environment, source.overallStatus],
     intro: content(source.intro),
-    structure: sections.map(section => [ChecklistNumbering.sectionTitle(source, section),
-      section.columns.map(column => column.title), section.rows.map(row => [row.id, numbers.get(row.id)])]),
+    structure: sections.map(section => [section.isRemark ? section.title : ChecklistNumbering.sectionTitle(source, section),
+      section.columns.map(column => column.title), section.rows.map(row => [row.id, section.isRemark ? row.number : numbers.get(row.id)])]),
     statuses: sections.flatMap(section => section.rows.map(row => row.status)),
     checks: sections.flatMap(section => section.rows.map(row => section.columns.map(column => content(row.cells[column.id] || "")))),
     attachments,
@@ -5670,6 +5708,7 @@ function renderPublicationState() {
   const link = currentJiraPublication();
   const target = publicationTrackerTarget();
   const state = trackerPublicationState(link, target);
+  if (link?.remarkScope) state.details = [window.QaRemarks.publicationLabel(link.remarkScope), ...(state.details || [])];
   const channel = document.getElementById("trackerPublication");
   const provider = target?.provider === "eva" ? "EVA" : target ? "Jira" : "В задачу";
   channel.querySelector(".publication-channel-name").textContent = provider;
@@ -5791,13 +5830,13 @@ async function updateLinkedJiraComments(settings, issue, comment, link, signal, 
   return results;
 }
 
-async function publishToJira(mode = "auto") {
+async function publishToJira(mode = "auto", preset = null) {
   if (publishInProgress) return;
   publishInProgress = true;
   try {
     closeHeaderDropdowns();
     collectDocumentFields();
-    if (!await validateReportPublication()) return;
+    if (!await validateReportPublication(!draft.remarks?.length)) return;
     const linked = mode === "new" ? null : currentJiraPublication();
     const actionLabel = linked ? "Обновить" : "Опубликовать";
     if (mode === "new" && currentJiraPublication() && !await askConfirmation("В Jira появится новый комментарий. Прежний останется в задаче, а этот отчёт будет связан с новым.", { title: "Создать новую публикацию?", confirmText: "Создать новую публикацию" })) return;
@@ -5805,10 +5844,11 @@ async function publishToJira(mode = "auto") {
     document.getElementById("publishScopeTitle").textContent = linked ? "Что обновить в Jira" : "Что опубликовать";
     elements.acceptPublishScopeButton.textContent = actionLabel;
     document.getElementById("publishProgressTitle").textContent = linked ? "Обновление отчёта в Jira" : "Публикация отчёта";
-    const scope = await askPublishScope(linked);
+    const scope = await askPublishScope(linked, preset);
     if (!scope) return;
     collectDocumentFields();
-    if (!await validateReportPublication()) return;
+    validateTrackerSelection(scope);
+    if (!await validateReportPublication(scope.remarkScope?.mode !== "remarks")) return;
     const { sectionIds, statuses } = scope;
     const issue = parseIssueUrl(draft.issueUrl);
     if (linked && !window.QaReportJiraPublication.matching(linked, draft.reportId, issue.issueUrl)) throw new Error("Задача изменилась. Повторите публикацию для выбранной задачи.");
@@ -5838,7 +5878,7 @@ async function publishToJira(mode = "auto") {
     const context = { reportId: publicationReportId, issueUrl: issue.issueUrl, format: comment.format,
       contentSnapshot: trackerPublicationSnapshot(scope, comment.body),
       sectionIds: [...(sectionIds || draft.sections.map(section => section.id))],
-      statuses: [...(statuses || Object.keys(STATUS_META))], tagFilter: scope.tagFilter, excludedRows: scope.excludedRows, includeRetestColumns: scope.includeRetestColumns,
+      statuses: [...(statuses || Object.keys(STATUS_META))], tagFilter: scope.tagFilter, excludedRows: scope.excludedRows, includeRetestColumns: scope.includeRetestColumns, remarkScope: scope.remarkScope,
       ...window.QaReportJiraPublication.attachmentOptions(scope), firstPublishedAt: linked?.firstPublishedAt || "" };
     const successfulParts = [];
     const results = linked ? await updateLinkedJiraComments(settings, issue, comment, linked, publishAbortController.signal, context)
@@ -9228,7 +9268,10 @@ function publicationAttachmentSummary(images, files) {
     : images ? "Только изображения" : files ? "Только другие файлы" : "Без вложений";
 }
 
-function setSharedOptions(publication) {
+function setSharedOptions(publication, preset = publication?.remarkScope) {
+  shareReportContext.readRemarks = window.QaRemarksUI.publicationPicker(
+    document.getElementById("shareContent"), draft, preset, updateSharedTagCount,
+    Boolean(publication?.remarkScope && isShareRetestUpdate(shareReportContext, publication)));
   const { includeImages, includeFiles } = window.QaReportJiraPublication.attachmentOptions(publication);
   shareReport.TagSettings.open = false;
   shareReport.AttachmentSettings.open = false;
@@ -9282,8 +9325,14 @@ function updateSharedTagCount() {
     const content = row.status !== "НЕ ПРОВЕРЕНО" || row.bugs?.length || section.columns.some(column => (scope.showTags || column.type !== "tags") && (htmlToSpreadsheetText(row.cells[column.id] || "") || /<img|cell-file|jira-image|jira-file/i.test(row.cells[column.id] || "")));
     if (content && window.QaReportTags.matches(row, scope) && !excluded.has(JSON.stringify([section.id, row.id]))) count++;
   }
-  sharedTagCount.textContent = `К публикации: ${count} из ${total} пунктов`;
-  if (shareReportContext) { shareReportContext.tagRowCount = count; updateShareReportControls(); }
+  const remarks = shareReportContext?.readRemarks?.();
+  const only = remarks?.mode === "remarks";
+  sharedTagCount.textContent = only ? "Замечаний: " + remarks.ids.length
+    : "К публикации: " + count + " из " + total + " пунктов" + (remarks ? " · Замечаний: " + remarks.ids.length : "");
+  if (shareReportContext) {
+    shareReportContext.emptySelection = (!only && !count) || (remarks && !remarks.ids.length);
+    updateShareReportControls();
+  }
 }
 
 function renderSharedExclusions(excludedRows = []) {
@@ -9404,7 +9453,10 @@ function sharedPublications(reportId, { includeRevoked = false } = {}) {
       if (!key?.startsWith(prefix) || !/^[a-f0-9]{32}$/.test(key.slice(prefix.length))) continue;
       try {
         const value = JSON.parse(localStorage.getItem(key));
-        if (validSharedPublication(value)) list.set(key, value);
+        if (validSharedPublication(value)) {
+          if (value.remarkScope) value.remarkScope = window.QaReportJiraPublication.remarkScope(value.remarkScope);
+          list.set(key, value);
+        }
       } catch {}
     }
   } catch {}
@@ -9444,7 +9496,8 @@ function publishedPointId(sectionId, rowId) {
 }
 
 function publishedPointIds(snapshot) {
-  return snapshot.sections.flatMap(section => section.rows.map(row => publishedPointId(section.id, row.id)));
+  const checks = snapshot.publicationKind === "remarks" ? snapshot.referenceSections || [] : snapshot.sections;
+  return checks.flatMap(section => section.rows.map(row => publishedPointId(section.id, row.id)));
 }
 
 function resetPublishedEditGuard() {
@@ -9736,9 +9789,11 @@ document.addEventListener("visibilitychange", refreshRetestEntries);
 function sharedSnapshotOptions(source, scope) {
   const excluded = new Set(sharedExcludedRows(scope).map(row => JSON.stringify([row.sectionId, row.rowId])));
   return {
+    remarkScope: scope.remarkScope,
+    buildRemarks: visible => window.QaRemarksUI.publicationSection(source, scope.remarkScope, visible),
     tagFilter: scope.tagFilter,
     includeRow: (section, row) => !excluded.has(JSON.stringify([section.id, row.id])) && window.QaReportTags.matches(row, scope.tagFilter ?? window.QaReportTags.editorScope),
-    title: window.QaReportTaskContext.label(window.QaReportTaskContext.forReport(source)) || issueKeyFromUrl(source.issueUrl) || "Отчёт о тестировании",
+    title: scope.remarkScope?.mode === "remarks" ? "Замечания" : window.QaReportTaskContext.label(window.QaReportTaskContext.forReport(source)) || issueKeyFromUrl(source.issueUrl) || "Отчёт о тестировании",
     toText: htmlToSpreadsheetText,
     toCode: node => extractCodeText(node, { preserveWhitespace: true }),
     rowNumbers: ChecklistNumbering.rowNumbers(source),
@@ -9833,7 +9888,8 @@ async function buildSharedChecklist(report, handoff) {
     const status = window.QaReportView.statusKey(value);
     return Object.hasOwn(STATUS_META, status) ? status : fallback;
   };
-  const sections = report.sections.map(section => {
+  const remarks = report.publicationKind === "remarks";
+  const sections = (remarks ? report.referenceSections || [] : report.sections).map(section => {
     const numberedTitle = /^(\d+(?:\.\d+)*)\. (.+)$/.exec(section.title);
     const columns = section.columns.map(({ id, label, type }) => ({ id, title: label, ...(type === "tags" && { type }) }));
     return {
@@ -9848,10 +9904,21 @@ async function buildSharedChecklist(report, handoff) {
       })),
     };
   });
+  const copiedRemarks = remarks && report.sections[0].rows.map(row => {
+    const { check, details, severity, assignee, context } = row.cells;
+    const label = !row.ref && context.text ? context.text : "";
+    const body = sharedCopyContent(details, files) + (label ? "<p>" + escapeHtml(label) + "</p>" : "");
+    const keyFor = (choices, value) => Object.keys(choices).find(key => choices[key] === value);
+    return { id: row.id.slice(3), ref: row.ref || "", text: check.text,
+      details: [details.text, label].filter(Boolean).join("\n"), assignee: assignee.text,
+      severity: keyFor(window.QaRemarks.severities, severity.text), state: keyFor(window.QaRemarks.states, row.status),
+      evidence: '<div data-remark-field="details" data-remark-content>' + body + '</div>', createdAt: report.createdAt };
+  });
   return createBlankChecklist({
+    ...(copiedRemarks && { remarks: copiedRemarks }),
     issueUrl: report.issueUrl, taskInfo: report.taskInfo, reportTitle: report.title, environment: report.environment,
     overallStatus: snapshotStatus(report.overallStatus, ""), intro: sharedCopyContent(report.intro, files),
-    numberingMode: "manual", sectionNumberingMode: "manual", sections,
+    ...(sections.length && { numberingMode: "manual", sectionNumberingMode: "manual", sections }),
     revision: 1, updatedAt: new Date().toISOString(), lastSavedBy: tabId, lastSavedClientId: reportClientId,
   });
 }
@@ -9885,11 +9952,14 @@ async function saveSharedChecklist(report, handoff, { missingSource = false, ret
     if (report.workflow?.archived) sessionStorage.setItem("qa-retest-view:" + handoff.id, String(handoff.round));
     location.replace(sharedReportUrl(handoff.id, handoff.token));
   };
-  const title = missingSource ? "Восстановить чек-лист?" : "Скопировать чек-лист?";
+  const remarks = report.publicationKind === "remarks";
+  const title = remarks ? "Скопировать замечания в редактор?" : missingSource ? "Восстановить чек-лист?" : "Скопировать чек-лист?";
   const detail = missingSource ? "Исходный чек-лист в этом браузере не найден. " : "";
-  const results = retest ? " Результаты и история ретеста тоже перенесутся." : "";
+  const results = !retest ? "" : remarks ? " Перед переносом результатов проверьте статусы замечаний." : " Результаты и история ретеста тоже перенесутся.";
   const confirmText = retest ? "Восстановить и перенести" : missingSource ? "Восстановить" : "Создать копию";
-  if (!await askConfirmation(detail + "В редакторе появится новая локальная копия с пунктами и вложениями из публикации." + results,
+  const description = remarks ? "В новой локальной копии замечания откроются в ленте. В копию попадёт только опубликованная часть отчёта."
+    : "В редакторе появится новая локальная копия с пунктами и вложениями из публикации.";
+  if (!await askConfirmation(detail + description + results,
     { title, confirmText })) {
     returnToReport();
     return;
@@ -9899,7 +9969,11 @@ async function saveSharedChecklist(report, handoff, { missingSource = false, ret
     const openedReportId = draft.reportId;
     const copy = await buildSharedChecklist(report, handoff);
     let affectedSections;
-    if (retest) {
+    if (retest && remarks) {
+      const changes = await confirmRemarkRetest(copy, report);
+      if (!changes) return;
+      applyRemarkRetest(changes);
+    } else if (retest) {
       const plan = window.QaReportRetest.planMerge(copy, report);
       const renderComment = await prepareRetestComments(plan.changes, handoff);
       window.QaReportRetest.applyMerge(plan, report, textToEditorHtml, sharedPublicationDate, renderComment);
@@ -9920,6 +9994,11 @@ async function saveSharedChecklist(report, handoff, { missingSource = false, ret
     }
     applyDraftLocally(copy);
     try { localStorage.setItem(DRAFT_LOCATION_KEY, JSON.stringify(draftSaveMetadata(copy))); } catch {}
+    if (remarks) {
+      remarksUI.open(document.getElementById("remarksShortcut"));
+      showToast("Копия замечаний открыта в редакторе.");
+      return;
+    }
     if (affectedSections?.size) revealRetestHistory(affectedSections);
     showToast(retest ? "Чек-лист восстановлен. Результаты ретеста перенесены." :
       missingSource ? "Чек-лист восстановлен из публикации." : "Копия чек-листа открыта в редакторе.");
@@ -10079,6 +10158,47 @@ function buildRetestTransferSummary(preview, statusCount) {
   return summary;
 }
 
+async function confirmRemarkRetest(source, report) {
+  // Handed-off results belong to earlier rounds and must not overwrite another link's retest.
+  const { changes, skipped } = window.QaRemarks.retestPlan(source, report, report.workflow.results);
+  if (!changes.length) {
+    showToast(skipped.length ? "В ленте нет замечаний с этими результатами." : "Новых результатов для переноса нет.");
+    return [];
+  }
+  const summary = document.createElement("div");
+  summary.className = "retest-transfer-summary";
+  const description = document.createElement("p");
+  description.textContent = "Выберите замечания для обновления. Результат и комментарий тестировщика сохранятся в карточке. Статусы проверок останутся прежними.";
+  summary.append(description);
+  const controls = changes.map(({ item, state, entry, changed, otherLink }) => {
+    const label = document.createElement("label");
+    label.className = "publish-scope-option";
+    const box = document.createElement("input");
+    box.type = "checkbox";
+    box.checked = !changed;
+    const text = document.createElement("span");
+    text.textContent = item.text + " · " + entry.status + " · " + window.QaRemarks.states[item.state] +
+      " → " + window.QaRemarks.states[state] + (otherLink ? " (есть результат по другой ссылке)" : changed ? " (изменено после публикации)" : "");
+    label.append(box, text);
+    summary.append(label);
+    return box;
+  });
+  if (skipped.length) {
+    const note = document.createElement("p");
+    note.textContent = "Нет в исходной ленте — " + skipped.join(", ");
+    summary.append(note);
+  }
+  if (!await askConfirmation(summary, { title: "Результаты ретеста замечаний", confirmText: "Перенести выбранные", focusTitle: true })) return null;
+  return changes.filter((change, index) => controls[index].checked);
+}
+
+function applyRemarkRetest(changes) {
+  for (const { item, state, entry } of changes) {
+    item.state = state;
+    (item.retests ||= []).push(entry);
+  }
+}
+
 async function importCompletedRetest(localSourceOpened = false) {
   if (!/^[a-f0-9]{32}$/.test(incomingRetestId)) return;
   let transfer;
@@ -10114,6 +10234,22 @@ async function importCompletedRetest(localSourceOpened = false) {
     }
     await checkStoredDraftFreshness();
     flushDraftFromDom();
+    if (report.publicationKind === "remarks") {
+      const before = serializeDraft(), revision = draft.revision;
+      const changes = await confirmRemarkRetest(draft, report);
+      if (!changes?.length) return;
+      await checkStoredDraftFreshness();
+      if (!sourceMatches() || draft.revision !== revision || serializeDraft() !== before) {
+        throw new Error("Чек-лист изменился. Откройте перенос ещё раз из отчёта по ссылке.");
+      }
+      const byId = new Map(draft.remarks.map(item => [item.id, item]));
+      commitSelectionMutation(() => applyRemarkRetest(changes.map(change => ({ ...change, item: byId.get(change.item.id) }))),
+        undefined, { publishedChangeConfirmed: true });
+      await draftWriteQueue;
+      remarksUI.open(document.getElementById("remarksShortcut"));
+      showToast("Обновлено замечаний: " + changes.length);
+      return;
+    }
     const plan = () => window.QaReportRetest.planMerge(draft, report, retestFingerprint);
     const preview = plan();
     if (!preview.changes.length) {
@@ -10175,7 +10311,7 @@ function sharePublicationState(publication, reportId = draft.reportId, { checkPe
   const unknown = { state: "unknown", label: "Не удалось сравнить версии" };
   const before = window.QaReportJiraPublication.normalizeContent(publication.contentSnapshot);
   if (!before || reportId !== source.reportId) return unknown;
-  const scope = { ...window.QaReportJiraPublication.attachmentOptions(publication), tagFilter: publication.tagFilter, excludedRows: sharedExcludedRows(publication) };
+  const scope = { ...window.QaReportJiraPublication.attachmentOptions(publication), remarkScope: publication.remarkScope, tagFilter: publication.tagFilter, excludedRows: sharedExcludedRows(publication) };
   const key = JSON.stringify([localEditGeneration, scope]);
   if (sharedContentCheck?.source !== source || sharedContentCheck?.key !== key) {
     let snapshot;
@@ -10195,6 +10331,7 @@ function sharePublicationState(publication, reportId = draft.reportId, { checkPe
 function renderSharePublicationState() {
   const [publication] = sharedPublications(draft.reportId);
   const state = sharePublicationState(publication);
+  if (publication?.remarkScope) state.details = [window.QaRemarks.publicationLabel(publication.remarkScope), ...(state.details || [])];
   const icons = { fresh: "send", dirty: "upload", partial: "history", busy: "upload" };
   renderPublicationChannel(document.getElementById("linkPublication"), state, icons[state.state], Boolean(publication));
   const openLink = document.getElementById("shareReportOpenLink");
@@ -10236,6 +10373,11 @@ function renderSharedAuthor(context, publication) {
       .then(({ email, phase, round }) => {
         if (round) context.publicationRounds.set(id, round);
         if (phase) context.publicationPhases.set(id, phase);
+        // The author endpoint can respond after the editor has already opened a direct update.
+        if (shareReportContext === context && context.latest?.id === id && publication.remarkScope &&
+            isShareRetestUpdate(context) && context.editingSnapshot === "update" && !shareReportBusy) {
+          editSharedSnapshot("update");
+        }
         if (shareReportContext === context && context.latest?.id === id && phase === "finished" && context.editingSnapshot === "update" && !shareReportBusy) {
           context.editingSnapshot = "";
           setShareReportStatus();
@@ -10268,16 +10410,19 @@ function sharedJiraComment(report, url) {
   const counts = new Map([...statuses.keys()].map(status => [status, 0]));
   for (const section of report.sections) {
     for (const row of section.rows) {
-      const status = statusKey(row.status) || "Статус не указан";
+      const status = (report.publicationKind === "remarks" ? row.status : statusKey(row.status)) || "Статус не указан";
       counts.set(status, (counts.get(status) || 0) + 1);
     }
   }
   const summary = [...counts].filter(([, count]) => count)
     .map(([status, count]) => `${escapeHtml(status)} — ${count}`).join(" · ");
-  const detail = overallStatus === "НЕ ОК" ? "Пункты, требующие внимания, доступны по ссылке:"
+  const detail = report.publicationKind === "remarks"
+    ? (report.referenceSections?.length ? "Ответить на замечания и посмотреть чек-лист можно по ссылке." : "Ответить на замечания можно по ссылке.")
+    : overallStatus === "НЕ ОК" ? "Пункты, требующие внимания, доступны по ссылке:"
     : "Подробности проверки — в отчёте по ссылке ниже:";
   const body = `${detail}<br><a href="${escapeHtml(url)}">Открыть отчёт</a>`;
-  const blocks = [heading.join("<br>"), ...(summary ? [`Пункты: ${summary}`] : []), body];
+  const label = report.publicationKind === "remarks" ? "Замечания" : "Пункты";
+  const blocks = [heading.join("<br>"), ...(summary ? [label + ": " + summary] : []), body];
   const html = `<p>${blocks.join("<br><br>")}</p>`;
   return { html, wiki: htmlToWiki(html, { forPublication: true }) };
 }
@@ -10332,9 +10477,10 @@ function renderSharedLinks() {
   const attempts = priorSharedAttempts(context.reportId, publications);
   context.latest = latest;
   context.selectedPublicationId = latest?.id;
+  document.getElementById("shareReportContentLabel").textContent = latest ? window.QaRemarks.publicationLabel(latest.remarkScope) : "";
   shareReport.ChooseLink.hidden = active.length < 2;
   shareReport.LinkSelect.replaceChildren(...active.map((publication, index) => new Option(
-    `${index === 0 ? "Текущая" : "Предыдущая"} · ${sharedPublicationDate(publication.createdAt)}`, publication.id,
+    `${index === 0 ? "Текущая" : "Предыдущая"} · ${window.QaRemarks.publicationLabel(publication.remarkScope)} · ${sharedPublicationDate(publication.createdAt)}`, publication.id,
   )));
   shareReport.LinkSelect.value = latest?.id || "";
   for (const [time, date] of [[shareReport.CreatedAt, latest?.createdAt], [shareReport.UpdatedAt, latest?.updatedAt]]) {
@@ -10444,12 +10590,17 @@ function updateShareReportControls() {
   const updating = context?.editingSnapshot === "update" ||
     (context?.editingSnapshot === "replacement" && hasLatest && !context.latest.attachmentsPending);
   const addingRetestPoints = updating && isShareRetestUpdate(context);
+  const addingRemarks = addingRetestPoints && context.latest.remarkScope;
+  const selectedRemarks = addingRemarks && new Set(context.readRemarks()?.ids);
+  const missingAdditions = addingRemarks && (selectedRemarks.size <= addingRemarks.ids.length ||
+    addingRemarks.ids.some(id => !selectedRemarks.has(id)));
   const showLatest = hasLatest && !editing && (!shareReportBusy || (shareReportOperation && context.uploadPublicationId === context.latest.id));
   shareReport.Title.textContent = context?.publicationAccountMismatch ? "Нужен аккаунт автора" :
-    creatingNew ? "Создать новую публикацию" : addingRetestPoints ? "Добавить пункты в ретест" : nextRound ? "Следующий раунд доработки" : updating ? "Обновить отчёт по ссылке"
+    creatingNew ? "Создать новую публикацию" : addingRemarks ? "Добавить замечания в ретест" : addingRetestPoints ? "Добавить пункты в ретест" : nextRound ? "Следующий раунд доработки" : updating ? "Обновить отчёт по ссылке"
     : hasLatest ? "Отчёт по ссылке" : "Поделиться по ссылке";
   shareReport.Hint.textContent = creatingNew ? "Прежняя ссылка останется доступной." : nextRound ? "Получатели откроют новую доработку по прежней ссылке. Предыдущий раунд сохранится в истории." : updating
-    ? addingRetestPoints ? "Новые пункты появятся в текущем раунде по той же ссылке." : "Изменения и вложения появятся по той же ссылке после загрузки."
+    ? addingRemarks ? "Выберите новые замечания. Во время ретеста уже опубликованные данные должны остаться прежними."
+      : addingRetestPoints ? "Новые пункты появятся в текущем раунде по той же ссылке." : "Изменения и вложения будут видны по прежней ссылке. Для другой аудитории создайте новую ссылку."
     : SHARED_REPORT_ACCESS_HINT;
   shareReport.Hint.hidden = waiting || showLatest;
   shareReport.Title.closest('[role="dialog"]').setAttribute("aria-describedby", showLatest ? shareReport.Meta.id : shareReport.Hint.id);
@@ -10467,7 +10618,8 @@ function updateShareReportControls() {
   shareReport.Links.hidden = editing || (!showLatest && shareReport.Attempts.hidden);
   const configuring = publishing && !shareReportBusy && !context?.paused;
   shareReport.Modal.classList.toggle("is-configuring", configuring);
-  shareReport.Options.hidden = waiting || !configuring || addingRetestPoints || !(checkingAvailability || context?.enabled);
+  shareReport.Options.classList.toggle("adding-remarks", Boolean(addingRemarks));
+  shareReport.Options.hidden = waiting || !configuring || (addingRetestPoints && !addingRemarks) || !(checkingAvailability || context?.enabled);
   shareReport.Options.inert = checkingAvailability;
   sharedTagCount.hidden = shareReport.Options.hidden;
   shareReport.Spinner.hidden = !waiting;
@@ -10475,7 +10627,7 @@ function updateShareReportControls() {
   shareReport.Update.hidden = waiting || !showLatest || Boolean(pending) || !context?.enabled || context.publicationPaused || context.publicationDenied || context.latest.attachmentsPending;
   if (!shareReport.Update.hidden) {
     const state = sharePublicationState(context.latest, context.reportId, { checkPending: false });
-    shareReport.Update.textContent = context.publicationPhases.get(context.latest.id) === "finished" ? "Отправить на новую доработку" : isShareRetestUpdate(context) ? "Добавить пункты в ретест" : state.state === "current" ? "Изменить состав публикации" : "Обновить отчёт по ссылке";
+    shareReport.Update.textContent = context.publicationPhases.get(context.latest.id) === "finished" ? "Отправить на новую доработку" : isShareRetestUpdate(context) ? (context.latest.remarkScope ? "Добавить замечания в ретест" : "Добавить пункты в ретест") : state.state === "current" ? "Изменить состав публикации" : "Обновить отчёт по ссылке";
   }
   shareReport.Revoke.hidden = waiting || !showLatest;
   shareReport.CancelUpdate.hidden = !editing && !context?.archivedPending;
@@ -10492,8 +10644,8 @@ function updateShareReportControls() {
   shareReport.Publish.setAttribute("aria-busy", String(checkingAvailability));
   shareReport.AvailabilityStatus.textContent = checkingAvailability && hasAction ? "Проверяем доступность публикации" : "";
   shareReport.PublishLabel.textContent = recovering ? "Восстановить ссылку"
-    : creatingNew ? "Создать ссылку" : addingRetestPoints ? "Добавить пункты" : nextRound ? "Начать доработку " + nextRound : updating ? "Обновить отчёт" : "Опубликовать отчёт";
-  shareReport.Publish.disabled = shareReportBusy || context?.accountBusy || !context?.enabled || (publishing && !addingRetestPoints && context?.tagRowCount === 0) || context.publicationDenied || (context.publicationPaused && !recovering);
+    : creatingNew ? "Создать ссылку" : addingRemarks ? "Добавить замечания" : addingRetestPoints ? "Добавить пункты" : nextRound ? "Начать доработку " + nextRound : updating ? "Обновить отчёт" : "Опубликовать отчёт";
+  shareReport.Publish.disabled = shareReportBusy || context?.accountBusy || !context?.enabled || (publishing && (missingAdditions || (!addingRetestPoints && context?.emptySelection))) || context.publicationDenied || (context.publicationPaused && !recovering);
   shareReport.Resume.disabled = shareReport.Publish.disabled;
   updateShareReportState();
   shareReport.SignOut.hidden = shareReportBusy || !context?.accountSignedIn;
@@ -10522,7 +10674,7 @@ function updateShareReportControls() {
   syncShareReportDock();
 }
 
-async function openShareReport(event, mode = "") {
+async function openShareReport(event, mode = "", preset = null) {
   const trigger = event.currentTarget;
   if (shareReportContext?.minimized) {
     closeHeaderDropdowns();
@@ -10539,11 +10691,11 @@ async function openShareReport(event, mode = "") {
   shareReport.Manage.open = false;
   closeHeaderDropdowns();
   shareReport.Modal.hidden = false;
-  setSharedOptions();
+  setSharedOptions(null, preset);
   renderSharedExclusions();
   setShareReportError();
   renderSharedLinks();
-  if (mode === "new") editSharedSnapshot("new");
+  if (mode === "new" || (preset && context.latest)) editSharedSnapshot("new", preset);
   if (mode === "update" && context.latest && !context.latest.attachmentsPending && !sharedReportPending(context.reportId)) {
     editSharedSnapshot("update");
   }
@@ -10831,7 +10983,7 @@ async function uploadSharedFiles(publishKey, { files, body }, retrying, operatio
 }
 
 function showUploadLink(publishKey, publication) {
-  rememberSharedPublication(shareReportContext.reportId, { ...publication, uploadKey: publishKey, publishedPoints: sharedAttemptScope(shareReportContext.reportId, publishKey)?.publishedPoints });
+  rememberSharedPublication(shareReportContext.reportId, { ...publication, uploadKey: publishKey, remarkScope: sharedAttemptScope(shareReportContext.reportId, publishKey)?.remarkScope, publishedPoints: sharedAttemptScope(shareReportContext.reportId, publishKey)?.publishedPoints });
   shareReportContext.uploadPublicationId = publication.id;
   shareReportContext.selectedPublicationId = publication.id;
   renderSharedLinks();
@@ -10860,7 +11012,8 @@ async function publishSharedReport({ startNew = false, recoverKey = "" } = {}) {
   const scope = attemptedScope || context.preparation?.scope || {
     includeImages: shareReport.Images.checked,
     includeFiles: shareReport.Files.checked,
-    defaultStatuses: [...shareReport.Statuses.querySelectorAll("input:checked")].map(input => input.value),
+    remarkScope: context.readRemarks(),
+    defaultStatuses: context.readRemarks() ? [] : [...shareReport.Statuses.querySelectorAll("input:checked")].map(input => input.value),
     tagFilter: window.QaReportTags.scope(tagScopes.share),
     excludedRows: selectedSharedExclusions(),
     ...(updateId && { updateId, round: context.publicationRounds.get(updateId) || 1 }),
@@ -10926,7 +11079,7 @@ async function publishSharedReport({ startNew = false, recoverKey = "" } = {}) {
       });
       signal.throwIfAborted();
       const sourceSections = new Map(source.sections.map(section => [section.id, section]));
-      for (const section of payload.snapshot.sections) {
+      for (const section of scope.remarkScope ? payload.snapshot.referenceSections || [] : payload.snapshot.sections) {
         const originals = new Map(sourceSections.get(section.id).rows.map(row => [row.id, row]));
         for (const row of section.rows) row.sourceHash = retestFingerprint(originals.get(row.id), section.columns);
       }
@@ -10986,6 +11139,7 @@ async function publishSharedReport({ startNew = false, recoverKey = "" } = {}) {
     }
     publication = { ...publication, ...window.QaReportJiraPublication.attachmentOptions(scope),
       tagFilter: scope.tagFilter,
+      remarkScope: scope.remarkScope ?? null,
       defaultStatuses: scope.defaultStatuses ?? publication.defaultStatuses ?? [],
       excludedRows: sharedExcludedRows(scope), publishedPoints, contentSnapshot: contentSnapshot || null };
     context.selectedPublicationId = publication.id;
@@ -11137,21 +11291,21 @@ for (const button of [shareReport.Publish, shareReport.Resume]) {
     if (context) publishSharedReport({ startNew: ["new", "replacement"].includes(context.editingSnapshot), recoverKey: context.archivedPending });
   });
 }
-function editSharedSnapshot(mode) {
+function editSharedSnapshot(mode, preset) {
   const context = shareReportContext;
   if (!context || shareReportBusy) return;
   context.editingSnapshot = mode;
   context.archivedPending = "";
   context.paused = false;
   context.preparation = null;
-  setSharedOptions(mode === "new" ? null : context.latest);
+  setSharedOptions(mode === "new" ? null : context.latest, preset);
   flushDraftFromDom();
   renderSharedExclusions(mode === "new" ? [] : sharedExcludedRows(context.latest));
   setShareReportStatus();
   setShareReportError();
   updateShareReportControls();
-  if (context.enabled) (isShareRetestUpdate(context) && mode !== "new" ? shareReport.Publish :
-    shareReport.Statuses.querySelector("input")).focus();
+  if (context.enabled) (isShareRetestUpdate(context) && mode !== "new" ? document.querySelector("#shareContent .rm-scope-list input:enabled") || shareReport.Publish :
+    document.querySelector("#shareContent:not([hidden]) input:checked") || shareReport.Statuses.querySelector("input")).focus();
 }
 for (const disclosure of [shareReport.TagSettings, shareReport.AttachmentSettings]) {
   disclosure.addEventListener("toggle", () => {
@@ -13704,8 +13858,19 @@ window.addEventListener("beforeunload", (event) => {
   flushPendingDraftSave();
 });
 
-// Reuse the editor's own history and publication flows. Only the selected
-// remarks become rows, under a new report identity with no prior publication.
+async function publishRemarks(mode, preset, isCurrent) {
+  if (publishInProgress || shareReportBusy || shareReportContext?.minimized || sharedReportPending(draft.reportId)) {
+    throw new Error("Завершите текущую публикацию перед отправкой замечаний.");
+  }
+  const id = draft.reportId;
+  clearTimeout(saveTimer);
+  if (!await saveDraft() || !isCurrent() || draft.reportId !== id) throw new Error("Проверьте сохранение исходного чек-листа.");
+  remarksUI.close(false);
+  if (mode === "link") await openShareReport({ currentTarget: document.getElementById("publicationMenuButton") }, "", preset);
+  else await publishToJira("new", preset);
+}
+
+// Only the explicit local copy and bug wizard need an editable bundle.
 async function prepareRemarkBundle(ids, section, mode, isCurrent) {
   if (publishInProgress || shareReportBusy || shareReportContext?.minimized) {
     throw new Error("Завершите текущую публикацию перед созданием подборки.");
@@ -13731,9 +13896,7 @@ async function prepareRemarkBundle(ids, section, mode, isCurrent) {
     throw new Error("Подборка сохранена в истории. Текущий чек-лист изменился и остаётся открытым.");
   }
   showRemarkReport(next);
-  if (mode === "link") await openShareReport({ currentTarget: document.getElementById("publicationMenuButton") });
-  else if (mode === "tracker") await publishToJira();
-  else if (mode === "bug") await window.QaReportBugUI.open(section.id, section.rows[0].id, elements.sections.querySelector(".row-menu-button"));
+  if (mode === "bug") await window.QaReportBugUI.open(section.id, section.rows[0].id, elements.sections.querySelector(".row-menu-button"));
   else showToast("Подборка сохранена в истории");
 }
 
@@ -13804,7 +13967,7 @@ remarksUI = window.QaRemarksUI.init({
   layout: scheduleStickySectionUpdate, menu: showFloatingMenu, toast: showToast, confirm: askConfirmation,
   voiceApi: dictationConnectApi, settingsChanged: markSettingsDirty,
   cancelEditorVoice: () => editorDictation.cancel(false),
-  prepare: prepareRemarkBundle,
+  prepare: prepareRemarkBundle, publish: publishRemarks,
   cleanEditor: cleanEditorHtml, editorText: htmlToSpreadsheetText,
   enhanceEditor(editor) {
     highlightCodeBlocks(editor);

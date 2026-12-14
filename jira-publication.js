@@ -61,6 +61,13 @@
   }
 
   // Persist only publication metadata, never credentials or a caller-supplied URL.
+  function remarkScope(value) {
+    if (!["remarks", "both"].includes(value?.mode) || !Array.isArray(value.ids)) return null;
+    return { mode: value.mode, ids: [...new Set(value.ids.filter(id => typeof id === "string" && /^[\w-]{1,100}$/.test(id)))],
+      context: value.context === true, files: value.files === true,
+      assignee: typeof value.assignee === "string" ? value.assignee.slice(0, 150) : "" };
+  }
+
   function normalize(value, reportId) {
     if (!value || value.reportId !== reportId || !Array.isArray(value.parts) || value.parts.length > 1000) return null;
     const issue = target(value.issueUrl);
@@ -72,7 +79,9 @@
     } : null);
     if (!parts.some(Boolean)) return null;
     const contentSnapshot = normalizeContent(value.contentSnapshot);
+    const scope = remarkScope(value.remarkScope);
     return { ...(contentSnapshot && { contentSnapshot }), reportId, ...issue, format: value.format, split: Boolean(value.split), parts, updateIncomplete: Boolean(value.updateIncomplete),
+      ...(scope && { remarkScope: scope }),
       sectionIds: Array.isArray(value.sectionIds) ? value.sectionIds.filter(id => typeof id === "string") : [],
       statuses: Array.isArray(value.statuses) ? value.statuses.filter(status => typeof status === "string") : [],
       ...(Array.isArray(value.excludedRows) && { excludedRows: value.excludedRows
@@ -160,5 +169,5 @@
       commentUrl: commentUrl(String(issue.issueUrl), id) };
   }
 
-  return { textForPublication, target, commentUrl, attachmentOptions, normalize, matching, sameComments, missingComment, fingerprint, browserFingerprint, normalizeContent, contentChanges, updateComment };
+  return { remarkScope, textForPublication, target, commentUrl, attachmentOptions, normalize, matching, sameComments, missingComment, fingerprint, browserFingerprint, normalizeContent, contentChanges, updateComment };
 });

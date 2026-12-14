@@ -185,7 +185,8 @@ function snapshotFrom(raw, usedFiles) {
     return result;
   }
 
-  const sections = unique(array(raw?.sections, 100).map((section) => {
+  const remarks = raw?.publicationKind === "remarks";
+  const readSections = (input, work = false) => unique(array(input, 100).map((section) => {
     const columns = unique(array(section?.columns, 40).map((column) => ({
       id: identifier(column?.id),
       label: str(column?.label ?? "", 500),
@@ -198,6 +199,7 @@ function snapshotFrom(raw, usedFiles) {
       rows: unique(array(section?.rows, 2000).map((row) => ({
         id: identifier(row?.id),
         number: str(row?.number ?? "", 80),
+        ...(work && /^(row|section):[\w-]{1,80}$/.test(row?.ref) && { ref: row.ref }),
         ...(/^1:[a-f0-9]{1,8}:[a-f0-9]{1,8}:\d{1,10}$/.test(row?.sourceHash) && { sourceHash: row.sourceHash }),
         status: str(row?.status ?? "", 120),
         cells: Object.fromEntries(columns.map(({ id }) => [id, content(Object.hasOwn(row?.cells ?? {}, id) ? row.cells[id] : undefined)])),
@@ -205,6 +207,13 @@ function snapshotFrom(raw, usedFiles) {
       }))),
     };
   }));
+  const sections = readSections(raw?.sections, remarks);
+  const referenceSections = remarks ? readSections(raw.referenceSections || []) : [];
+  if (remarks && (sections.length !== 1 || sections[0].id !== "qa-remarks" || !sections[0].rows.length ||
+      sections[0].columns.map(column => column.id).join(",") !== "check,details,severity,assignee,context" ||
+      sections[0].rows.some(row => !row.id.startsWith("rm-") || !row.cells.check.text.trim()))) {
+    fail(400, "Некорректный состав замечаний.");
+  }
   const defaultStatuses = [...new Set(array(raw.defaultStatuses ?? [], 40)
     .map(status => str(status, 120).trim().toUpperCase()).filter(Boolean))];
   return {
@@ -215,7 +224,9 @@ function snapshotFrom(raw, usedFiles) {
     overallStatus: str(raw.overallStatus ?? "", 120),
     intro: content(raw.intro),
     sections,
-    ...(defaultStatuses.length && { defaultStatuses }),
+    ...(remarks && { publicationKind: "remarks" }),
+    ...(referenceSections.length && { referenceSections }),
+    ...(!remarks && defaultStatuses.length && { defaultStatuses }),
   };
 }
 
@@ -1825,6 +1836,10 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       fail(400, "Некорректная версия публикации");
     }
     const prepared = pointHistory.restoration(id, pointId, body.contextVersionId);
+    if ((prepared.snapshot.publicationKind === "remarks") !== (prepared.point.section_id === "qa-remarks") ||
+        (prepared.snapshot.publicationKind === "remarks" && prepared.snapshot.sections.length !== 1)) {
+      fail(409, "Верните прежний состав публикации перед восстановлением из архива.");
+    }
     for (const file of prepared.references) {
       try {
         const remote = await storage().get({ bucketId: file.bucketId, key: file.key });

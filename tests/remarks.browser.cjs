@@ -490,6 +490,46 @@ async function main() {
         JSON.stringify(snapshot).includes('На демо обрезался заголовок')];
     });
     assert.deepEqual(portable, [3, 4, 'Увеличить размер текста', 'critical', 'critical', true, 3, true, 0, false]);
+    const prepared = await page.evaluate(async () => {
+      const note = draft.remarks[3];
+      const scope = { includeImages: true, includeFiles: true,
+        remarkScope: { mode: "remarks", ids: [note.id], files: true, context: false, assignee: "" } };
+      const prepare = () => QaReportFile.prepareSharedSnapshot(draft, sharedSnapshotOptions(draft, scope));
+      const only = await prepare();
+      const copy = await buildSharedChecklist({ ...only.snapshot, files: [], createdAt: new Date().toISOString() }, {});
+      const formats = typeof generateAdfDocument === "function" ? ["wiki", "adf"] : ["wiki"];
+      const body = () => formats.map(format => trackerPublicationBody(format, scope));
+      const single = body();
+      scope.remarkScope.mode = "both";
+      scope.remarkScope.ids.unshift(draft.remarks.find(item => item.ref === "row:two").id);
+      scope.remarkScope.context = true;
+      const both = await prepare();
+      const combined = body();
+      scope.remarkScope.files = false;
+      const html = window.QaReportEva && trackerPublicationBody("html", scope);
+      scope.excludedRows = [{ sectionId: "first", rowId: "two" }];
+      const excluded = await prepare();
+      return { only: only.snapshot, attachments: only.files.length, copy: [copy.remarks.length, copy.remarks[0].text],
+        single, combined, html, both: both.snapshot, excluded: excluded.snapshot, excludedFiles: excluded.files.length };
+    });
+    assert.equal(prepared.only.publicationKind, "remarks");
+    assert.equal(prepared.only.sections[0].rows.length, 1);
+    assert.equal(prepared.copy[0], 1);
+    assert.equal(prepared.copy[1], prepared.only.sections[0].rows[0].cells.check.text);
+    assert.doesNotMatch(JSON.stringify([prepared.only, prepared.single]), /Служебный текст|Вход по коду из SMS|Повторная отправка кода/);
+    assert.match(JSON.stringify(prepared.single), /Замечания/);
+    assert.equal(prepared.attachments, 3);
+    assert.equal(prepared.both.referenceSections[0].rows.length, 3);
+    assert.equal(prepared.both.sections[0].rows[0].ref, "row:two");
+    assert.equal(prepared.excludedFiles, 0);
+    assert.doesNotMatch(JSON.stringify(prepared.excluded), /Вход по коду из SMS|row:two/);
+    assert.match(prepared.combined[0], /h2.*Авторизация[\s\S]*h2. Замечания/);
+    assert.match(prepared.combined[0], /Пункт чек-листа[\s\S]*1\.2 · Вход по коду из SMS[\s\S]*Без привязки/);
+    if (prepared.html) {
+      assert.equal(prepared.html.match(/<table\b/g).length, 2);
+      assert.match(prepared.html, /Пункт чек-листа[\s\S]*1\.2 · Вход по коду из SMS/);
+    }
+    if (prepared.combined[1]) assert.equal(prepared.combined[1].content.filter(node => node.type === "table").length, 2);
     await page.evaluate(() => setReportStatusFilter(new Set(['OK'])));
     assert.equal(await page.locator('tr[data-row-id="two"]').count(), 0);
     await page.click('.rm-entry[data-ref="row:two"] .rm-marker');
@@ -729,9 +769,10 @@ async function main() {
     assert.equal(await page.innerText('#rmPicked'), 'Выбрано 1 из 1');
     await page.click('[data-rm="continue"]');
     await page.waitForSelector('#shareReportModal:not([hidden])');
-    assert.equal(await page.evaluate(() => draft.sections[0].rows.length), 1);
+    assert.deepEqual(await page.evaluate(() => [draft.reportId, draft.sections[0].rows.length,
+      shareReportContext.readRemarks().mode, shareReportContext.readRemarks().ids.length]), [original, 3, 'remarks', 1]);
     await page.click('#shareReportClose');
-    await page.click('#rmSource');
+    await page.click('#remarksWidget [data-rm="toggle"]');
     await page.waitForSelector('#rmFeed');
     await capture('dark');
     await page.click('[data-rm="close"]');
@@ -755,11 +796,14 @@ async function main() {
       await page.click('[data-rm="select-none"]');
       await page.locator('.rm-pick input').first().check();
       await page.click('[data-rm="continue"]');
-      await page.waitForSelector('#publishScopeModal:not([hidden])');
-      const pending = await page.evaluate(() => [draft.issueUrl, draft.sections.length, draft.sections[0].rows.length, draft.intro]);
-      assert.deepEqual(pending, [url, 1, 1, '']);
+      await page.waitForSelector('#publishScopeModal:not([hidden])').catch(async error => {
+        console.error(await page.locator('#toast, #confirmModalMessage, .rm-error').allTextContents(), errors);
+        throw error;
+      });
+      const pending = await page.evaluate(() => [draft.reportId, draft.sections[0].rows.length, readTrackerRemarks().mode, readTrackerRemarks().ids.length]);
+      assert.deepEqual(pending, [original, 3, 'remarks', 1]);
       await page.click('#cancelPublishScopeButton');
-      await page.click('#rmSource');
+      await page.click('#remarksWidget [data-rm="toggle"]');
       await page.waitForSelector('#rmFeed');
       assert.equal(await page.evaluate(() => draft.remarks[0].state), 'new');
     }

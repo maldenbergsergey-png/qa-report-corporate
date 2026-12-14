@@ -60,6 +60,8 @@
   const noMatches = document.getElementById("no-matches");
   const noMatchesMessage = document.getElementById("no-matches-message");
   const noMatchesReset = document.getElementById("no-matches-reset");
+  let remarkReport = false;
+  let showReference;
   const selectedStatuses = new Set();
   const selectedResults = new Set();
   const filterSource = document.getElementById("report-filter-source");
@@ -341,7 +343,7 @@
       if (answerView === "side") candidate.row.setAttribute("aria-selected", String(candidate === record));
       else candidate.row.removeAttribute("aria-selected");
     }
-    const show = answerView === "side" && record && !record.row.hidden;
+    const show = !view.hasAttribute("data-reference") && answerView === "side" && record && !record.row.hidden;
     answerPanel.hidden = !show;
     if (!show) {
       returnPanelEditor();
@@ -356,7 +358,7 @@
       panelTimeline.hidden = !record.timeline;
       hostedAnswer = record;
     }
-    document.getElementById("answer-panel-title").textContent = `Раздел ${record.sectionNumber} · Пункт ${record.number.replace(/[.\s]+$/u, "")}`;
+    document.getElementById("answer-panel-title").textContent = remarkReport ? "Замечание " + record.number : `Раздел ${record.sectionNumber} · Пункт ${record.number.replace(/[.\s]+$/u, "")}`;
     document.getElementById("answer-panel-check").textContent = record.title;
     document.getElementById("answer-panel-qa-status").replaceChildren(statusTag(record.qaStatus));
     const retestStatus = retests.get(record.key)?.status;
@@ -539,7 +541,7 @@
 
   function syncReportLayout() {
     const viewportWidth = contentViewport.clientWidth;
-    if (!viewportWidth || !sections.length) return;
+    if (!viewportWidth || !sections.length || remarkReport) return;
     syncSectionHeadings(contentViewport, sections.map(section => section.element));
     if (view.hasAttribute("data-retest-table")) {
       layoutRetestTables(viewportWidth);
@@ -2059,7 +2061,7 @@
     const scroll = element("div", "point-snapshot-table-scroll");
     scroll.tabIndex = 0;
     scroll.setAttribute("role", "region");
-    scroll.setAttribute("aria-label", "Строка чек-листа");
+    scroll.setAttribute("aria-label", remarkReport ? "Замечание" : "Строка чек-листа");
     const table = element("table", "point-snapshot-table");
     table.style.setProperty("--snapshot-columns", snapshot.columns.length);
     const columns = table.createTHead().insertRow();
@@ -2669,6 +2671,7 @@
       const target = missing.map(ids => answerRows.get(answerKey(...ids))).find(record => record && !record.row.hidden);
       if (!target) return;
       toolbarSettings.open = false;
+      if (view.hasAttribute("data-reference")) view.querySelector(".publication-tabs [data-remarks-tab]").click();
       sections.find(section => section.table === target.row.closest("table"))?.setCollapsed(false);
       selectedAnswerKey = target.key;
       updateVisibility();
@@ -2759,13 +2762,13 @@
       }
       const items = [];
       if (available) {
-        items.push(["eye", "Открыть чек-лист", () => {
+        items.push(["eye", remarkReport ? "Открыть исходный чек-лист" : "Открыть чек-лист", () => {
           if (editorPath.startsWith("/cloud-report/")) window.QaReportNavigation.openPage(location.origin + editorPath);
           else openInEditor(editorPath);
         }]);
       }
       items.push(["copy", "Скопировать в редактор", () => openInEditor(available ? undefined : editorPath)]);
-      showActionMenu(trigger, items, "Действия с чек-листом");
+      showActionMenu(trigger, items, remarkReport ? "Действия с публикацией" : "Действия с чек-листом");
     });
     return trigger;
   }
@@ -2800,7 +2803,7 @@
     success.checked = !rework.checked;
     dialog.querySelector("#success-help").textContent = review.issues.length || review.pending.length
       ? "Результаты и открытые замечания сохранятся. Пропущенные пункты сохранят прежние статусы."
-      : "После завершения можно перенести результаты в основной чек-лист.";
+      : remarkReport ? "После завершения можно перенести результаты в ленту замечаний." : "После завершения можно перенести результаты в основной чек-лист.";
     dialog.querySelector("#return-help").textContent = review.issues.length || review.pending.length
       ? "В доработку вернутся пункты с замечаниями и без результата. Ссылка останется прежней."
       : "Пункты текущей доработки снова откроются для ответов.";
@@ -2898,7 +2901,7 @@
           edition: report.edition?.version, ...details } });
         if (action === "include-all-corrections") resetStatusFilter();
         if (action === "finish-retest" && await confirmStage("Ретест завершён",
-          "В редакторе можно перенести результаты ретеста.", transferResultsLabel, "Позже")) openInEditor(workflow.editorPath, true);
+          remarkReport ? "Проверьте и перенесите результаты в ленту замечаний." : "В редакторе можно перенести результаты ретеста.", transferResultsLabel, "Позже")) openInEditor(workflow.editorPath, true);
         else location.reload();
       } catch (error) {
         trigger.disabled = false;
@@ -3387,6 +3390,123 @@
     registerAnswer(tr, key, number, editable, statusCell, commentCell, historyCell);
   }
 
+  function setupRemarkView(report) {
+    view.setAttribute("data-remarks", "");
+    contentViewport.setAttribute("aria-label", "Замечания");
+    document.getElementById("publication-update").setAttribute("aria-label", "Обновление публикации");
+    document.getElementById("publication-changes-title").textContent = "Изменения публикации";
+    filterSource.querySelector('[value="original"]').textContent = "Статус замечания";
+    document.querySelector('button[data-answer-view="table"]').textContent = "В списке";
+    if (!report.referenceSections?.length) return;
+    const frame = contentViewport.closest(".report-scroll-frame");
+    const tabs = element("div", "publication-tabs");
+    tabs.setAttribute("role", "group");
+    tabs.setAttribute("aria-label", "Состав публикации");
+    const reference = element("div", "reference-checklist");
+    reference.tabIndex = 0;
+    reference.setAttribute("role", "region");
+    reference.setAttribute("aria-label", "Чек-лист для справки");
+    const checks = button("Чек-лист · " + report.referenceSections.reduce((n, section) => n + section.rows.length, 0));
+    const notes = button("Замечания · " + report.sections[0].rows.length);
+    notes.setAttribute("data-remarks-tab", "");
+    tabs.append(checks, notes, element("span", "", "Ответы и ретест — в замечаниях"));
+    frame.before(tabs, reference);
+    const targets = new Map();
+    const linked = new Map();
+    for (const row of report.sections[0].rows) {
+      if (!row.ref) continue;
+      if (!linked.has(row.ref)) linked.set(row.ref, []);
+      linked.get(row.ref).push(answerKey(report.sections[0].id, row.id));
+    }
+    function activate(reading) {
+      endCommentEdit();
+      view.toggleAttribute("data-reference", reading);
+      checks.setAttribute("aria-pressed", String(reading));
+      notes.setAttribute("aria-pressed", String(!reading));
+      frame.hidden = reading;
+      reference.hidden = !reading;
+      showSelectedAnswer();
+    }
+    function bind(ref, target, container) {
+      targets.set(ref, target);
+      const keys = linked.get(ref);
+      if (!keys) return;
+      const jump = button("Замечания · " + keys.length, "publication-jump");
+      jump.addEventListener("click", () => {
+        activate(false);
+        const record = answerRows.get(keys[0]);
+        if (record.row.hidden) resetStatusFilter();
+        sections[0].setCollapsed(false);
+        selectedAnswerKey = record.key;
+        showSelectedAnswer();
+        contentViewport.scrollTop += record.row.getBoundingClientRect().top - contentViewport.getBoundingClientRect().top - 4;
+        record.row.focus({ preventScroll: true });
+      });
+      container.append(jump);
+    }
+    for (const section of report.referenceSections) {
+      const heading = element("h2", "", section.title);
+      bind("section:" + section.id, heading, heading);
+      const table = element("table");
+      const head = table.createTHead().insertRow();
+      for (const label of ["№", ...section.columns.map(c => c.label), "Статус"]) head.append(element("th", "", label));
+      const body = table.createTBody();
+      for (const row of section.rows) {
+        const line = body.insertRow();
+        line.append(element("th", "", row.number));
+        for (const column of section.columns) {
+          const cell = line.insertCell();
+          cell.className = "report-cell";
+          if (column.type === "tags") window.QaReportTags.view(cell, (row.cells[column.id].text || "").split("\n"));
+          else appendContent(cell, row.cells[column.id]);
+        }
+        const status = line.insertCell();
+        status.append(statusTag(row.status));
+        for (const bug of row.bugs || []) {
+          const link = externalLink(bug.issueUrl, bug.key);
+          if (link) status.append(link);
+        }
+        bind("row:" + row.id, line, status);
+      }
+      reference.append(heading, table);
+    }
+    showReference = ref => {
+      activate(true);
+      const target = targets.get(ref);
+      if (target) {
+        target.tabIndex = -1;
+        reference.scrollTop += target.getBoundingClientRect().top - reference.getBoundingClientRect().top - 4;
+        target.focus({ preventScroll: true });
+      }
+    };
+    checks.addEventListener("click", () => activate(true));
+    notes.addEventListener("click", () => activate(false));
+    activate(false);
+  }
+
+  function remarkCard(row, number) {
+    const card = element("td", "report-cell published-remark");
+    card.append(element("h3", "", number + ". " + row.cells.check.text));
+    const meta = element("div", "published-remark-meta");
+    const state = statusTag(row.status);
+    state.dataset.tone = ({ "Новое": "warning", "На доработке": "clarification", "На ретесте": "informative", "Закрыто": "positive" })[row.status] || "neutral";
+    meta.append(state);
+    for (const value of [row.cells.severity.text, row.cells.assignee.text]) {
+      if (value) meta.append(element("span", "", value));
+    }
+    card.append(meta);
+    if (row.cells.context.text) {
+      const label = row.cells.context.text;
+      if (row.ref && showReference) {
+        const jump = button(label, "publication-jump");
+        jump.addEventListener("click", () => showReference(row.ref));
+        card.append(jump);
+      } else card.append(element("div", "published-remark-context", label));
+    }
+    appendContent(card, row.cells.details);
+    return card;
+  }
+
   function renderPoint(section, row, number, canReply, uploadsPaused, sectionNumber, inRound) {
     const tr = element("tr");
     if (row.pointId) tr.dataset.pointId = row.pointId;
@@ -3399,7 +3519,8 @@
       const link = externalLink(bug.issueUrl, bug.key || "Связанный дефект");
       if (link) bugs.append(link);
     }
-    for (const [position, column] of section.columns.entries()) {
+    if (remarkReport) tr.append(remarkCard(row, number));
+    else for (const [position, column] of section.columns.entries()) {
       const td = element("td", "report-cell");
       if (column.type === "tags") window.QaReportTags.view(td, (row.cells[column.id]?.text || "").split("\n"));
       else appendContent(td, row.cells[column.id]);
@@ -3408,7 +3529,7 @@
     }
     const firstCell = row.cells[section.columns[0]?.id];
     const caption = firstCell?.fragments?.some(fragment => fragment.type === "rich-text") && firstCell.text?.trim();
-    tr.dataset.pointCaption = caption || tr.querySelector(".report-cell")?.innerText.trim() || "";
+    tr.dataset.pointCaption = remarkReport ? firstCell.text : caption || tr.querySelector(".report-cell")?.innerText.trim() || "";
     if (!workflow) {
       const spacer = element("td", "report-scroll-spacer");
       spacer.setAttribute("aria-hidden", "true");
@@ -3477,11 +3598,12 @@
     feedback.textContent = hidePassed.checked ? `Скрыто по ретесту: ${hiddenPassed}. Показано ${visible} из ${total}.` : "";
     filterValue.textContent = statusFilterLabel(availableStatuses, selected.size ? selected : null) + (hidePassed.checked ? " · без OK ретеста" : "");
     filterValue.title = [...selected].join(", ");
-    roundFilter.textContent = onlyRoundPoints ? "Весь чек-лист" : "Только пункты этапа";
+    roundFilter.textContent = remarkReport ? (onlyRoundPoints ? "Все замечания" : "Только замечания этапа")
+      : onlyRoundPoints ? "Весь чек-лист" : "Только пункты этапа";
     filterReset.disabled = !onlyRoundPoints && !selected.size && !hidePassed.checked;
     for (const input of filterOptions.querySelectorAll("input")) input.checked = selected.has(input.value);
     noMatches.hidden = visible > 0;
-    noMatchesMessage.textContent = total ? "Пунктов с выбранными статусами нет" : "В чек-листе пока нет заполненных пунктов";
+    noMatchesMessage.textContent = remarkReport ? "Нет замечаний с выбранными статусами" : total ? "Пунктов с выбранными статусами нет" : "В чек-листе пока нет заполненных пунктов";
     noMatchesReset.hidden = filterReset.disabled;
     for (const record of answerRows.values()) refreshTimeline(record);
     ensureSelectedAnswer();
@@ -3490,7 +3612,7 @@
     layoutPointSelects();
   }
 
-  const viewStorageKey = () => `qa-report:shared-view:${reportId}:${workflow?.round || 1}`;
+  const viewStorageKey = () => `qa-report:shared-view:${reportId}:${workflow?.round || 1}${remarkReport ? ":remarks" : ""}`;
   const resultRound = () => isRetest() ? workflow.round : workflow?.phase === "corrections" && workflow.handoff?.corrections ? workflow.round - 1 : null;
   function rememberReportView() {
     try {
@@ -3579,7 +3701,7 @@
     const byResult = filteringResults();
     const selected = activeStatuses();
     for (const button of filterSource.querySelectorAll("button")) button.setAttribute("aria-pressed", String(button.value === statusSource));
-    const label = byResult ? resultSourceButton.textContent : "Статус в чек-листе";
+    const label = byResult ? resultSourceButton.textContent : remarkReport ? "Статус замечания" : "Статус в чек-листе";
     document.getElementById("report-filter-label").textContent = label;
     filterOptions.setAttribute("aria-label", label);
     filter.querySelector(".toolbar-caption").textContent = byResult ? "Ретест:" : "Статусы:";
@@ -3590,7 +3712,7 @@
       statusCounts.set(status, (statusCounts.get(status) || 0) + 1);
     }
     availableStatuses = new Set([...statusCounts.keys()].filter(Boolean));
-    const choices = new Set([...(byResult ? Retest.outcomes : statuses.keys()), ...availableStatuses, ...selected]);
+    const choices = new Set([...(byResult ? Retest.outcomes : remarkReport ? [] : statuses.keys()), ...availableStatuses, ...selected]);
     const active = element("div", "report-filter-available");
     const unavailable = element("div", "report-filter-unavailable");
     unavailable.append(element("p", "report-filter-heading", onlyRoundPoints ? "Нет среди пунктов этапа" : "Нет в отчёте"));
@@ -3624,7 +3746,7 @@
     const update = () => {
       banner.hidden = !edition.items?.length || dismissed === edition.version;
       if (banner.hidden) { if (dialog.open) dialog.close(); return; }
-      const text = "Чек-лист обновлён " + formatDate(edition.at);
+      const text = (remarkReport ? "Публикация обновлена " : "Чек-лист обновлён ") + formatDate(edition.at);
       document.getElementById("publication-update-date").textContent = text;
       document.getElementById("publication-changes-date").textContent = text;
       refresh.hidden = edition.version === report.edition.version || Boolean(workflow?.archived);
@@ -3692,6 +3814,7 @@
   }
 
   function renderReport(report) {
+    remarkReport = report.publicationKind === "remarks";
     configureWorkflow(report);
     showPublicationChanges(report);
     for (const section of report.sections) for (const row of section.rows) {
@@ -3722,6 +3845,7 @@
       return Boolean(hasText || hasFiles);
     });
 
+    if (remarkReport) setupRemarkView(report);
     overviewControl.reset(!overview.hidden);
 
     const root = document.getElementById("report-sections");
@@ -3730,7 +3854,7 @@
     const roundPoints = corrections && new Set(corrections.map(ids => answerKey(...ids)));
     for (const [sectionIndex, section] of report.sections.entries()) {
       const title = section.title || `Раздел ${sectionIndex + 1}`;
-      const labels = section.columns.map(column => column.label);
+      const labels = remarkReport ? ["Замечание"] : section.columns.map(column => column.label);
       const { section: node, body: points } = createSection(title, labels, workflow ? [] : [
         ["Статус ответа", "correction-status"], ["Комментарий", "correction-comment"],
       ]);
@@ -3831,8 +3955,11 @@
     counts.classList.toggle("visually-hidden", !hasOutsidePoints);
     document.getElementById("retest-filter-controls").hidden = !resultRound();
     if (workflow?.phase === "corrections" && resultRound()) resultSourceButton.textContent = "Ретест " + resultRound();
-    const defaults = workflow?.handoff?.corrections ? [] : report.defaultStatuses || [];
+    const defaults = remarkReport || workflow?.handoff?.corrections ? [] : report.defaultStatuses || [];
     for (const status of loadReportView(defaults)) selectedStatuses.add(statusKey(status));
+    if (remarkReport) {
+      for (const status of selectedStatuses) if (!sections[0].rows.some(row => row.status === status)) selectedStatuses.delete(status);
+    }
     const focusPoint = new URL(location.href).searchParams.get("focusPoint");
     if (focusPoint) {
       onlyRoundPoints = false;

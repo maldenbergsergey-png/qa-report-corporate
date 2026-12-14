@@ -23,7 +23,7 @@
     <link rel="stylesheet" href="/ui-radius.css?v=1" />
     <link rel="stylesheet" href="/ui-kit.css?v=17" />
     <link rel="stylesheet" href="/popup-motion.css?v=1" />
-    <link rel="stylesheet" href="/remarks.css?v=20" />
+    <link rel="stylesheet" href="/remarks.css?v=21" />
   </head>
   <body class="qa-ui">
     <svg class="icon-sprite" aria-hidden="true">
@@ -628,6 +628,7 @@
           <div>
             <h2 id="shareReportTitle">Поделиться по ссылке</h2>
             <div class="share-report-result-meta" id="shareReportMeta" hidden>
+              <strong id="shareReportContentLabel"></strong>
               <span class="share-report-date" hidden>Создан <time id="shareReportCreatedAt"></time></span>
               <span class="share-report-date" hidden>Обновлён <time id="shareReportUpdatedAt"></time></span>
               <span class="share-report-author" id="shareReportAuthor" role="status"></span>
@@ -660,6 +661,7 @@
           <p id="shareReportTargetAuthor" class="share-report-hint share-report-author" role="status" hidden></p>
           <p class="publish-error" id="shareReportError" role="alert" hidden></p>
           <div class="share-report-settings" id="shareReportOptions" hidden>
+            <div class="rm-scope" id="shareContent" hidden></div>
             <fieldset class="share-report-options share-report-statuses" aria-describedby="shareReportStatusHint">
               <legend>Статусы при открытии отчёта</legend>
               <p class="share-report-hint" id="shareReportStatusHint">Без выбора — все пункты.</p>
@@ -923,6 +925,7 @@
           <button class="icon-button" id="closePublishScopeButton" type="button" aria-label="Закрыть"><svg class="ui-icon" aria-hidden="true"><use href="#icon-x"></use></svg></button>
         </header>
         <div class="publish-scope-body">
+          <div class="rm-scope" id="publishContent" hidden></div>
           <p class="publish-scope-hint">
             В комментарий попадут строки с выбранными статусами из отмеченных разделов.
           </p>
@@ -1624,16 +1627,16 @@
     </template>
 
     <script src="/share-exclusions.js?v=4"></script>
-    <script src="/remarks.js?v=6"></script>
-    <script src="/remarks-ui.js?v=15"></script>
+    <script src="/remarks.js?v=7"></script>
+    <script src="/remarks-ui.js?v=16"></script>
     <script src="/checklist-tags.js?v=17"></script>
     <script src="/jira-markup-import.js?v=15"></script>
     <script src="/checklist-selection.js?v=7"></script>
     <script src="/checklist-table.js?v=4"></script>
     <script src="/checklist-numbering.js?v=4"></script>
-    <script src="/release-notes.js?v=282"></script>
+    <script src="/release-notes.js?v=283"></script>
     <script src="/jira-upload-client.js?v=1"></script>
-    <script src="/jira-attachment-reuse.js?v=5"></script>
+    <script src="/jira-attachment-reuse.js?v=6"></script>
     <script src="/attachment-limits.js?v=1"></script>
     <script src="/attachment-import.js?v=6"></script>
     <script src="/import-options.js?v=8"></script>
@@ -1642,11 +1645,11 @@
     <script src="/tracker-links.js?v=6"></script>
     <script src="/task-context.js?v=1"></script>
     <script src="/report-text-format.js?v=1"></script>
-    <script src="/report-file.js?v=17"></script>
+    <script src="/report-file.js?v=18"></script>
     <script src="/bug-voice-input.js?v=5"></script>
     <script src="/dictation-input.js?v=5"></script>
     <script src="/history-content.js?v=3"></script>
-    <script src="/jira-publication.js?v=8"></script>
+    <script src="/jira-publication.js?v=9"></script>
     <div class="bug-dock-stack" id="bugDockStack" aria-label="Баг-репорты" hidden>
     <section class="bug-report-dock" id="bugReportDock" aria-label="Свёрнутый баг-репорт" hidden>
       <button class="bug-dock-restore" id="restoreBugReport" type="button" aria-label="Развернуть баг-репорт" title="Развернуть баг-репорт">
@@ -1777,7 +1780,7 @@
     <script src="/shared-comment-editor.js?v=6"></script>
     <script src="/retest.js?v=12"></script>
     <script src="/ui-select.js?v=4"></script>
-    <script src="/app.js?v=275"></script>
+    <script src="/app.js?v=276"></script>
     <script src="/corporate-profile.js?v=1"></script>
     <script src="/shared-mcp-setup.js?v=11"></script>
     <script src="/local-import-client.js?v=15"></script>

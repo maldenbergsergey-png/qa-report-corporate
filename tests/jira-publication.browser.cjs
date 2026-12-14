@@ -455,6 +455,41 @@ let child, browser;
   assert.equal(await page.evaluate(previous => writeJiraPublication(previous, null, previous), beforeMissing.link), false);
   assert.equal(await page.evaluate(() => draft.jiraPublication.parts[0].commentId), replacement.parts[0].commentId);
   await page.click('#publishCancelButton');
+  await page.evaluate(() => {
+    const row = draft.sections[0].rows[0];
+    draft.remarks = [{ id: 'note', text: 'Текст обрезается', ref: 'row:' + row.id, state: 'new', severity: 'high' }];
+    renderPublicationState();
+  });
+  const commentId = replacement.parts[0].commentId;
+  for (const mode of ['remarks', 'both']) {
+    await page.click('#publicationMenuButton');
+    await page.click('#publishScopeAction');
+    const picker = page.locator('#publishContent');
+    if (mode === 'both') assert.equal(await picker.locator('input[value="remarks"]').isChecked(), true);
+    await picker.locator('input[value="' + mode + '"] + span').click();
+    if (mode === 'remarks') {
+      assert.equal(await picker.locator('input[data-context]').isChecked(), true);
+      await picker.locator('input[data-context]').uncheck();
+    } else {
+      assert.equal(await picker.locator('input[data-context]').isChecked(), false);
+      await picker.locator('input[data-context]').check();
+    }
+    assert.equal(await page.locator('#publishStatusList').isVisible(), mode === 'both');
+    if (process.env.QA_REPORT_SCREENSHOTS) await page.screenshot({ animations: 'disabled',
+      path: path.join(process.env.QA_REPORT_SCREENSHOTS, 'tracker-' + mode + '.png') });
+    await page.click('#acceptPublishScopeButton');
+    await page.waitForFunction(() => !publishInProgress);
+    assert.match(comments.get(commentId), /Пункт чек-листа[\s\S]*Текст обрезается[\s\S]*Высокий[\s\S]*Новое/);
+    assert.equal(comments.get(commentId).includes('Проверено на'), mode === 'both');
+    if (mode === 'remarks') {
+      assert.match(comments.get(commentId), /Пункт 1\.1/);
+      assert.doesNotMatch(comments.get(commentId), /Endpoints/);
+    }
+    assert.deepEqual(await page.evaluate(() => draft.jiraPublication.remarkScope.ids), ['note']);
+    assert.equal(await page.evaluate(() => draft.jiraPublication.remarkScope.mode), mode);
+    assert.equal(await page.locator('#trackerPublication').getAttribute('data-state'), 'current');
+    await page.click('#publishCancelButton');
+  }
   await page.evaluate(() => openHistory());
   await page.getByRole('button', { name: /^Другие действия с отчётом/ }).first().click();
   await page.getByRole('menuitem', { name: 'Создать копию', exact: true }).first().click();

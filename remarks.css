@@ -601,3 +601,35 @@ body:has(#remarksPanel.rm-split) #linkPopover { z-index: 125; }
   .rm-context-editor:has(.rm-voice[data-phase="recording"]) .rm-context-tabs { grid-column: 1 / -1; }
   .rm-voice[data-phase="recording"] .rm-voice-status { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
+
+/* Both publication dialogs use the same selection and keep attachment limits visible. */
+.rm-scope [hidden], .rm-scope[hidden],
+#shareReportOptions[data-content="both"] > .share-report-statuses,
+.adding-remarks :is(.share-report-composition, .rm-scope-modes, .rm-scope-actions, .rm-scope-settings > label, .rm-scope-settings > p),
+[data-content="remarks"]:has([data-files]:not(:checked)) > .share-report-composition,
+[data-content="remarks"] > :is(.share-report-statuses, .publish-scope-hint, .publish-scope-heading,
+  .publish-scope-option, #publishScopeList, #publishRetestColumns),
+[data-content="remarks"] > .share-report-composition > :is(#shareReportTagSettings, #publishTagSettings, .share-report-exclusion-control) {
+  display: none !important;
+}
+.rm-scope { min-width: 0; font-size: 13px; }
+.rm-scope-modes { display: flex; flex-wrap: wrap; gap: 4px; margin: 0; padding: 4px; border: 0; border-radius: 12px; background: var(--ui-hover); }
+.rm-scope-modes legend { padding: 0 0 6px; font-weight: 700; }
+.rm-scope-modes label { position: relative; flex: 1 1 auto; }
+.rm-scope-modes input { position: absolute; opacity: 0; inset: 0; }
+.rm-scope-modes span { display: block; padding: 8px; text-align: center; border-radius: 9px; cursor: pointer; font-weight: 600; }
+.rm-scope-modes :checked + span { color: var(--ink); background: var(--surface); box-shadow: inset 0 0 0 1px var(--ui-focus), 0 1px 4px #0002; }
+.rm-scope-modes :focus-visible + span { outline: 2px solid var(--ui-focus); }
+.rm-scope-settings { display: grid; gap: 9px; margin-top: 10px; }
+.rm-scope-settings p { margin: 0; }
+.rm-scope-settings details { border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; }
+.rm-scope-settings summary { cursor: pointer; font-weight: 600; }
+.rm-scope-settings strong { float: right; }
+.rm-scope-settings label { display: flex; align-items: start; gap: 8px; cursor: pointer; overflow-wrap: anywhere; }
+.rm-scope-settings input[type=checkbox] { flex: none; margin: 2px 0 0; accent-color: var(--ui-focus); }
+.rm-scope-list { max-height: min(27vh,260px); overflow: auto; }
+.rm-scope-list label { padding: 8px 0; border-top: 1px solid var(--line); }
+.rm-scope-list small { display: block; font-size: 12px; margin-top: 3px; color: var(--muted); }
+.rm-scope-actions { display: flex; gap: 14px; margin: 10px 0; }
+.rm-scope-actions button { color: var(--ink); border: 0; background: none; padding: 3px 0; font: inherit; cursor: pointer; }
+.rm-scope-actions button:hover { text-decoration: underline; }

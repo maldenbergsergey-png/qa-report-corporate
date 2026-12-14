@@ -36,6 +36,9 @@ function publicationChanges(before, after) {
     field === "defaultStatuses" ? [...(report.defaultStatuses || [])].sort() : report[field] || "";
   const changes = [];
   const add = (place, detail, kind = "changed") => changes.push([place, detail, kind]);
+  if (!same(before.referenceSections || [], after.referenceSections || [])) {
+    add("Чек-лист для справки", after.referenceSections?.length ? "Обновлены опубликованные проверки" : "Исключён из публикации");
+  }
   for (const [field, label] of Object.entries({ title: "Название", issueUrl: "Задача", environment: "Окружение",
     overallStatus: "Итог проверки", taskInfo: "Сведения о задаче", defaultStatuses: "Статусы при открытии отчёта", intro: "Описание отчёта" })) {
     if (!same(fieldValue(before, field), fieldValue(after, field))) {

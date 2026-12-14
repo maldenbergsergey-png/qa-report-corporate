@@ -526,6 +526,77 @@ async function main() {
   await page.click('#shareReportPublish');
   await page.locator('#shareReportError').waitFor();
   assert.match(await page.locator('#shareReportError').innerText(), /меньшим объёмом вложений/);
+  rejectPublicationSize = false;
+  await page.click('#shareReportClose');
+  phase = 'corrections';
+  const source = await page.evaluate(() => {
+    applyDraftLocally({ ...draft, reportId: crypto.randomUUID(), draftId: crypto.randomUUID(), publicId: createPublicId(),
+      intro: 'Личный текст', sections: [{ id: 's', title: 'Раздел', columns: [{ id: 'check', title: 'Проверка' }],
+        rows: [{ id: 'r', status: 'НЕ ОК', cells: { check: 'Вход по коду' } }] }],
+      remarks: [{ id: 'note', text: 'Обрезка текста', ref: 'row:r', state: 'new' },
+        { id: 'closed', text: 'Закрытая ошибка', state: 'closed' }] });
+    return draft.publicId;
+  });
+  await open();
+  const selectMode = mode => page.locator('#shareContent input[value="' + mode + '"] + span').click();
+  await selectMode('remarks');
+  await submit();
+  const firstNotes = requests.at(-1);
+  assert.equal(firstNotes.reportId, source);
+  assert.equal(firstNotes.snapshot.publicationKind, 'remarks');
+  assert.doesNotMatch(JSON.stringify(firstNotes.snapshot), /Личный текст|Вход по коду|Закрытая ошибка/);
+  const linkId = await page.evaluate(() => sharedPublications(draft.reportId)[0].id);
+  await page.click('#shareReportClose');
+  await open();
+  await page.click('#shareReportUpdate');
+  assert.equal(await page.locator('#shareContent input[value="remarks"]').isChecked(), true);
+  await selectMode('both');
+  await page.locator('#shareContent input[data-context]').check();
+  await submit();
+  const combined = requests.at(-1);
+  assert.equal(combined.update.id, linkId);
+  assert.equal(combined.snapshot.referenceSections[0].rows[0].id, 'r');
+  assert.equal(combined.snapshot.sections[0].rows[0].ref, 'row:r');
+  assert.deepEqual(combined.snapshot.sections[0].rows.map(row => row.id), ['rm-note']);
+  await page.click('#shareReportClose');
+  phase = 'retest';
+  await open();
+  await page.getByRole('button', { name: 'Добавить замечания в ретест' }).click();
+  assert.equal(await page.locator('#shareContent input[value="note"]').isDisabled(), true);
+  assert.equal(await page.locator('#shareReportPublish').isDisabled(), true);
+  assert.equal(await page.locator('#shareContent .rm-scope-modes').isVisible(), false);
+  await page.locator('#shareContent input[value="closed"]').check();
+  await submit();
+  assert.equal(requests.at(-1).update.additionsOnly, true);
+  assert.equal(requests.at(-1).snapshot.sections[0].rows.length, 2);
+  await page.click('#shareReportClose');
+  // Enter through the normal editor route so the author, source and round are all checked.
+  await page.evaluate(() => saveDraft());
+  const finished = { ...requests.at(-1).snapshot, id: linkId, answers: [], canReply: false, workflow: {
+    phase: 'finished', author: true, publicId: source, editorPath: '/report/' + source, round: 1, rounds: [1],
+    finishedAt: new Date().toISOString(), required: [['qa-remarks', 'rm-note']],
+    results: [{ sectionId: 'qa-remarks', rowId: 'rm-note', status: 'OK', comment: 'Исправлено' }],
+  } };
+  await page.route(origin + '/api/shared-reports/account', route => route.fulfill({ json: {} }));
+  await page.route(origin + '/api/shared-reports/' + linkId, route => route.fulfill({ json: { ok: true, report: finished } }));
+  const transfer = async () => {
+    await page.evaluate(data => sessionStorage.setItem('qa-retest-transfer', JSON.stringify(data)),
+      { id: linkId, token: publications.get(linkId).replyToken, round: 1 });
+    await page.goto(origin + '/report/from-link?source=' + source + '&retest=' + linkId);
+    await page.getByRole('button', { name: 'Перенести выбранные' }).waitFor();
+  };
+  await transfer();
+  await page.click('#cancelConfirmButton');
+  assert.equal(await page.evaluate(() => draft.remarks[0].state), 'new');
+  await transfer();
+  await page.click('#acceptConfirmButton');
+  await page.waitForFunction(() => draft.remarks[0].state === 'closed');
+  await page.evaluate(() => draftWriteQueue);
+  await page.goto(origin + '/report/' + source);
+  await page.waitForFunction(() => editorReadyForPwaUpdate);
+  assert.deepEqual(await page.evaluate(() => [draft.remarks[0].state, draft.remarks[0].retests[0].comment,
+    draft.sections[0].rows[0].status]), ['closed', 'Исправлено', 'НЕ ОК']);
+  assert.equal(await page.evaluate(report => QaRemarks.retestPlan(draft, report, report.workflow.results).changes.length, finished), 0);
   assert.deepEqual(errors, []);
   console.log('PASS: publication navigation in ' + (standalone ? 'the PWA window' : 'a new browser tab') + ' and publication scope regressions');
 }

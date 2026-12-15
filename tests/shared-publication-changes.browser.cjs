@@ -353,10 +353,10 @@ async function checkReader(page) {
     assert.match(await page.locator("th.retest-history-column").innerText(), /История проверки/);
     const history = page.locator("tbody .retest-history-column").first();
     assert.match(await history.innerText(), /Доработка 1/);
-    assert.match(await history.innerText(), /Разработчик не указал статус/);
+    assert.match(await history.innerText(), /Ответа нет/);
     await chooseAnswerView(page, "side");
     assert.ok(await page.locator("#answer-panel-fields").isHidden());
-    assert.match(await page.locator("#answer-panel-timeline").innerText(), /Доработка завершена/);
+    assert.match(await page.locator("#answer-panel-timeline").innerText(), /Передано на проверку/);
     await page.getByRole("button", { name: "Начать ретест" }).click();
     await stage.filter({ hasText: "Ретест · 1" }).waitFor();
     assert.ok(await page.locator("#answer-panel-fields").isVisible());

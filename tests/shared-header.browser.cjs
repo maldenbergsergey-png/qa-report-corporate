@@ -20,6 +20,47 @@ async function assertMenuAboveDetails(page, item, menu) {
   assert.equal(result.intersects, true, JSON.stringify(result));
   assert.equal(result.front, true, JSON.stringify(result));
 }
+async function checkFilteredLayout(page, f) {
+  const columns = [{ id: "check", label: "Проверка" }];
+  const { data: { publication } } = await f.json("", { method: "POST", body: {
+    publishKey: randomBytes(32).toString("base64url"), files: [],
+    snapshot: { title: "Скрытый первый раздел", issueUrl: "https://jira.example/browse/QA-123",
+      environment: "DEV", overallStatus: "ТРЕБУЕТ УТОЧНЕНИЯ", defaultStatuses: ["ТРЕБУЕТ УТОЧНЕНИЯ"],
+      sections: [
+        { id: "first", title: "Скрытый раздел", columns,
+          rows: [{ id: "ok", status: "OK", cells: { check: { text: "Проверено" } } }] },
+        { id: "second", title: "Раздел с вопросом", columns,
+          rows: [{ id: "query", status: "ТРЕБУЕТ УТОЧНЕНИЯ", cells: { check: { text: "Вопрос" } } }] },
+      ] },
+  } });
+  f.db.prepare("UPDATE shared_publications SET author_id=? WHERE id=?").run("fixture-author", publication.id);
+  await page.setViewportSize({ width: 1550, height: 900 });
+  await page.goto(`${f.origin}/shared-report/${publication.id}#${publication.replyToken}`);
+  await page.locator("#workflow-action").waitFor();
+  await chooseAnswerView(page, "side");
+  await page.locator("#answer-panel").waitFor();
+  await page.locator("#report-overview").waitFor();
+  assert.equal(await page.locator(".report-section").first().isVisible(), false);
+  const layout = await page.evaluate(() => {
+    const content = document.querySelector(".report-content");
+    const heading = document.querySelector(".report-section:not([hidden]) > h2");
+    const badge = document.querySelector(".metadata-result .report-tag");
+    const range = document.createRange();
+    range.selectNodeContents(badge);
+    const lines = Array.from(range.getClientRects());
+    const word = document.createRange();
+    const text = badge.firstChild;
+    word.setStart(text, text.length - "УТОЧНЕНИЯ".length);
+    word.setEnd(text, text.length);
+    return { gap: heading.getBoundingClientRect().top - content.getBoundingClientRect().top,
+      alignment: getComputedStyle(badge).textAlign, lines: lines.length, wordLines: word.getClientRects().length,
+      overflow: badge.scrollWidth - badge.clientWidth };
+  });
+  assert.ok(Math.abs(layout.gap) <= 1, JSON.stringify(layout));
+  assert.equal(layout.alignment, "center");
+  assert.ok(layout.lines <= 2 && layout.wordLines === 1 && layout.overflow === 0, JSON.stringify(layout));
+}
+
 async function main() {
   const f = await fixture({ after: fn => cleanup.push(fn) });
   const rows = Array.from({ length: 30 }, (_, i) => ({
@@ -51,7 +92,7 @@ async function main() {
   assert.equal(await page.locator("#report-title").getAttribute("title"), "Полное название отчёта");
   assert.equal(await page.locator("#report-order-value").textContent(), "Как в отчёте");
   assert.equal(await page.locator("#workflow-stage").textContent(), "Доработка · 1");
-  assert.equal(await page.locator("#workflow-action").textContent(), "Завершить доработку");
+  assert.equal(await page.locator("#workflow-action").textContent(), "Передать на проверку");
   const history = page.locator("#workflow");
   const historyTrigger = history.locator(":scope > summary");
   await historyTrigger.click();
@@ -281,6 +322,7 @@ async function main() {
   assert.ok(narrow.titleHeight > 45, JSON.stringify(narrow));
   assert.ok(narrow.titleTop >= narrow.detailsBottom && Math.abs(narrow.headTop - narrow.titleBottom) < 2, JSON.stringify(narrow));
   if (visualProbes) await assertHeaderGlass(page, '#report');
+  await checkFilteredLayout(page, f);
   assert.deepEqual(errors, []);
   console.log("Shared header: key, controls, pinning, scroll overlap and narrow layout passed.");
 }

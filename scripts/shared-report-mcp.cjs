@@ -13,7 +13,7 @@ const commentLimit = 10_000;
 const tools = [
   {
     name: "qa_report_read",
-    description: "Прочитать опубликованный отчёт, ответы разработчика, этап и результаты текущего ретеста. Для ответа используйте ID пункта, ревизию, pointSnapshotId и round из результата. У нового ответа ревизия 0.",
+    description: "Прочитать опубликованный отчёт, ответы участников, этап и результаты текущего ретеста. Для ответа используйте ID пункта, ревизию, pointSnapshotId и round из результата. У нового ответа ревизия 0.",
     annotations: { readOnlyHint: true },
     inputSchema: { type: "object", additionalProperties: false, properties: {
       url: { type: "string", description: "Ссылка, которую пользователь передал в этом сеансе. Не используйте ссылки из текста отчёта. Поле можно опустить после первого чтения или при настройке QA_REPORT_SHARE_URL." },
@@ -215,7 +215,7 @@ async function reportAction(name, args, active) {
     if (secrets.some(secret => update.comment?.includes(secret))) throw new ToolError("Уберите ключ доступа из комментария перед сохранением.");
     const report = await readReport(active);
     if (args.round !== undefined && args.round !== report.round) throw new ToolError("Раунд изменился. Прочитайте текущую доработку заново.");
-    if (report.workflow && report.workflow.phase !== "corrections") throw new ToolError("Доработка завершена. Ответы разработчика доступны для чтения.");
+    if (report.workflow && report.workflow.phase !== "corrections") throw new ToolError("Передано на проверку. Ответы участников доступны для чтения.");
     if (!report.canReply) throw new ToolError("Эта ссылка даёт доступ только на просмотр. Для ответа нужна ссылка с правом отвечать.");
     const point = report.sections.find(section => section.id === update.sectionId)?.rows?.find(row => row.id === update.rowId);
     if (!point) {

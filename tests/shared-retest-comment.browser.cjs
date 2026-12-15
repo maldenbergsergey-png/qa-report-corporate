@@ -332,7 +332,7 @@ for (const engine of (process.env.QA_REPORT_SELECT_BROWSERS || "chromium").split
     assert.ok((await field.boundingBox()).height > 250, "An empty comment fills the available height beside the timeline");
     await assertFillsCell(field);
     assert.ok((await status.boundingBox()).y < (await field.boundingBox()).y);
-    await assertResizableColumns(page, ["История проверки", "Текущая доработка"]);
+    await assertResizableColumns(page, ["История проверки", "Ответ на замечание"]);
     await assertFillsCell(field);
 
     await field.click({ position: { x: 20, y: 160 } });

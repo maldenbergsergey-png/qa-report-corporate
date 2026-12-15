@@ -13,7 +13,9 @@ function sharingFixture(t) {
   const objects = new Map();
   const service = createReportSharing({ getDb: () => db, readJson: async req => req.body,
     sendJson: (res, status, data) => Object.assign(res, { status, data }), requestOrigin: () => origin,
-    configPath: "fixture", publisherIdentity: req => ({ id: req.user }), storageLoader: () => ({ activeBucketId: "test", hasBucket: () => true,
+    configPath: "fixture", publisherIdentity: req => ({ id: req.user }),
+    answerProfile: req => req.user ? { firstName: "Анна", lastName: "Иванова", email: "private@example.test" } : null,
+    storageLoader: () => ({ activeBucketId: "test", hasBucket: () => true,
       put: async (key, data) => objects.set(key, data), remove: async file => objects.delete(file.key),
       get: async file => { if (!objects.has(file.key)) throw new Error("missing"); return { body: null }; } }) });
   async function call(path, body, token, user, round = 1, method = body === undefined ? "GET" : "POST", workflowRevision) {
@@ -38,13 +40,21 @@ test("one publication keeps each round, rejects stale edits and only accepts ret
   const post = (action, body, token = p.replyToken, user, round) => call(url + "/" + action, body, token, user, round);
   const read = (query = "", token = p.replyToken, user) => call(url + query, undefined, token, user).then(r => r.data.report);
   const answer = { sectionId: "s", rowId: "issue", status: "fixed", revision: 0, comment: "Dev note" };
-  assert.equal((await post("answers", answer)).status, 200);
+  const signedAnswer = await post("answers", { ...answer, authorName: "Имя из запроса" }, p.replyToken, outsider);
+  assert.equal(signedAnswer.status, 200);
+  assert.equal(signedAnswer.data.answer.authorName, "Анна Иванова");
+  const guest = await post("answers", { ...answer, rowId: "also", authorName: "Имя из запроса", status: "unreviewed", comment: "" });
+  assert.equal(guest.status, 200);
+  assert.equal(guest.data.answer.authorName, undefined);
   const file = { sectionId: "s", rowId: "issue", id: "proof", type: "text/plain", name: "proof.txt", data: "eA==" };
   const uploaded = await post("answer-files", file, p.replyToken, outsider);
   assert.equal(uploaded.status, 200, uploaded.error);
   assert.equal((await post("close-corrections", {}, p.readToken, outsider)).status, 403);
   assert.equal((await post("close-corrections", {})).status, 200);
   const closed = await read("", p.readToken, owner);
+  assert.equal(closed.answers.find(item => item.rowId === "issue").authorName, "Анна Иванова");
+  assert.equal(closed.answerFiles[0].authorName, "Анна Иванова");
+  assert.doesNotMatch(JSON.stringify(closed), /private@example.test|Имя из запроса/);
   assert.equal(closed.workflow.author, true);
   assert.equal(closed.workflow.phase, "ready");
   assert.deepEqual(closed.workflow.required, [["s", "issue"], ["s", "untouched"]]);
@@ -76,6 +86,7 @@ test("one publication keeps each round, rejects stale edits and only accepts ret
   assert.equal(current.workflow.round, 2);
   assert.equal(current.workflow.phase, "corrections");
   assert.equal(current.answers[0].comment, "");
+  assert.equal(current.answers[0].authorName, undefined);
   assert.equal(current.workflow.results.length, 0);
   assert.equal(current.answerFiles.length, 0);
   assert.equal((await call(url + "/answer-files/proof", undefined, p.replyToken, outsider, 2, "DELETE")).status, 200);
@@ -90,6 +101,9 @@ test("one publication keeps each round, rejects stale edits and only accepts ret
   assert.equal(ownerHistory.workflow.author, false);
   assert.equal(ownerHistory.workflow.canClose, false);
   assert.equal(history.answers[0].comment, "Dev note");
+  assert.equal(history.answers[0].authorName, "Анна Иванова");
+  assert.equal(current.workflow.history.find(point => point.rowId === "issue").rounds[0].entries
+    .find(entry => entry.role === "developer").authorName, "Анна Иванова");
   assert.equal(history.workflow.results.length, 2);
   assert.deepEqual(current.workflow.history.find(point => point.rowId === "issue").rounds.map(round => round.round), [1]);
   assert.equal((await post("answers", { ...answer, revision: current.answers[0].revision })).status, 409);
@@ -179,6 +193,7 @@ test("undoing a handoff restores editable replies and retest results on the same
   assert.equal(resumed.workflow.phase, "retest");
   assert.deepEqual(resumed.workflow.rounds, [1]);
   assert.equal(resumed.answers[0].comment, "Edited developer note");
+  assert.equal(resumed.answers[0].authorName, "Анна Иванова");
   assert.deepEqual(resumed.answers[0].commentDocument, developerComment);
   assert.equal(resumed.answerFiles[0].id, "dev-proof");
   assert.deepEqual(resumed.workflow.results[0].commentDocument, qaComment);
@@ -390,7 +405,7 @@ test("a round closed without a developer reply is transferred once with its real
   const row = draft.sections[0].rows[0], content = row.cells[Retest.historyColumn];
   assert.equal(row.status, "OK");
   assert.deepEqual(content.match(/Доработка \d+/g), ["Доработка 1", "Доработка 2"]);
-  assert.equal((content.match(/Доработка завершена/g) || []).length, 2);
+  assert.equal((content.match(/Передано на проверку/g) || []).length, 2);
   assert.equal(plan().changes.length, 0);
 });
 
@@ -413,7 +428,7 @@ test("merge preserves edited points and distinguishes successive rounds of the s
   const row = draft.sections[0].rows[0];
   assert.equal(row.cells.comment, "First");
   const history = () => row.cells[Retest.historyColumn];
-  assert.match(history(), /Доработка 1.*Разработчик.*Частично исправлено.*Dev response.*Тестировщик.*Retested/);
+  assert.match(history(), /Доработка 1.*Ответ участника.*Частично исправлено.*Dev response.*Тестировщик.*Retested/);
   assert.equal(plan().applied, 2);
   const plain = Retest.withoutServiceColumns(draft);
   assert.deepEqual(plain.sections[0].columns.map(column => column.id), ["check", "comment"]);

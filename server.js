@@ -1524,6 +1524,7 @@ const reportSharing = createReportSharing({
   publicationSettings,
   configPath: objectStorageConfigured() ? "corporate-storage" : undefined,
   publisherIdentity: request => ({ id: requireUser(request) }),
+  answerProfile: request => request.user?.email ? corporateAccounts.get(request.user.email) : null,
   // Base64 expands the raw batch by 4/3; 50 MiB still fits the 72 MiB JSON request.
   uploadLimits: { fileBytes: 50 * 1024 * 1024, batchBytes: 50 * 1024 * 1024, requestBytes: 72 * 1024 * 1024 },
   authorEmail: id => id,

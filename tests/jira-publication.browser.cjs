@@ -191,9 +191,9 @@ let child, browser;
   assert.ok(optInWiki.includes('*Доработка 1* · 09:00'));
   assert.ok(singleRoundWiki.startsWith('*Доработка 1*'));
   assert.equal(optInWiki.match(/09:00/g).length, 1);
-  assert.ok(optInWiki.includes('Разработчик — {color:#14892c}*Исправлено*{color}'));
+  assert.ok(optInWiki.includes('Ответ участника — {color:#14892c}*Исправлено*{color}'));
   assert.ok(optInWiki.includes('Ретест — {color:#de350b}*НЕ ОК*{color}'));
-  assert.ok(optInWiki.includes('Разработчик — {color:#14892c}*Исправлено*{color} · 10:00'));
+  assert.ok(optInWiki.includes('Ответ участника — {color:#14892c}*Исправлено*{color} · 10:00'));
   assert.ok(optInWiki.includes('Ретест — {color:#14892c}*OK*{color} · 11:00'));
   assert.match(importedHistory, /Доработка 1[\s\S]*Исправили форму[\s\S]*Ошибка осталась[\s\S]*Доработка 2[\s\S]*Проверка пройдена/);
   if (optInAdf) {
@@ -203,8 +203,8 @@ let child, browser;
     assert.ok(index >= 0);
     const paragraphs = rows[1].content[index].content;
     assert.deepEqual(paragraphs.map(paragraph => paragraph.content.map(node => node.text).join('')), [
-      'Доработка 1 · 09:00', 'Разработчик — Исправлено', 'Исправили форму',
-      'Ретест — НЕ ОК', 'Ошибка осталась', 'Доработка 2', 'Разработчик — Исправлено · 10:00',
+      'Доработка 1 · 09:00', 'Ответ участника — Исправлено', 'Исправили форму',
+      'Ретест — НЕ ОК', 'Ошибка осталась', 'Доработка 2', 'Ответ участника — Исправлено · 10:00',
       'Повторное исправление', 'Ретест — OK · 11:00', 'Проверка пройдена',
     ]);
     assert.deepEqual(paragraphs[0].content[0].marks, [{ type: 'strong' }]);

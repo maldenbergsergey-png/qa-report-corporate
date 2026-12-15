@@ -2057,8 +2057,8 @@
     }
     const meta = [snapshot.sectionTitle, snapshot.reportTitle, snapshot.environment, snapshot.capturedAt && formatDate(snapshot.capturedAt)].filter(Boolean);
     const note = snapshot.inferred
-      ? "Показан доступный снимок пункта. Разработчик мог видеть другую версию."
-      : "Ответ разработчика относится к этой версии пункта.";
+      ? "Показан доступный снимок пункта. Участник мог видеть другую версию."
+      : "Ответ участника относится к этой версии пункта.";
     const scroll = element("div", "point-snapshot-table-scroll");
     scroll.tabIndex = 0;
     scroll.setAttribute("role", "region");
@@ -2170,7 +2170,7 @@
       historyTrigger.classList.add("answer-history-trigger");
       historyTrigger.setAttribute("aria-haspopup", "dialog");
     }
-    mountPointFields(row, currentCell, statusCell, commentCell, canReply, "Статус ответа", "Комментарий разработчика", historyTrigger);
+    mountPointFields(row, currentCell, statusCell, commentCell, canReply, "Статус ответа", "Комментарий", historyTrigger);
     if (!canReply) {
       statusCell.append(readOnlyStatus(savedStatus.label, savedStatus.tone));
       const formatted = element("div", "answer-comment-view");
@@ -2331,6 +2331,7 @@
         for (const version of data.versions) {
           const card = element("div", "answer-version");
           card.append(element("p", "answer-version-heading", `Версия ${version.revision} · ${formatDate(version.updatedAt)}`),
+            element("p", "answer-version-heading", Retest.answerHeading(version.authorName)),
             element("p", "", answerStatuses.get(version.status)?.label || version.status));
           if (version.pointChanged) card.append(element("p", "point-snapshot-note", pointSnapshotWarning));
           card.append(pointSnapshotButton(() => version.context));
@@ -2642,8 +2643,7 @@
     if (workflow.phase === "corrections") {
       addEvent(correctionLabel(workflow.round) + " открыта");
     } else {
-      addEvent(correctionLabel(workflow.round) + " завершена", workflow.closedAt,
-        closedWithoutReply ? "Разработчик не указал статус и не оставил комментарий." : "");
+      addEvent(Retest.handoffEvent, workflow.closedAt, closedWithoutReply ? "Ответов нет" : "");
     }
     if (workflow.finishedAt) addEvent("Ретест завершён", workflow.finishedAt);
     if (workflow.returnedAt) addEvent("Возвращён на доработку", workflow.returnedAt);
@@ -2829,7 +2829,7 @@
     timelineHeading.append(element("strong", "", Retest.historyLabel));
     panelTimeline.before(timelineHeading);
     addTimelineSort(timelineHeading);
-    closedWithoutReply = workflow.closedAt && !(report.answers || []).some(Retest.hasDeveloperReply);
+    closedWithoutReply = workflow.closedAt && !(report.answers || []).some(Retest.hasDeveloperReply) && !report.answerFiles?.length;
     for (const ids of workflow.required) requiredKeysForTimeline.add(answerKey(...ids));
     for (const ids of workflow.addedAfterClose || []) addedAfterClose.add(answerKey(...ids));
     document.getElementById("answer-panel-fields").hidden = !showCurrentWork();
@@ -2881,7 +2881,7 @@
       sourceHelp.textContent = "Перенос результатов ретеста доступен автору публикации.";
     }
     const ready = workflow.author && workflow.phase === "ready";
-    const primary = ready ? "Начать ретест" : workflow.canClose ? "Завершить доработку" : canRetest() ? "Завершить ретест" :
+    const primary = ready ? "Начать ретест" : workflow.canClose ? Retest.handoffAction : canRetest() ? "Завершить ретест" :
       transfer ? transferResultsLabel : signInForStage ? "Войти как автор" : "";
     workflowAction.textContent = primary;
     workflowAction.hidden = !primary;
@@ -2956,7 +2956,7 @@
       }
       const closing = workflow.phase === "corrections";
       const outcome = closing || ready ? null : await chooseRetestOutcome(report);
-      if (closing && !await confirmStage("Завершить доработку?",
+      if (closing && !await confirmStage(Retest.handoffAction + "?",
         "Ответы сохранятся в истории. Автор сможет начать ретест.", primary)) return;
       if (!closing && !ready && !outcome) return;
       const action = closing ? "close-corrections" : ready ? "start-retest" : outcome === "rework" ? "return-to-corrections" : "finish-retest";
@@ -2972,7 +2972,7 @@
     if (!currentCell) {
       if (commentAction) {
         const actions = element("div", "answer-comment-heading answer-comment-heading-legacy");
-        actions.append(commentAction);
+        actions.append(element("span", "retest-field-label", commentLabel), commentAction);
         comment.append(actions);
       }
       row.append(status, comment);
@@ -3891,7 +3891,7 @@
           header.scope = "col";
           head.append(header);
         }
-        const current = element("th", "report-cell retest-current-column", isRetest() ? "Текущий ретест" : "Текущая доработка");
+        const current = element("th", "report-cell retest-current-column", isRetest() ? "Текущий ретест" : "Ответ на замечание");
         current.scope = "col";
         current.hidden = !showCurrentWork();
         head.append(current);

@@ -339,7 +339,7 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 .answer-comment-editor > button { align-self: flex-start; }
 .answer-comment-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
 .answer-comment-heading > .retest-field-label { margin: 0; }
-.answer-comment-heading-legacy { justify-content: flex-end; padding-inline: 8px; }
+.answer-comment-heading-legacy { padding-inline: 8px; }
 .answer-comment-heading-legacy:empty, #answer-panel-comment-actions:empty { display: none; }
 .answer-comment-heading .answer-history-trigger { width: 24px; height: 24px; vertical-align: middle; }
 @media (hover: hover) {
@@ -964,7 +964,7 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
   #report .metadata-task { --metadata-weight: 1.16; }
   #report .metadata-parent { --metadata-weight: 1; }
   #report .metadata-environment { --metadata-weight: .42; --metadata-min-width: 5.25rem; }
-  #report .metadata-result { --metadata-weight: .47; --metadata-min-width: 5.5rem; }
+  #report .metadata-result { --metadata-weight: .56; --metadata-min-width: 7rem; }
   #report .metadata-date { --metadata-weight: .7; --metadata-min-width: 10rem; }
   #report .metadata-source { --metadata-weight: .54; --metadata-min-width: 6.7rem; }
 }
@@ -1525,7 +1525,22 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 .retest-chat .retest-event + .retest-event::after { content: none; }
 .retest-chat .retest-event-stage { color: var(--muted); }
 .retest-message { min-width: 0; padding: 3px 5px; }
-.retest-event-developer .retest-message { margin-inline-start: min(6%, 16px); }
+.retest-chat .retest-event-developer .retest-message {
+  margin-inline-start: min(6%, 16px);
+  padding: 5px 8px;
+  border-inline-start: 3px solid var(--qa-informative);
+  border-radius: 9px;
+  background: color-mix(in srgb, var(--qa-informative) 9%, var(--surface));
+}
+.retest-chat .retest-event-developer .retest-status-chip {
+  padding: 2px 7px;
+  border: 0;
+  border-radius: 5px;
+  background: var(--surface-subtle, var(--line-soft));
+}
+.retest-chat .retest-event-developer .retest-status-chip.retest-tone-positive { background: var(--qa-positive-bg); }
+.retest-chat .retest-event-developer .retest-status-chip.retest-tone-warning { background: var(--qa-warning-bg); }
+.retest-chat .retest-event-developer .retest-status-chip.retest-tone-negative { background: var(--qa-negative-bg); }
 .retest-event-with-message .retest-message {
   padding: 7px 9px;
   border: 1px solid var(--line);

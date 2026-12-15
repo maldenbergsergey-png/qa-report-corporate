@@ -42,6 +42,8 @@ async function checkNewPoints(browser, f) {
       await chooseAnswerView(page, "side");
     };
     await post("answers", { sectionId: "s", rowId: "old-issue", status: "unreviewed", revision: 0, comment: "Проверь повторное открытие формы" });
+    f.db.prepare(`INSERT INTO shared_report_answer_authors (publication_id,section_id,row_id,revision,name)
+      VALUES (?,?,?,?,?)`).run(publication.id, "s", "old-issue", 1, "Анна Иванова");
     await post("close-corrections");
     await post("start-retest");
     await post("retest-result", { sectionId: "s", rowId: "old-issue", status: "НЕ ОК", revision: 0, comment: "" });
@@ -55,6 +57,8 @@ async function checkNewPoints(browser, f) {
     const withoutStatus = page.locator(".retest-event-incoming", { hasText: "Проверь повторное открытие формы" });
     await withoutStatus.waitFor();
     assert.equal(await withoutStatus.locator(".retest-status-chip").count(), 0);
+    assert.equal(await withoutStatus.locator(".retest-event-meta strong").textContent(), "Ответ участника · Анна Иванова");
+    assert.equal(await withoutStatus.locator(".retest-message").evaluate(node => getComputedStyle(node).borderInlineStartWidth), "3px");
     await openFilter();
     await chooseSource("retest");
     await option("НЕ ОК").check();
@@ -76,6 +80,9 @@ async function checkNewPoints(browser, f) {
     round = 2;
     await append("added-in-second-corrections", 4, false);
     await reload("Доработка · 2");
+    const archivedAnswer = panel.locator(".retest-event-developer", { hasText: "Анна Иванова" });
+    assert.equal(await archivedAnswer.locator(".retest-event-meta strong").textContent(), "Ответ участника · Анна Иванова");
+    assert.equal(await archivedAnswer.locator(".retest-message").evaluate(node => getComputedStyle(node).borderInlineStartWidth), "3px");
     assert.deepEqual(await visible(), ["1.1", "1.3", "1.4"]);
     assert.equal(await page.locator("#report-count").textContent(), "3 из 4");
     await panel.waitFor();
@@ -268,13 +275,13 @@ async function main() {
     const histories = page.locator("tbody tr");
     const noReply = histories.nth(1).locator(".retest-timeline");
     assert.equal(await noReply.locator(".retest-event").count(), 1);
-    assert.match(await noReply.innerText(), /Разработчик не указал статус и не оставил комментарий/);
+    assert.match(await noReply.innerText(), /Ответа нет/);
     const statusOnly = histories.nth(2).locator(".retest-event-developer");
     assert.equal(await statusOnly.locator(".retest-status-chip").textContent(), "Исправлено");
     assert.equal(await statusOnly.locator(".retest-event-comment").count(), 0);
     assert.doesNotMatch(await statusOnly.getAttribute("class"), /retest-event-(incoming|with-message)/);
     const incoming = histories.nth(3).locator(".retest-event-incoming");
-    assert.match(await incoming.innerText(), /Разработчик.*Исправлено.*Обновил форму.*Ответ\.txt/s);
+    assert.match(await incoming.innerText(), /Ответ участника.*Исправлено.*Обновил форму.*Ответ\.txt/s);
     const headerLines = await page.locator("thead").first().evaluate(thead =>
       [...thead.querySelectorAll("th:is(.report-cell, .qa-status):not([hidden]) .report-column-heading")].map(heading => {
         const label = [...heading.childNodes].find(node => node.textContent.trim() && node.nodeName !== "BUTTON");
@@ -354,7 +361,7 @@ async function main() {
     await retestSummary.waitFor();
     assert.equal(await retestSummary.locator(".report-tag").textContent(), "OK");
     assert.equal(await page.locator("#answer-panel-qa-status").textContent(), "НЕ ОК");
-    assert.match(await liveHistory.innerText(), /Тестировщик.*OK.*Доработка завершена/s);
+    assert.match(await liveHistory.innerText(), /Тестировщик.*OK.*Передано на проверку/s);
     assert.equal(await result.getAttribute("data-tone"), "positive");
     assert.equal(await result.locator(".report-tag").count(), 0);
     const originalTheme = await page.locator("html").getAttribute("data-theme");
@@ -380,7 +387,7 @@ async function main() {
     await sortHistory.press("End");
     await sortHistory.press("Enter");
     assert.match(await sortHistory.getAttribute("aria-label"), /Новые снизу$/);
-    assert.match(await liveHistory.innerText(), /Доработка завершена.*Тестировщик.*OK/s);
+    assert.match(await liveHistory.innerText(), /Передано на проверку.*Тестировщик.*OK/s);
     await sortHistory.click();
     assert.equal(await sortOptions.getByRole("option", { name: "Новые снизу" }).getAttribute("aria-selected"), "true");
     await sortOptions.getByRole("option", { name: "Новые сверху" }).click();

@@ -42,7 +42,8 @@
   background: var(--qa-muted, #8593a9);
   border-radius: 50%;
 }
-.retest-event-developer::before { background: var(--qa-warning, #eab560); }
+.retest-event-developer { border-inline-start-color: var(--qa-informative, #6096db); }
+.retest-event-developer::before { background: var(--qa-informative, #6096db); }
 .retest-event-tester.retest-tone-positive::before { background: var(--qa-positive, #3fbf76); }
 .retest-event-tester.retest-tone-negative::before { background: var(--qa-negative, #ff6868); }
 .retest-event-meta { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: baseline; gap: 2px 8px; }

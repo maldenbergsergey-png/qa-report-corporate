@@ -4,6 +4,11 @@
   const outcomes = ["OK", "НЕ ОК", "ПОЧТИ ОК", "ТРЕБУЕТ УТОЧНЕНИЯ", "ЗАБЛОКИРОВАНО", "ЧАСТИЧНО ПРОВЕРЕНО", "НЕ ПРОВЕРЕНО"];
   const replies = { fixed: "Исправлено", partially_fixed: "Частично исправлено", not_fixed: "Не исправлено", needs_clarification: "Требует уточнения",
     clarified: "Уточнено", no_changes_needed: "Изменения не требуются", deferred: "Отложено", unreviewed: "Не рассмотрено" };
+  const answerLabel = "Ответ участника";
+  const handoffAction = "Передать на проверку";
+  const handoffEvent = "Передано на проверку";
+  const noAnswer = "Ответа нет";
+  const answerHeading = name => name ? `${answerLabel} · ${name}` : answerLabel;
   const key = (sectionId, rowId) => JSON.stringify([sectionId, rowId]);
 
   function scopedPoints(sections, defaults = [], handoff = {}) {
@@ -109,22 +114,23 @@
       const id = key(item.sectionId, item.rowId);
       if (!points.has(id)) points.set(id, []);
       points.get(id).push({ role, status: item.status, comment: item.comment, updatedAt: item.updatedAt,
+        ...(role === "developer" && item.authorName && { authorName: item.authorName }),
         ...(item.commentDocument?.length && { commentDocument: item.commentDocument }),
         ...(files?.length && { files }) });
     };
     for (const answer of answers) {
       const files = developerFiles.get(key(answer.sectionId, answer.rowId));
-      if (hasDeveloperReply(answer) || files?.length) add(answer, "developer", files);
+      if (hasDeveloperReply(answer)) add(answer, "developer", files);
     }
     for (const [id, files] of developerFiles) {
-      if (!points.has(id)) add(files[0], "developer", files);
+      if (!points.has(id)) add(files.at(-1), "developer", files);
     }
     if (workflow.closedAt) {
       const addedAfterClose = new Set((workflow.addedAfterClose || []).map(ids => key(...ids)));
       for (const [sectionId, rowId] of [...(workflow.required || []), ...recorded.map(item => [item.sectionId, item.rowId])]) {
         const id = key(sectionId, rowId);
         if (!points.has(id) && !addedAfterClose.has(id)) add({ sectionId, rowId, updatedAt: workflow.closedAt,
-          comment: "Разработчик не указал статус и не оставил комментарий." }, "stage");
+          comment: noAnswer }, "stage");
       }
     }
     for (const result of recorded) {
@@ -155,11 +161,11 @@
     return populated.map(({ round, entries }) => {
       const marker = /^[a-f0-9]{32}$/.test(publication) && Number.isSafeInteger(round) ? ` retest-round-${publication}-${round}` : "";
       const events = entries.map(entry => {
-        const role = entry.role === "stage" ? "Доработка завершена" : entry.role === "developer" ? "Разработчик" : "Тестировщик";
+        const role = entry.role === "stage" ? handoffEvent : entry.role === "developer" ? answerHeading(entry.authorName) : "Тестировщик";
         const status = entry.role === "developer" ? (replies[entry.status] || entry.status) : entry.status;
         const text = [entry.comment, ...(entry.files || []).map(file => file.name)].filter(Boolean).join("\n");
         const comment = renderComment ? renderComment(entry, round) : text ? `<p class="retest-event-comment">${html(text)}</p>` : "";
-        return `<div class="retest-event retest-event-${entry.role === "stage" ? "stage" : entry.role === "developer" ? "developer" : "tester"} retest-tone-${tone(entry)}"><div class="retest-event-meta"><strong>${role}</strong>${entry.updatedAt ? `<span class="retest-event-date">${html(date(entry.updatedAt))}</span>` : ""}</div>${status ? `<span class="retest-status-chip retest-tone-${tone(entry)}">${html(status)}</span>` : ""}${comment}</div>`;
+        return `<div class="retest-event retest-event-${entry.role === "stage" ? "stage" : entry.role === "developer" ? "developer" : "tester"} retest-tone-${tone(entry)}"><div class="retest-event-meta"><strong>${html(role)}</strong>${entry.updatedAt ? `<span class="retest-event-date">${html(date(entry.updatedAt))}</span>` : ""}</div>${status ? `<span class="retest-status-chip retest-tone-${tone(entry)}">${html(status)}</span>` : ""}${comment}</div>`;
       }).join("");
       const label = `<div class="retest-round-label">Доработка ${html(round)}</div>`;
       return `<div class="retest-round${marker}">${label}${events}</div>`;
@@ -294,7 +300,7 @@
           delete row.cells[column.id];
         }
         const earlier = [...groups].map(([marker, { round, cells }]) => {
-          const lines = [cells.reply && `<p><strong>Разработчик</strong> · ${cells.reply}</p>`, cells["reply-text"] && `<p>${cells["reply-text"]}</p>`,
+          const lines = [(cells.reply || cells["reply-text"]) && `<div class="retest-event retest-event-developer"><div class="retest-event-meta"><strong>${answerLabel}</strong></div>${cells.reply ? `<p>${cells.reply}</p>` : ""}${cells["reply-text"] ? `<p>${cells["reply-text"]}</p>` : ""}</div>`,
             cells.retest && `<p><strong>Тестировщик</strong> · ${cells.retest}</p>`].filter(Boolean);
           return `<div class="retest-round ${marker}"><div class="retest-round-label">Доработка ${round}</div>${lines.join("")}</div>`;
         });
@@ -304,7 +310,29 @@
     }
   }
 
-  const api = { hasDeveloperReply, hasRetestEntry, outcomes, replies, key, scopedPoints, requiredPoints, review, historyColumn, historyLabel, isHistoryColumn, serviceColumn,
+  function normalizeStoredTimeline(value) {
+    if (typeof value !== "string" || !root.document || !value.includes("retest-round") ||
+        !/(Разработчик|Доработка завершена)/.test(value)) return value;
+    const template = root.document.createElement("template");
+    template.innerHTML = value;
+    let changed = false;
+    const replaceLabel = (selector, before, after) => {
+      for (const node of template.content.querySelectorAll(selector)) {
+        if (node.textContent === before) {
+          node.textContent = after;
+          changed = true;
+        }
+      }
+    };
+    replaceLabel(".retest-round > .retest-event-developer > .retest-event-meta > strong, .retest-round > p > strong",
+      "Разработчик", answerLabel);
+    replaceLabel(".retest-round > .retest-event-stage > .retest-event-meta > strong", "Доработка завершена", handoffEvent);
+    replaceLabel(".retest-round > .retest-event-stage > .retest-event-comment",
+      "Разработчик не указал статус и не оставил комментарий.", noAnswer);
+    return changed ? template.innerHTML : value;
+  }
+
+  const api = { answerLabel, handoffAction, handoffEvent, noAnswer, answerHeading, normalizeStoredTimeline, hasDeveloperReply, hasRetestEntry, outcomes, replies, key, scopedPoints, requiredPoints, review, historyColumn, historyLabel, isHistoryColumn, serviceColumn,
     withoutServiceColumns, effectiveResults, roundEntries, timelineHtml, planMerge, applyMerge };
   if (typeof module === "object" && module.exports) module.exports = api;
   else root.QaReportRetest = api;

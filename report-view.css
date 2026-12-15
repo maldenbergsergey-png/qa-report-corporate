@@ -27,6 +27,11 @@
 .qa-report-view .metadata div { min-width: 0; }
 .qa-report-view .metadata dt { margin-bottom: 2px; color: var(--muted); font-size: .75rem; }
 .qa-report-view .metadata dd { margin: 0; overflow-wrap: anywhere; font-weight: 600; }
+.qa-report-view .metadata-result .report-tag {
+  max-width: 100%;
+  overflow-wrap: normal;
+  text-align: center;
+}
 .qa-report-view .metadata a { text-underline-offset: .15em; }
 .qa-report-view .intro { font-size: .87rem; }
 .qa-report-view .metadata:not([hidden]) + .intro { border-top: 1px solid color-mix(in srgb, var(--line) 40%, transparent); }
@@ -129,7 +134,7 @@
 }
 .qa-report-view .report-view-reset:hover { background: var(--reading-subtle); }
 .qa-report-view .report-view-reset:focus-visible { outline: 1px solid var(--reading-accent); outline-offset: 2px; }
-.qa-report-view .report-section + .report-section { margin-top: 18px; }
+.qa-report-view .report-section:not([hidden]) ~ .report-section:not([hidden]) { margin-top: 18px; }
 .qa-report-view .report-section h2 { margin: 0 0 7px; font-size: .97rem; overflow-wrap: anywhere; }
 .qa-report-view .point-index { font-variant-numeric: tabular-nums; color: var(--muted); }
 .qa-report-view .table-frame {

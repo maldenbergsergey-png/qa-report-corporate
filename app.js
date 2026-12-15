@@ -795,6 +795,7 @@ function normalizeSections(sections) {
         const cells = { ...(row.cells || {}) };
         columns.forEach((column) => {
           if (!Object.hasOwn(cells, column.id)) cells[column.id] = "";
+          if (window.QaReportRetest.isHistoryColumn(column)) cells[column.id] = window.QaReportRetest.normalizeStoredTimeline(cells[column.id]);
           if (column.type === "tags") cells[column.id] = window.QaReportTags.html(window.QaReportTags.entries(cells[column.id]));
         });
         return {
@@ -4225,7 +4226,7 @@ function formatRetestHistory(container) {
       if (!heading) continue;
       const role = heading.querySelector("strong");
       const status = event.querySelector(":scope > .retest-status-chip");
-      heading.replaceChildren(event.classList.contains("retest-event-tester") ? "Ретест" : role?.textContent || "Разработчик");
+      heading.replaceChildren(event.classList.contains("retest-event-tester") ? "Ретест" : role?.textContent || window.QaReportRetest.answerLabel);
       if (status) {
         const strong = document.createElement("strong");
         strong.textContent = status.textContent;

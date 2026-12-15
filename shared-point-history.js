@@ -157,6 +157,13 @@ function initialize(db) {
         inferred INTEGER NOT NULL DEFAULT 0,
         PRIMARY KEY(publication_id,section_id,row_id,revision)
       );
+      CREATE TABLE IF NOT EXISTS shared_report_answer_authors (
+        publication_id TEXT NOT NULL, section_id TEXT NOT NULL, row_id TEXT NOT NULL, revision INTEGER NOT NULL,
+        name TEXT NOT NULL,
+        PRIMARY KEY(publication_id,section_id,row_id,revision),
+        FOREIGN KEY(publication_id,section_id,row_id,revision)
+          REFERENCES shared_report_answer_versions(publication_id,section_id,row_id,revision)
+      );
       CREATE TRIGGER IF NOT EXISTS shared_publication_snapshot_insert AFTER INSERT ON shared_publications
         WHEN NEW.update_of IS NULL AND COALESCE(NEW.published_at,NEW.ready_at) IS NOT NULL BEGIN
         INSERT INTO shared_publication_versions(publication_id,snapshot_json,manifest_json,recorded_at)
@@ -358,11 +365,23 @@ function create(db) {
       .get(row.publication_id, row.section_id, row.row_id, row.revision);
   }
 
+  function answerAuthor(row) {
+    return db.prepare(`SELECT name FROM shared_report_answer_authors WHERE publication_id=? AND section_id=? AND row_id=? AND revision=?`)
+      .get(row.publication_id, row.section_id, row.row_id, row.revision)?.name;
+  }
+
+  function recordAnswerAuthor(row, name) {
+    if (name) db.prepare(`INSERT INTO shared_report_answer_authors (publication_id,section_id,row_id,revision,name) VALUES(?,?,?,?,?)`)
+      .run(row.publication_id, row.section_id, row.row_id, row.revision, name);
+  }
+
   function describeAnswer(row, visibleContext = true, includeSnapshot = true) {
     const p = db.prepare("SELECT * FROM shared_report_points WHERE publication_id=? AND answer_section_id=? AND answer_row_id=?")
       .get(row.publication_id, row.section_id, row.row_id);
+    const authorName = answerAuthor(row);
     const result = { sectionId: p?.section_id || row.section_id, rowId: p?.row_id || row.row_id,
       status: row.status === "in_progress" ? "unreviewed" : row.status, comment: row.comment, revision: row.revision, updatedAt: row.updated_at,
+      ...(authorName && { authorName }),
       ...(row.comment_document == null ? {} : { commentDocument: parse(row.comment_document) }) };
     if (!visibleContext) return result;
     const saved = answerContext(row);
@@ -534,7 +553,7 @@ function create(db) {
     return { snapshot, manifest, references, point: p };
   }
 
-  return { latest, edition, sync, point, checkContext, context, describeAnswer, currentContext, restoreContext, describePoint,
+  return { latest, edition, sync, point, checkContext, context, describeAnswer, answerAuthor, recordAnswerAuthor, currentContext, restoreContext, describePoint,
     archive, pointHistory, decorate, archivedCount, file, restoration };
 }
 

@@ -255,7 +255,8 @@ async function checkReader(page) {
   const cleanup = [];
   const f = await fixture({ after: fn => cleanup.push(fn) }, { publisherIdentity: () => ({ id: "author" }) });
   try {
-    const snapshot = text => ({ title: "Чек-лист", sections: [{ id: "s", title: "Заказ", columns: [{ id: "check", label: "Проверка" }],
+    const snapshot = text => ({ title: "Чек-лист", defaultStatuses: ["НЕ ОК", "ТРЕБУЕТ УТОЧНЕНИЯ"],
+      sections: [{ id: "s", title: "Заказ", columns: [{ id: "check", label: "Проверка" }],
       rows: [{ id: "r", number: "1.1", status: "НЕ ОК", cells: { check: { text } } }] }] });
     const initial = snapshot("Старый текст");
     initial.sections[0].rows.push({ id: "gone", number: "1.2", status: "OK", cells: { check: { text: "Удалённое содержимое" } } });
@@ -279,6 +280,7 @@ async function checkReader(page) {
     assert.equal((await create(changed, update)).status, 200);
     // The viewer missed an intermediate version.
     changed.sections[0].rows.push({ id: "added", number: "1.3", status: "OK", cells: { check: { text: "Добавленная проверка" } } });
+    changed.sections[0].rows.push({ id: "clarify", number: "1.4", status: "ТРЕБУЕТ УТОЧНЕНИЯ", cells: { check: { text: "Нужно уточнить" } } });
     assert.equal((await create(changed, update)).status, 200);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     const notice = page.locator("#publication-update");
@@ -299,6 +301,8 @@ async function checkReader(page) {
     assert.ok(Date.parse(next.at));
     await dialog.getByRole("button", { name: "Открыть обновлённый отчёт" }).click();
     await page.waitForSelector("tbody tr:has-text('Обновлённая проверка')");
+    const visible = () => page.locator("tbody tr:visible .point-index").allTextContents();
+    assert.deepEqual(await visible(), ["1.1", "1.4"]);
     await page.click("#publication-changes-open");
     assert.ok(await page.locator("#publication-refresh").isHidden());
     await dialog.getByRole("button", { name: "Закрыть" }).click();
@@ -308,16 +312,37 @@ async function checkReader(page) {
     await page.reload();
     await page.locator("#report").waitFor();
     assert.ok(await notice.isHidden());
+    // An already open tab may have stored the previous publication defaults.
+    await page.evaluate(id => sessionStorage.setItem(`qa-report:shared-view:${id}:1`, JSON.stringify({
+      statuses: ["НЕ ОК", "ТРЕБУЕТ УТОЧНЕНИЯ"], usingDefaultStatuses: true,
+    })), pub.id);
     changed.environment = "Android 15";
+    changed.defaultStatuses = ["НЕ ОК"];
     assert.equal((await create(changed, update)).status, 200);
     await page.evaluate(() => window.dispatchEvent(new Event("focus")));
     await notice.waitFor();
+    await page.click("#publication-changes-open");
+    await dialog.getByRole("button", { name: "Открыть обновлённый отчёт" }).click();
+    await page.locator("#report").waitFor();
+    assert.deepEqual(await visible(), ["1.1"]);
+    await page.setViewportSize({ width: 1440, height: 900 });
+    const filter = page.locator("#report-filter > summary");
+    await filter.click();
+    const option = status => page.locator(`#report-filter-options input[value="${status}"]`);
+    await option("OK").check();
+    await page.reload();
+    await page.locator("#report").waitFor();
+    assert.deepEqual(await visible(), ["1.1", "1.3"]);
+    await filter.click();
+    await page.click("#report-filter-reset");
+    await page.reload();
+    await page.locator("#report").waitFor();
+    assert.deepEqual(await visible(), ["1.1", "1.3", "1.4"]);
     // An update affecting only a source fingerprint creates no visible diff.
     changed.sections[0].rows[0].sourceHash = "1:a:b:1";
     assert.equal((await create(changed, update)).status, 200);
     assert.equal((await get()).data.report.edition.items, undefined);
 
-    await page.setViewportSize({ width: 1440, height: 900 });
     const close = await f.json("/" + pub.id + "/close-corrections", { method: "POST", token: pub.replyToken, body: {} });
     assert.equal(close.status, 200);
     await page.reload();

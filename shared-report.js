@@ -3592,8 +3592,8 @@
         const status = filteringResults() ? result : row.status;
         // A save can finish while the tester is still typing in this point.
         const editingComment = document.activeElement?.matches(".retest-comment") && selectedAnswerKey === row.key;
-        const showAddition = row.added && !workflow.archived && workflow.phase !== "finished"
-          && (filteringResults() ? result === "НЕ ПРОВЕРЕНО" : usingDefaultStatuses);
+        const showAddition = filteringResults() && result === "НЕ ПРОВЕРЕНО"
+          && row.added && !workflow.archived && workflow.phase !== "finished";
         const inSelection = inViewScope(row) && (!selected.size || selected.has(status) || showAddition);
         const passed = hidePassed.checked && result === "OK";
         const editingRetest = editingComment || isRetest() && pendingAnswers.has(row.key);
@@ -3660,10 +3660,8 @@
           hidePassed.checked = saved.hidePassed === true;
         }
         if (Array.isArray(saved.statuses)) {
-          const savedStatuses = new Set(saved.statuses.map(statusKey));
-          usingDefaultStatuses = saved.usingDefaultStatuses ??
-            (savedStatuses.size === new Set(defaults.map(statusKey)).size && defaults.every(status => savedStatuses.has(statusKey(status))));
-          return saved.statuses;
+          usingDefaultStatuses = saved.usingDefaultStatuses === true;
+          return usingDefaultStatuses ? defaults : saved.statuses;
         }
       }
     } catch {}
@@ -3678,6 +3676,7 @@
 
   function resetStatusFilter(roundOnly = false) {
     onlyRoundPoints = roundOnly;
+    if (!filteringResults()) usingDefaultStatuses = false;
     activeStatuses().clear();
     hidePassed.checked = false;
     configureStatusFilter();

@@ -1946,6 +1946,21 @@ body.focus-mode-active .floating-help-button {
   transition: width 180ms ease;
 }
 
+#publishCancelButton[aria-busy="true"]::before {
+  width: 14px;
+  height: 14px;
+  flex: 0 0 auto;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  border-radius: 50%;
+  animation: publish-step-spin .8s linear infinite;
+  content: "";
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #publishCancelButton[aria-busy="true"]::before { animation: none; }
+}
+
 .publish-steps {
   display: grid;
   gap: 10px;

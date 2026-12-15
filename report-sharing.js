@@ -27,6 +27,7 @@ const maxAnswerUploads = 4;
 const maxFileConfirmationBatch = 6;
 const parallelFileConfirmations = 3;
 const maxActiveUploadBatches = 4;
+const maxProxiedBatchFiles = 20;
 const maxReuseSources = 32;
 const revokedFileRetentionMs = 7 * 24 * 60 * 60 * 1000;
 const authorSessionSeconds = 90 * 24 * 60 * 60;
@@ -266,6 +267,7 @@ function publicationPayload(body, direct = false) {
   const snapshotJson = updatedAt ? JSON.stringify({ ...snapshot, updatedAt }) : document;
   if (Buffer.byteLength(snapshotJson) > 8 * mib) fail(413, "Текст отчёта превышает лимит 8 МиБ");
 
+  const maxTotalMib = direct ? 250 : 90;
   let total = 0;
   const files = unique(array(body.files, 250).map((entry) => {
     const file = direct ? {
@@ -276,7 +278,7 @@ function publicationPayload(body, direct = false) {
     }
     if (typeof file.sha256 !== "string" || !/^[a-f0-9]{64}$/.test(file.sha256)) fail(400, "Некорректная контрольная сумма вложения");
     total += file.size;
-    if (total > 90 * mib) fail(413, "Общий размер вложений превышает 90 МиБ");
+    if (total > maxTotalMib * mib) fail(413, `Общий размер вложений превышает ${maxTotalMib} МиБ`);
     return file;
   }));
   if (files.length !== usedFiles.size || files.some(({ id }) => !usedFiles.has(id))) {
@@ -1062,7 +1064,9 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       if (!visible) fail(410, "Публикация отозвана");
     }
     return { uploads,
-      ...(uploads.some(file => file.viaServer) && { batchUploadBytes: maxProxiedBatchBytes }),
+      ...(uploads.some(file => file.viaServer) && {
+        batchUploadBytes: maxProxiedBatchBytes, batchUploadFiles: maxProxiedBatchFiles,
+      }),
       ...(uploads.some(file => file.url) && { serverUploadFallback: true }),
       ...(visible.published_at && { publication: publicationLink(access, visible) }) };
   }
@@ -1202,7 +1206,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       checkPublicationAuthor(row, authorId);
       if (!row) fail(404, "Публикация не найдена");
       if (row.revoked_at) fail(410, "Публикация отозвана");
-      const entries = unique(array(body.files, parallelFileConfirmations).map(entry => ({
+      const entries = unique(array(body.files, maxProxiedBatchFiles).map(entry => ({
         id: identifier(entry?.id), data: entry.data,
       })));
       if (!entries.length) fail(400, "Укажите вложения для загрузки");
@@ -1212,7 +1216,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       if (total > maxProxiedBatchBytes) fail(413, "Пакет вложений превышает допустимый размер");
       const verified = verifiedFiles(row.id, manifest);
       const bucket = entries.some(({ id }) => files.get(id)?.batchUpload && !row.ready_at && !verified.has(id)) ? storage() : null;
-      const results = await Promise.all(entries.map(({ id, data }) => fileResult(id, async () => {
+      const upload = ({ id, data }) => fileResult(id, async () => {
         const file = files.get(id);
         if (!file) fail(404, "Вложение не найдено в этой публикации");
         if (!file.batchUpload) fail(400, "Для этого вложения нужна прямая загрузка");
@@ -1222,7 +1226,11 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
           if (bytes.toString("base64") !== encoded) fail(400, "Некорректные данные вложения");
           return saveVerifiedFile(row.id, file, bytes, bucket, authorId);
         });
-      })));
+      });
+      const results = [];
+      for (let index = 0; index < entries.length; index += parallelFileConfirmations) {
+        results.push(...await Promise.all(entries.slice(index, index + parallelFileConfirmations).map(upload)));
+      }
       return { results };
     } finally {
       activeUploadBatches--;

@@ -5150,6 +5150,7 @@ const PUBLISH_STEPS = ["prepare", "attachments", "comment", "verify"];
 
 function openPublishProgress() {
   elements.publishProgressModal.hidden = false;
+  elements.publishCancelButton.removeAttribute("aria-busy");
   elements.publishCancelButton.textContent = "Отменить";
   elements.publishCancelButton.disabled = false;
   elements.publishErrorText.hidden = true;
@@ -5177,9 +5178,7 @@ function setPublishProgress({ step = "prepare", percent = 0, status = "", error 
   if (error) {
     elements.publishErrorText.textContent = error;
     elements.publishErrorText.hidden = false;
-    elements.publishProgressHint.textContent = "Черновик сохранён. Уже созданные вложения или комментарии не откатываются.";
-    elements.publishCancelButton.textContent = "Закрыть";
-    elements.publishCancelButton.disabled = false;
+    setPublishProgressClose("Черновик сохранён. Уже созданные вложения или комментарии не откатываются.");
   }
 }
 
@@ -5189,16 +5188,31 @@ function finishPublishProgress(status) {
     item.classList.remove("active", "error");
     item.classList.add("done");
   });
+  setPublishProgressClose("Публикация завершена.");
+}
+
+function setPublishProgressClose(hint) {
+  elements.publishCancelButton.removeAttribute("aria-busy");
   elements.publishCancelButton.textContent = "Закрыть";
   elements.publishCancelButton.disabled = false;
-  elements.publishProgressHint.textContent = "Публикация завершена.";
+  elements.publishProgressHint.textContent = hint;
+}
+
+function finishCancelledPublishProgress() {
+  elements.publishSteps.querySelector(".active")?.classList.remove("active");
+  elements.publishStatusText.textContent = "Публикация отменена";
+  setPublishProgressClose("Уже отправленный файл или комментарий может появиться в задаче.");
 }
 
 function cancelPublishProgress() {
   if (publishInProgress && publishAbortController) {
-    publishAbortController.abort();
+    if (publishAbortController.signal.aborted) return;
     elements.publishCancelButton.disabled = true;
-    elements.publishStatusText.textContent = "Останавливаем публикацию...";
+    elements.publishCancelButton.setAttribute("aria-busy", "true");
+    elements.publishCancelButton.textContent = "Отменяем…";
+    elements.publishStatusText.textContent = "Останавливаем публикацию…";
+    elements.publishProgressHint.textContent = "Завершаем текущий шаг.";
+    publishAbortController.abort();
     return;
   }
   closePublishProgress();
@@ -5254,9 +5268,9 @@ async function uploadPendingImages(settings, issue, options = {}) {
     savedContentForHistory = null;
     updateHistoryButtons();
     if (await saveDraft() === false) throw new Error("Не удалось сохранить связь с вложениями. Проверьте текущую версию отчёта");
-    await saveReportSnapshot("jira-attachment-links");
   };
   if (plan.reused.length) await persist(plan.reused);
+  signal?.throwIfAborted();
   const uploaded = []; onProgress({done:0,total:plan.uploads.length});
   for (const [index, file] of plan.uploads.entries()) {
     signal?.throwIfAborted?.();
@@ -5265,6 +5279,7 @@ async function uploadPendingImages(settings, issue, options = {}) {
     const pending = draft.jiraUploadOperations[uploadKey] ||= { id: crypto.randomUUID(), name: file.name };
     file.attachmentId = pending.id; file.name = pending.name;
     if (await saveDraft() === false) throw new Error("Не удалось сохранить состояние загрузки. Повторите публикацию.");
+    signal?.throwIfAborted();
     // Uploads are not retried automatically: a lost response may hide a successful upload.
     const result = await jiraRequest("/api/jira/attachments", {
       ...settings, ...issue,
@@ -5275,6 +5290,7 @@ async function uploadPendingImages(settings, issue, options = {}) {
     if (!attachment?.id) throw new Error(`Jira не подтвердила загрузку «${file.name}»`);
     if (uploadKey) delete draft.jiraUploadOperations[uploadKey];
     await persist([{...file,...attachment}]); uploaded.push(attachment);
+    signal?.throwIfAborted();
     onProgress({done:index+1,total:plan.uploads.length,current:attachment.filename});
   }
   return uploaded;
@@ -5871,6 +5887,7 @@ async function publishToJira(mode = "auto", preset = null) {
         });
       },
     });
+    publishAbortController.signal.throwIfAborted();
     if (draft.reportId !== publicationReportId) throw new Error("Открыт другой отчёт. Повторите публикацию из нужного отчёта.");
     collectDocumentFields();
     const comment = { format: "wiki", body: trackerPublicationBody("wiki", scope) };
@@ -5899,6 +5916,10 @@ async function publishToJira(mode = "auto", preset = null) {
     showToast(`${linked ? "Обновлено" : "Опубликовано"} в ${issue.issueKey}`);
     if (result?.commentUrl) window.open(result.commentUrl, "_blank", "noopener");
   } catch (error) {
+    if (error.name === "AbortError" && publishAbortController?.signal.aborted) {
+      finishCancelledPublishProgress();
+      return;
+    }
     console.error("Ошибка публикации Jira:", error);
     const message = error.status === 413 && mode !== "new" && currentJiraPublication() ? "Обновлённый отчёт слишком большой для связанного комментария. Выберите «Создать новую публикацию»." : friendlyJiraError(error);
     setPublishProgress({
@@ -10891,6 +10912,7 @@ async function uploadSharedFiles(publishKey, { files, body }, retrying, operatio
 
   const batches = [];
   const direct = [];
+  const batchUploadFiles = prepared.batchUploadFiles ?? 3;
   let batch = [];
   let batchBytes = 0;
   for (const pending of prepared.uploads) {
@@ -10899,7 +10921,7 @@ async function uploadSharedFiles(publishKey, { files, body }, retrying, operatio
       continue;
     }
     const size = fileById.get(pending.id).size;
-    if (batch.length === 3 || batchBytes + size > prepared.batchUploadBytes) {
+    if (batch.length >= batchUploadFiles || batchBytes + size > prepared.batchUploadBytes) {
       batches.push(batch);
       batch = [];
       batchBytes = 0;
@@ -10964,7 +10986,7 @@ async function uploadSharedFiles(publishKey, { files, body }, retrying, operatio
       }
     }
   }
-  // Each server batch writes up to three files at once. Share six slots with
+  // Each server batch processes up to three files in parallel. Share six slots with
   // direct uploads so small batches and large files can progress independently.
   const batchWorkers = Math.min(batches.length, direct.length ? 1 : 2);
   const directWorkers = Math.min(direct.length, 6 - batchWorkers * 3);

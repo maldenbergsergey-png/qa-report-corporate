@@ -198,6 +198,37 @@ async function main() {
     await page.click('#cancelPublishScopeButton');
   }
   await page.setViewportSize({ width: 1440, height: 1000 });
+  // Cancel while saving an upload operation. No file or comment may be sent afterwards.
+  await page.evaluate(() => {
+    const save = saveDraft;
+    saveDraft = async (...args) => {
+      if (publishInProgress && Object.keys(draft.jiraUploadOperations || {}).length) {
+        await new Promise(resolve => {
+          window.releaseUploadSave = () => { saveDraft = save; resolve(); };
+        });
+      }
+      return save(...args);
+    };
+  });
+  await page.click('#publicationMenuButton');
+  await page.click('#publishButton');
+  await page.click('#acceptPublishScopeButton');
+  await page.waitForFunction(() => Boolean(window.releaseUploadSave));
+  const cancel = page.locator('#publishCancelButton');
+  await cancel.click();
+  assert.equal(await cancel.getAttribute('aria-busy'), 'true');
+  assert.equal(await cancel.isDisabled(), true);
+  assert.equal(await cancel.innerText(), 'Отменяем…');
+  assert.equal(await cancel.evaluate(button => getComputedStyle(button, '::before').content), '""');
+  await page.evaluate(() => window.releaseUploadSave());
+  await page.waitForFunction(() => !publishInProgress);
+  assert.equal(await page.locator('#publishStatusText').innerText(), 'Публикация отменена');
+  assert.equal(await page.locator('#publishErrorText').isVisible(), false);
+  assert.equal(await cancel.innerText(), 'Закрыть');
+  assert.equal(await cancel.getAttribute('aria-busy'), null);
+  assert.equal(uploads, 0);
+  assert.equal(commentWrites, 0);
+  await cancel.click();
   // Publish only files, then only images: the excluded kind never uploads or leaves a Jira reference.
   await publish(null, { includeImages: false, includeFiles: true });
   assert.equal(uploads, 1);

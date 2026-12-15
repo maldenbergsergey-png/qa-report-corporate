@@ -548,7 +548,7 @@
   }) {
     const report = sharedDocument(value, remarkScope);
     const maximumFile = 50 * 1024 * 1024;
-    const maximumTotal = 90 * 1024 * 1024;
+    const maximumTotalMib = 250;
     const files = new Map();
     const loadedBySource = new Map();
     let bytesTotal = 0;
@@ -560,30 +560,30 @@
       const attachments = new Set();
       const attachmentIds = [];
       for (const item of items) {
-        try {
-          const source = item.url || JSON.stringify([item.issueUrl, item.jiraId, item.jiraName, item.name]);
-          const identity = JSON.stringify([source, item.name]);
-          let id = loadedBySource.get(identity);
-          if (!id) {
-            onAttachment?.(item.name, completed);
-            const { bytes, type } = await loadAttachment(item, load, maximumFile);
-            const digest = await hash(bytes);
+        const source = item.url || JSON.stringify([item.issueUrl, item.jiraId, item.jiraName, item.name]);
+        const identity = JSON.stringify([source, item.name]);
+        let id = loadedBySource.get(identity);
+        if (!id) {
+          onAttachment?.(item.name, completed);
+          const { bytes, type } = await loadAttachment(item, load, maximumFile).catch(error => {
             signal?.throwIfAborted();
-            id = await hash(encoder.encode(JSON.stringify([digest, type, item.name])));
-            if (!files.has(id)) {
-              bytesTotal += bytes.length;
-              if (bytesTotal > maximumTotal) fail("Вложения публикации занимают больше 90 МиБ.");
-              if (files.size >= 250) fail("В одну публикацию можно включить до 250 файлов.");
-              files.set(id, { id, name: item.name, type, size: bytes.length, sha256: digest, bytes });
-            }
-            loadedBySource.set(identity, id);
-          }
-          attachments.add(id);
-          attachmentIds.push(id);
-        } catch (error) {
+            fail(`Не удалось включить вложение «${item.name}». ${error.message}`);
+          });
+          const digest = await hash(bytes);
           signal?.throwIfAborted();
-          fail(`Не удалось включить вложение «${item.name}». ${error.message}`);
+          id = await hash(encoder.encode(JSON.stringify([digest, type, item.name])));
+          if (!files.has(id)) {
+            bytesTotal += bytes.length;
+            if (bytesTotal > maximumTotalMib * 1024 * 1024) {
+              fail(`Вложения превышают общий лимит ${maximumTotalMib} МиБ. Измените выбор в разделе «Вложения» или исключите пункты с крупными файлами.`);
+            }
+            if (files.size >= 250) fail("В одну публикацию можно включить до 250 файлов.");
+            files.set(id, { id, name: item.name, type, size: bytes.length, sha256: digest, bytes });
+          }
+          loadedBySource.set(identity, id);
         }
+        attachments.add(id);
+        attachmentIds.push(id);
         completed++;
         onProgress?.(completed);
       }

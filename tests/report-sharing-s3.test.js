@@ -50,6 +50,19 @@ test('corporate login publishes, reads, updates and revokes S3 reports and devel
       sections: [{ id: 'section', title: '1. Checks', columns: [{ id: 'check', label: 'Проверка' }], rows: [
         { id: 'row', number: '1.1', status: 'НЕ ОК', cells: { check: { text: 'Example' } } },
       ] }] } };
+  const atLimitFiles = Array.from({ length: 5 }, (_, index) => ({
+    id: `part-${index}`, name: `part-${index}.webm`, type: 'video/webm', size: 50 * 1024 * 1024, sha256: 'a'.repeat(64),
+  }));
+  const atLimitInput = { ...input, publishKey: randomBytes(32).toString('base64url'), files: atLimitFiles,
+    snapshot: { ...input.snapshot, intro: { ...input.snapshot.intro, attachments: atLimitFiles.map(({ id }) => id) } } };
+  const atLimit = await call('/api/shared-reports/prepare', { body: atLimitInput });
+  assert.equal(atLimit.status, 200, await atLimit.clone().text());
+  assert.equal((await atLimit.json()).uploads.length, 5);
+  atLimitFiles.push({ id: 'extra', name: 'extra.txt', type: 'text/plain', size: 1, sha256: 'b'.repeat(64) });
+  atLimitInput.snapshot.intro.attachments.push('extra');
+  const overLimit = await call('/api/shared-reports/prepare', { body: atLimitInput });
+  assert.equal(overLimit.status, 413);
+  assert.match((await overLimit.json()).error, /Общий размер вложений превышает 250 МиБ/);
   const preparedResponse = await call('/api/shared-reports/prepare', { body: input });
   assert.equal(preparedResponse.status, 200, await preparedResponse.clone().text());
   const prepared = await preparedResponse.json(), { publication } = prepared;

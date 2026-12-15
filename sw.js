@@ -1,6 +1,6 @@
 // Corporate navigation ALWAYS reaches the server's existing session gate.
 // No editor HTML, user data, login responses or API results are cached.
-const CACHE_NAME = 'qa-report-corporate-assets-v392';
+const CACHE_NAME = 'qa-report-corporate-assets-v393';
 const SHELL = [
   "/popup-motion.css?v=1",
   "/remarks.css?v=23", "/remarks.js?v=7", "/remarks-ui.js?v=18",
@@ -26,7 +26,7 @@ const SHELL = [
   "/draft-storage-worker.js?v=5",
   "/history-content.js?v=3",
   "/report-text-format.js?v=1",
-  "/report-file.js?v=18",
+  "/report-file.js?v=19",
   "/file-preview.js?v=4",
   "/import-options.js?v=8", "/import-wizard.js?v=9",
   "/attachment-limits.js?v=1",
@@ -35,9 +35,9 @@ const SHELL = [
   "/checklist-table.js?v=4",
   "/icons/icon-192.png?v=2", "/icons/icon-512.png?v=2",
   "/icons/brand-light.png?v=2", "/icons/brand-dark.png",
-  '/report-view.css?v=23', '/report-navigation.js?v=1', '/report-view.js?v=36', '/styles.css?v=230', '/app.js?v=277', '/pwa.js?v=7',
+  '/report-view.css?v=23', '/report-navigation.js?v=1', '/report-view.js?v=36', '/styles.css?v=231', '/app.js?v=278', '/pwa.js?v=7',
   '/jira-markup-import.js?v=15', '/checklist-selection.js?v=7',
-  '/checklist-numbering.js?v=4', '/release-notes.js?v=290',
+  '/checklist-numbering.js?v=4', '/release-notes.js?v=291',
   '/favicon.svg?v=2', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',
 ];
 self.addEventListener('install', event => {

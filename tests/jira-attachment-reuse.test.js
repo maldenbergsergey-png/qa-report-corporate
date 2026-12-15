@@ -34,6 +34,8 @@ test('same numeric ID in another Jira is never reused; missing source reports an
 });
 test('duplicate Jira names use exact URLs and unavailable inventories fail closed',async()=>{
  const result=await reuse.plan([await asset()],options([remote,{...remote,id:'8'}]));assert.equal(result.reused[0].exactUrl,true);
+ await assert.rejects(reuse.plan([await asset()], options([{ ...remote, content: '' }, { ...remote, id: '8' }])),
+  /несколько вложений с именем «Screenshot 2\.txt».*точную ссылку.*файлом с другим именем/i);
  await assert.rejects(reuse.plan([await asset()],{issueUrl,attachments:null}),/проверить/);
 });
 test('invalid source URLs cannot carry credentials or cross into another origin',()=>{
@@ -99,10 +101,26 @@ test('remembered links keep each byte version and target; changed bytes and task
  const moved = await reuse.plan([original], { ...options([]), issueUrl: 'https://jira.example/jira/browse/QA-2', links: document.jiraAttachmentLinks });
  assert.equal(moved.reused.length, 0); assert.equal(moved.uploads.length, 1);
 });
-test('unbound same-name file stops an update without scanning Jira or guessing by name', async () => {
- await assert.rejects(reuse.plan([await asset('original', false)], { ...options(), stopOnUnlinked: true }), /Связь.*утрачена/);
- const original = await asset(); original.source.issueUrl = ''; original.source.hash = '';
- await assert.rejects(reuse.plan([original], { ...options(), stopOnUnlinked: true }), /Связь.*утрачена/);
+test('a replacement with an unconfirmed same-name Jira file can be attached under a different name', async () => {
+ const replacement = await asset('new bytes', false);
+ const update = { ...options(), stopOnUnlinked: true };
+ await assert.rejects(reuse.plan([replacement], update), /уже есть файл «Screenshot 2\.txt».*файлом с другим именем.*импортом из связанного комментария/i);
+ const renamed = { ...replacement, name: 'retest.txt', source: { ...replacement.source, name: '' } };
+ const result = await reuse.plan([renamed], update);
+ assert.equal(result.reused.length, 0);
+ assert.equal(result.uploads.length, 1);
+ assert.equal(result.uploads[0].name, 'retest.txt');
+ assert.equal(Buffer.from(result.uploads[0].dataBase64, 'base64').toString(), 'new bytes');
+});
+test('an unconfirmed legacy ID without a name collision suggests replacing or restoring the file', async () => {
+ const original = await asset();
+ original.source.issueUrl = ''; original.source.hash = '';
+ const update = { ...options([{ ...remote, filename: 'other.txt' }]), stopOnUnlinked: true };
+ await assert.rejects(reuse.plan([original], update), error => {
+  assert.match(error.message, /Не удалось подтвердить связь вложения «Screenshot 2\.txt».*Замените вложение.*импортом из связанного комментария/);
+  assert.doesNotMatch(error.message, /уже есть файл/);
+  return true;
+ });
 });
 test('a new same-name file can still upload when the previous local file is known', async () => {
  const original = await asset(); const document = {};

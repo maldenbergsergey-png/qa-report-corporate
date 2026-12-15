@@ -103,8 +103,11 @@
       const current = asset.source.issueUrl === target ? remote.get(asset.source.id) : null;
       const unchanged = !bytes || (asset.source.hash && asset.source.hash === bytes.hash);
       const use = (file, hash = bytes?.hash || asset.source.hash) => {
-        if (nameCounts.get(file.filename)>1 && !sourceUrl(file.content,target)) throw new Error(`Jira не вернула точную ссылку на «${file.filename}» с одинаковыми именами`);
-        if (!reused.has(String(file.id))) reused.set(String(file.id),{...file, originals:[], hash, issueUrl:target, exactUrl:nameCounts.get(file.filename)>1});
+        const exactUrl = nameCounts.get(file.filename) > 1;
+        if (exactUrl && !sourceUrl(file.content, target)) {
+          throw new Error(`В задаче несколько вложений с именем «${file.filename}». Не удалось получить точную ссылку на нужное вложение. Замените его в отчёте файлом с другим именем.`);
+        }
+        if (!reused.has(String(file.id))) reused.set(String(file.id),{...file, originals:[], hash, issueUrl:target, exactUrl});
         reused.get(String(file.id)).hash ||= hash;
         reused.get(String(file.id)).originals.push(original);
       };
@@ -120,10 +123,14 @@
       const sameLegacyTarget = asset.source.issueUrl === target || (!asset.source.issueUrl && savedUrl
         && savedUrl === sourceUrl(legacy?.content, target));
       if (legacy && (!bytes || !asset.source.hash || asset.source.hash === bytes.hash) && sameLegacyTarget && fitsSize(legacy, bytes)) { use(legacy); continue; }
-      if (stopOnUnlinked && !asset.source.issueUrl && !remembered
-        && !confirmedLinks.some(link => link.attachmentId !== asset.attachmentId && link.filename === (asset.source.name || asset.name))
-        && (asset.source.id || attachments.some(file => file.filename === (asset.source.name || asset.name)))) {
-        throw new Error(`Связь с вложением «${asset.name}» утрачена. Восстановите его через импорт из связанного комментария Jira. Повторная загрузка не начата.`);
+      const filename = asset.source.name || asset.name;
+      const nameConflict = nameCounts.has(filename);
+      if (stopOnUnlinked && !asset.source.issueUrl && !remembered && (asset.source.id || nameConflict)
+        && !confirmedLinks.some(link => link.attachmentId !== asset.attachmentId && link.filename === filename)) {
+        if (nameConflict) {
+          throw new Error(`В задаче уже есть файл «${filename}». Не удалось подтвердить его связь с вложением в отчёте. Замените вложение файлом с другим именем или восстановите прежнее вложение импортом из связанного комментария.`);
+        }
+        throw new Error(`Не удалось подтвердить связь вложения «${asset.name}» с файлом в задаче. Замените вложение локальным файлом или восстановите его импортом из связанного комментария.`);
       }
       if (!bytes) {
         if (!asset.source.issueUrl || !asset.source.id) throw new Error(`Не удалось определить исходное вложение «${asset.name}». Импортируйте его из Jira ещё раз`);

@@ -362,6 +362,7 @@ async function main() {
   await page.reload(); await page.waitForSelector('.cell-file'); await setup();
   await publish(); assert.equal(uploads, 33); assert.equal(downloads, afterRecovery, 'Confirmed bindings need no repeat downloads');
   // Failures must never fall back to uploading every unrecognised file.
+  const commentId = await page.evaluate(() => currentJiraPublication().parts[0].commentId);
   const writesBeforeFailure = commentWrites;
   wrongManifest = true;
   await publish(/другой задачи/);
@@ -371,19 +372,30 @@ async function main() {
   await publish(/HTTP 403|недостаточно прав/);
   manifestFailure = false;
   assert.equal(uploads, 33); assert.equal(commentWrites, writesBeforeFailure);
-  // With neither source attributes nor a saved record, stop instead of scanning files or duplicating one.
-  await page.evaluate(() => {
-    window.savedAttachmentLinks = draft.jiraAttachmentLinks;
+  // Replace a file in an older publication whose saved binding is unavailable.
+  const replacementContent = JSON.stringify({ result: 'retested' });
+  const replaceFile = async (id, name) => page.evaluate(({ id, name, contents }) => {
+    const node = document.querySelector(`.cell-file[data-attachment-id="${id}"]`);
+    node.outerHTML = createFileCardHtml({
+      id: 'retest-file', name, type: 'application/json', size: contents.length,
+      dataUrl: `data:application/json;base64,${btoa(contents)}`,
+    });
     draft.jiraAttachmentLinks = draft.jiraAttachmentLinks.filter(link => link.attachmentId !== 'legacy-1');
-    const node = document.querySelector('.cell-file[data-attachment-id="legacy-1"]');
-    for (const attribute of [...node.attributes]) if (attribute.name.startsWith('data-jira-')) node.removeAttribute(attribute.name);
     collectDocumentFields(); historyCurrent = serializeDraft();
-  });
-  await publish(/Связь.*утрачена/);
+  }, { id, name, contents: replacementContent });
+  await replaceFile('legacy-1', 'legacy-1.json');
+  await publish(/уже есть файл «legacy-1\.json».*файлом с другим именем.*импортом из связанного комментария/i);
   assert.equal(uploads, 33); assert.equal(commentWrites, writesBeforeFailure);
   assert.equal(downloads, beforeRecovery);
-  await page.evaluate(() => { draft.jiraAttachmentLinks = window.savedAttachmentLinks; delete window.savedAttachmentLinks; });
-  await publish(); assert.equal(uploads, 33); assert.equal(downloads, beforeRecovery);
+  await replaceFile('retest-file', 'retest-1.json');
+  await publish();
+  assert.equal(uploads, 34); assert.equal(commentWrites, writesBeforeFailure + 1);
+  assert.equal(downloads, beforeRecovery);
+  const replacement = inventories.get(issueUrl).find(file => file.filename === 'retest-1.json');
+  assert.ok(replacement);
+  assert.equal(Buffer.from(remoteBytes.get(replacement.id).dataBase64, 'base64').toString(), replacementContent);
+  assert.match(comments.get(commentId), /retest-1\.json/);
+  assert.doesNotMatch(comments.get(commentId), /legacy-1\.json/);
   // Exclusions apply before both attachment discovery and comment rendering.
   await page.evaluate(() => {
     const file = createFileCardHtml({ id: 'excluded-file', name: 'excluded.json', type: 'application/json',
@@ -400,7 +412,6 @@ async function main() {
     await page.waitForSelector('#publishReportExclusionList input[data-row-id="excluded-point"]');
   };
   const excludedPoint = page.locator('#publishReportExclusionList input[data-row-id="excluded-point"]');
-  const commentId = await page.evaluate(() => currentJiraPublication().parts[0].commentId);
   await openScope();
   assert.equal(await page.locator('#publishExclusionReset').isVisible(), false);
   assert.match(await page.locator('#publishScopeSummary').textContent(), /строк — 2/);
@@ -420,9 +431,9 @@ async function main() {
   await page.click('#acceptPublishScopeButton');
   await page.waitForFunction(() => !publishInProgress);
   assert.equal(await page.locator('#publishErrorText').isVisible(), false);
-  assert.equal(uploads, 33, 'An excluded file must never reach Jira');
+  assert.equal(uploads, 34, 'An excluded file must never reach Jira');
   assert.doesNotMatch(comments.get(commentId), /Внутренняя проверка|excluded\.json/);
-  assert.match(comments.get(commentId), /legacy-1\.json/);
+  assert.match(comments.get(commentId), /retest-1\.json/);
   await page.click('#publishCancelButton');
   await page.reload();
   await page.waitForSelector('.cell-file[data-attachment-id="excluded-file"]');

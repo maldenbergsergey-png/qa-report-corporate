@@ -1297,13 +1297,51 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
     return sections.flatMap(section => section.rows.filter(point => !ids.has(point.id)).map(point => [section.id, point.id]));
   }
 
-  function currentHandoff(row, additions = []) {
+  const resultPointKey = item => Retest.key(item.sectionId, item.rowId);
+
+  function untouchedPassedAdditions({ sections, answers, answerFiles, workflow }) {
+    if (!workflow.additions?.length) return new Set();
+    const added = new Set(workflow.additions.map(ids => Retest.key(...ids)));
+    const activity = new Set([
+      ...answers.filter(Retest.hasDeveloperReply), ...answerFiles,
+      ...workflow.results.filter(Retest.hasRetestEntry), ...(workflow.files || []),
+    ].map(resultPointKey));
+    return new Set(Retest.scopedPoints(sections, ["OK"]).map(ids => Retest.key(...ids))
+      .filter(key => added.has(key) && !activity.has(key)));
+  }
+
+  function correctionScope(row, sections, handoff) {
+    const corrections = handoff?.corrections;
+    if (!corrections?.length || handoff.correctionsReviewed) return corrections;
+    const archived = db().prepare("SELECT report_json FROM shared_retest_rounds WHERE publication_id=? AND round=?")
+      .get(row.id, row.round_no - 1);
+    if (!archived) return corrections;
+    const report = JSON.parse(archived.report_json);
+    const ignored = untouchedPassedAdditions(report);
+    if (!ignored.size) return corrections;
+    const { issues, pending } = Retest.review(report.workflow);
+    const automatic = new Set([...issues, ...pending].map(ids => Retest.key(...ids)));
+    // Older handoffs used the same list for automatic scope and explicit expansion.
+    if (corrections.some(ids => !automatic.has(Retest.key(...ids)))) return corrections;
+    const stillPassed = new Set(Retest.scopedPoints(sections, ["OK"]).map(ids => Retest.key(...ids)));
+    const { answers, answerFiles } = publicationAnswers(row.id);
+    const frozen = JSON.parse(row.retest_required || "[]");
+    for (const ids of frozen) ignored.delete(Retest.key(...ids));
+    for (const item of [...answers.filter(Retest.hasDeveloperReply), ...answerFiles]) ignored.delete(resultPointKey(item));
+    return corrections.filter(ids => {
+      const key = Retest.key(...ids);
+      return !ignored.has(key) || !stillPassed.has(key);
+    });
+  }
+
+  function currentHandoff(row, sections, additions) {
     if (!row.retest_handoff) return undefined;
     const handoff = JSON.parse(row.retest_handoff), fingerprints = pointFingerprints(row);
     handoff.points = handoff.points.filter(item => fingerprints.get(Retest.key(item.sectionId, item.rowId)) === item.fingerprint);
     handoff.pending = handoff.pending.filter(ids => fingerprints.has(Retest.key(...ids)));
-    if (handoff.corrections) {
-      const corrections = [...handoff.corrections, ...additions].map(ids => [Retest.key(...ids), ids]);
+    const selected = correctionScope(row, sections, handoff);
+    if (selected) {
+      const corrections = [...selected, ...additions].map(ids => [Retest.key(...ids), ids]);
       handoff.corrections = [...new Map(corrections.filter(([key]) => fingerprints.has(key))).values()];
     }
     return handoff;
@@ -1332,7 +1370,9 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
           const verified = state.results.filter(Retest.hasRetestEntry).map(result => [result.sectionId, result.rowId]);
           corrections.push(...(scoped.length ? scoped : verified.length ? verified : Retest.scopedPoints(snapshot.sections, [], state.handoff)));
         }
-        next.corrections = corrections;
+        const ignored = untouchedPassedAdditions(report);
+        next.corrections = corrections.filter(ids => !ignored.has(Retest.key(...ids)));
+        next.correctionsReviewed = true;
       }
       handoff = JSON.stringify(next);
       state.returnedAt = now;
@@ -1490,7 +1530,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
       AND retest_round=? AND deleted_at IS NULL`).all(row.id, row.round_no).map(presentAnswerFile) : [];
     const points = sections || JSON.parse(row.snapshot_json).sections;
     const additions = roundAdditions(row, points);
-    const handoff = currentHandoff(row, additions);
+    const handoff = currentHandoff(row, points, additions);
     const frozen = JSON.parse(row.retest_required || "[]");
     const frozenKeys = new Set(frozen.map(ids => Retest.key(...ids)));
     const addedAfterClose = row.corrections_closed_at ? additions.filter(ids => !frozenKeys.has(Retest.key(...ids))) : [];
@@ -1541,6 +1581,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
         if (handoff?.corrections) {
           const { sections } = JSON.parse(row.snapshot_json);
           handoff.corrections = Retest.scopedPoints(sections);
+          handoff.correctionsReviewed = true;
           connection.prepare("UPDATE shared_publications SET retest_handoff=? WHERE id=?").run(JSON.stringify(handoff), id);
         }
       } else if (action === "close-corrections") {
@@ -1549,7 +1590,7 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
           const { answers, answerFiles } = publicationAnswers(id);
           const snapshot = JSON.parse(row.snapshot_json);
           const additions = roundAdditions(row, snapshot.sections);
-          const required = Retest.requiredPoints(snapshot.sections, answers, answerFiles, currentHandoff(row, additions), snapshot.defaultStatuses);
+          const required = Retest.requiredPoints(snapshot.sections, answers, answerFiles, currentHandoff(row, snapshot.sections, additions), snapshot.defaultStatuses);
           const included = Retest.scopedPoints(snapshot.sections, [], { corrections: [...required, ...additions] });
           connection.prepare("UPDATE shared_publications SET corrections_closed_at=?,retest_required=? WHERE id=?")
             .run(now, JSON.stringify(included), id);
@@ -1616,8 +1657,9 @@ function createReportSharing({ getDb, readJson, sendJson, requestOrigin, allowLo
   }
 
   function requirePoint(row, sectionId, rowId) {
-    const selected = !row.corrections_closed_at && row.retest_handoff && JSON.parse(row.retest_handoff).corrections;
     const sections = JSON.parse(row.snapshot_json).sections;
+    const handoff = !row.corrections_closed_at && row.retest_handoff && JSON.parse(row.retest_handoff);
+    const selected = correctionScope(row, sections, handoff);
     if (selected && !selected.some(ids => ids[0] === sectionId && ids[1] === rowId) &&
         !roundAdditions(row, sections).some(ids => ids[0] === sectionId && ids[1] === rowId))
       fail(409, "Этот пункт не отправлен на текущую доработку.");

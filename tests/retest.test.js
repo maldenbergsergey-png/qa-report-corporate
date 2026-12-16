@@ -6,8 +6,7 @@ const { createReportSharing } = require("../report-sharing");
 const Retest = require("../retest");
 
 const key = () => randomBytes(32).toString("base64url");
-function sharingFixture(t) {
-  const db = new DatabaseSync(":memory:");
+function sharingFixture(t, db = new DatabaseSync(":memory:")) {
   t.after(() => db.close());
   const origin = "https://qa.example.test";
   const objects = new Map();
@@ -318,6 +317,61 @@ test("new checklist points join the current round without changing prior results
   assert.equal((await post("retest-result", result("during-second-retest", "OK"), 2)).status, 200);
   assert.deepEqual((await read("?round=1")).sections[0].rows.map(row => row.id),
     ["issue", "during-retest", "old-unchecked", "old-ok"]);
+});
+
+test("untouched checklist additions already marked OK stay outside repeat corrections, including saved handoffs", async t => {
+  const db = new DatabaseSync(":memory:");
+  const call = sharingFixture(t, db);
+  const owner = "publisher";
+  const point = (id, status) => ({ id, status, cells: { check: { text: id } } });
+  const rows = [point("issue", "НЕ ОК"), point("original-ok", "OK")];
+  const snapshot = { defaultStatuses: ["НЕ ОК"], sections: [{ id: "s", columns: [{ id: "check", label: "Проверка" }], rows }] };
+  const pub = (await call("", { snapshot, files: [], publishKey: key() }, null, owner)).data.publication;
+  const url = "/" + pub.id;
+  const post = async (action, body = {}, round = 1, status = 200) => {
+    const response = await call(url + "/" + action, body, pub.replyToken, owner, round);
+    assert.equal(response.status, status, response.error);
+  };
+  const read = async (query = "") => (await call(url + query, undefined, pub.readToken, owner)).data.report;
+  rows.push(point("added-ok", "OK"), point("added-ok-cyrillic", "ОК"), point("failed-retest", "ОК"),
+    point("comment-only", "OK"), point("replied", "OK"), point("added-unchecked", "НЕ ПРОВЕРЕНО"));
+  const update = await call("/prepare", { snapshot, files: [], publishKey: key(),
+    update: { id: pub.id, ownerToken: pub.ownerToken, round: 1 } }, null, owner);
+  assert.equal(update.status, 200, update.error);
+  const reply = { sectionId: "s", rowId: "replied", status: "fixed", revision: 0, comment: "" };
+  await post("answers", reply);
+  await post("close-corrections");
+  await post("start-retest");
+  await post("retest-result", { sectionId: "s", rowId: "issue", status: "НЕ ОК", revision: 0, comment: "" });
+  await post("retest-result", { sectionId: "s", rowId: "failed-retest", status: "НЕ ОК", revision: 0, comment: "" });
+  await post("retest-result", { sectionId: "s", rowId: "comment-only", status: "", revision: 0, comment: "Check the missing evidence" });
+  await post("return-to-corrections", { revision: 3 });
+
+  const current = await read();
+  const expected = ["issue", "failed-retest", "comment-only", "replied", "added-unchecked"].map(id => ["s", id]);
+  assert.deepEqual(current.workflow.handoff.corrections, expected);
+  const archived = await read("?round=1");
+  assert.ok(archived.workflow.required.some(([, id]) => id === "added-ok"));
+  assert.deepEqual(current.sections[0].rows.map(row => row.status), rows.map(row => row.status));
+  await post("answers", { ...reply, rowId: "added-ok" }, 2, 409);
+
+  const { correctionsReviewed, ...oldHandoff } = current.workflow.handoff;
+  oldHandoff.corrections = [...expected, ["s", "added-ok"], ["s", "added-ok-cyrillic"]];
+  const storeHandoff = handoff => db.prepare("UPDATE shared_publications SET retest_handoff=? WHERE id=?")
+    .run(JSON.stringify(handoff), pub.id);
+  storeHandoff(oldHandoff);
+  assert.deepEqual((await read()).workflow.handoff.corrections, expected);
+  assert.deepEqual(await read("?round=1"), archived);
+  await post("answers", { ...reply, rowId: "added-ok" }, 2, 409);
+
+  const all = rows.map(row => ["s", row.id]);
+  storeHandoff({ ...oldHandoff, corrections: all });
+  assert.deepEqual((await read()).workflow.handoff.corrections, all);
+  storeHandoff(oldHandoff);
+  await post("include-all-corrections", {}, 2);
+  assert.deepEqual((await read()).workflow.handoff.corrections, all);
+  await post("close-corrections", {}, 2);
+  assert.deepEqual((await read()).workflow.required, all);
 });
 
 test("a comment and attachment without a status stay pending and are retained in the retest archive", async t => {

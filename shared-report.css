@@ -110,8 +110,8 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 #report-filter-reset:disabled { cursor: default; }
 #retest-filter-controls:not([hidden]) { display: grid; gap: 10px; padding: 0 2px 10px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
 .report-filter-panel:has(#retest-filter-controls:not([hidden])) { width: 316px; }
-#report-filter-source { display: flex; }
-#report-filter-source button { flex: 1; padding: 6px 4px; min-height: 38px; font-size: .8rem; }
+#report-filter-source { font-size: .84rem; }
+#report-filter-source .ui-mode-option { white-space: normal; text-wrap: balance; }
 #retest-filter-controls label { display: flex; align-items: center; gap: 8px; padding: 2px 5px; color: var(--text); font-size: .82rem; cursor: pointer; }
 #retest-filter-controls input { flex: none; accent-color: var(--accent); }
 #retest-filter-feedback { margin: -4px 5px 0; color: var(--muted); font-size: .78rem; line-height: 1.4; }

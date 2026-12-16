@@ -67,7 +67,19 @@
 
 *, *::before, *::after { box-sizing: border-box; }
 [hidden] { display: none !important; }
-body { margin: 0; background: var(--canvas); color: var(--text); line-height: 1.5; }
+body {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  height: 100dvh;
+  margin: 0;
+  overflow: hidden;
+  background: var(--canvas);
+  color: var(--text);
+  line-height: 1.5;
+}
+body > main { flex: 1; min-height: 0; }
+#report, .report-page-state { height: 100%; }
 a { color: var(--accent); }
 button, select, textarea { font: inherit; }
 button, select, summary { cursor: pointer; }
@@ -809,9 +821,8 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 .conflict-actions { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; }
 .report-page-state {
   display: grid;
-  place-items: center;
-  min-height: 100vh;
-  min-height: 100dvh;
+  place-items: safe center;
+  overflow: auto;
   padding: 24px;
   text-align: center;
 }
@@ -1067,7 +1078,10 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
 @media (max-width: 760px) {
   .report-document { padding-inline: 12px; }
   .qa-report-view { --answer-status-width: 230px; --answer-comment-width: 220px; }
-  .shared-workspace:has(.answer-panel:not([hidden])) { grid-template-columns: minmax(0, 1fr); grid-template-rows: minmax(120px, 1fr) minmax(180px, 42%); }
+  .shared-workspace:has(.answer-panel:not([hidden])) {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr) minmax(min(180px, 50%), 42%);
+  }
   .answer-panel { margin: 0 12px 12px; padding: 12px; }
   .answer-panel-heading { padding-bottom: 10px; }
   .answer-panel-heading h2 { margin-bottom: 8px; }

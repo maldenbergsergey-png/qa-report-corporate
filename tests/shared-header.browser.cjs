@@ -20,6 +20,29 @@ async function assertMenuAboveDetails(page, item, menu) {
   assert.equal(result.intersects, true, JSON.stringify(result));
   assert.equal(result.front, true, JSON.stringify(result));
 }
+async function checkViewportScroll(page) {
+  const content = page.locator(".report-content");
+  const toolbar = page.locator("#report > .toolbar");
+  const toolbarTop = (await toolbar.boundingBox()).y;
+  assert.ok(toolbarTop >= 0);
+  await content.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  await page.evaluate(() => window.scrollTo(0, document.scrollingElement.scrollHeight));
+  const layout = await content.evaluate(el => {
+    const page = document.scrollingElement;
+    const panel = document.getElementById("answer-panel");
+    const footer = document.querySelector(".policy-footer");
+    return { contentScroll: el.scrollTop, contentBottom: el.getBoundingClientRect().bottom,
+      panelBottom: panel.getBoundingClientRect().bottom,
+      pageScroll: page.scrollTop, pageHeight: page.clientHeight, pageScrollHeight: page.scrollHeight,
+      availableBottom: footer?.getBoundingClientRect().top ?? page.clientHeight };
+  });
+  assert.ok(layout.contentScroll > 0, JSON.stringify(layout));
+  assert.equal(layout.pageScroll, 0, JSON.stringify(layout));
+  assert.equal(layout.pageScrollHeight, layout.pageHeight, JSON.stringify(layout));
+  assert.equal((await toolbar.boundingBox()).y, toolbarTop);
+  assert.ok(Math.max(layout.contentBottom, layout.panelBottom) <= layout.availableBottom, JSON.stringify(layout));
+}
+
 async function checkFilteredLayout(page, f) {
   const columns = [{ id: "check", label: "Проверка" }];
   const { data: { publication } } = await f.json("", { method: "POST", body: {
@@ -322,6 +345,12 @@ async function main() {
   assert.ok(narrow.titleHeight > 45, JSON.stringify(narrow));
   assert.ok(narrow.titleTop >= narrow.detailsBottom && Math.abs(narrow.headTop - narrow.titleBottom) < 2, JSON.stringify(narrow));
   if (visualProbes) await assertHeaderGlass(page, '#report');
+  await checkViewportScroll(page);
+  await chooseAnswerView(page, "side");
+  await page.setViewportSize({ width: 700, height: 320 });
+  await checkViewportScroll(page);
+  await page.setViewportSize({ width: 1600, height: 900 });
+  await checkViewportScroll(page);
   await checkFilteredLayout(page, f);
   assert.deepEqual(errors, []);
   console.log("Shared header: key, controls, pinning, scroll overlap and narrow layout passed.");

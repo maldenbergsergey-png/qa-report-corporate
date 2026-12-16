@@ -1,5 +1,15 @@
 window.QaReportReleases = [
   {
+    version: "0.47.7", date: "2026-12-16",
+    changes: {
+      new: [],
+      improvements: [],
+      fixes: [
+        "В отчёте по ссылке верхняя панель остаётся на экране даже в конце чек-листа.",
+      ],
+    }
+  },
+  {
     version: "0.47.6", date: "2026-12-15",
     changes: {
       new: [],

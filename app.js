@@ -10424,28 +10424,15 @@ function sharedJiraComment(report, url) {
   if (!fields.length) {
     fields.push({ text: report.title?.trim() || issueKeyFromUrl(report.issueUrl) || "Отчёт о тестировании" });
   }
-  const heading = fields.map(({ text, color }) => {
-    const bold = `<strong>${escapeHtml(text)}</strong>`;
-    return color ? `<span style="color:${color}">${bold}</span>` : bold;
-  });
-  const { statuses, statusKey } = window.QaReportView;
-  const counts = new Map([...statuses.keys()].map(status => [status, 0]));
-  for (const section of report.sections) {
-    for (const row of section.rows) {
-      const status = (report.publicationKind === "remarks" ? row.status : statusKey(row.status)) || "Статус не указан";
-      counts.set(status, (counts.get(status) || 0) + 1);
-    }
-  }
-  const summary = [...counts].filter(([, count]) => count)
-    .map(([status, count]) => `${escapeHtml(status)} — ${count}`).join(" · ");
+  const { statusKey, reportStatusSummary, reportCommentHtml } = window.QaReportView;
+  const summary = reportStatusSummary(report.sections.flatMap(section => section.rows.map(row =>
+    (report.publicationKind === "remarks" ? row.status : statusKey(row.status)) || "Статус не указан")));
   const detail = report.publicationKind === "remarks"
     ? (report.referenceSections?.length ? "Ответить на замечания и посмотреть чек-лист можно по ссылке." : "Ответить на замечания можно по ссылке.")
     : overallStatus === "НЕ ОК" ? "Пункты, требующие внимания, доступны по ссылке:"
     : "Подробности проверки — в отчёте по ссылке ниже:";
-  const body = `${detail}<br><a href="${escapeHtml(url)}">Открыть отчёт</a>`;
   const label = report.publicationKind === "remarks" ? "Замечания" : "Пункты";
-  const blocks = [heading.join("<br>"), ...(summary ? [label + ": " + summary] : []), body];
-  const html = `<p>${blocks.join("<br><br>")}</p>`;
+  const html = reportCommentHtml({ heading: fields, summary: summary ? [label + ": " + summary] : [], detail, url });
   return { html, wiki: htmlToWiki(html, { forPublication: true }) };
 }
 

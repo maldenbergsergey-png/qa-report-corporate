@@ -44,6 +44,31 @@
     return link;
   }
 
+  function reportStatusSummary(pointStatuses) {
+    const counts = new Map([...statuses.keys()].map(status => [status, 0]));
+    for (const status of pointStatuses) counts.set(status, (counts.get(status) || 0) + 1);
+    return [...counts].filter(([, count]) => count).map(([status, count]) => `${status} — ${count}`).join(" · ");
+  }
+
+  function reportCommentHtml({ heading, summary, detail, url }) {
+    const paragraph = element("p");
+    heading.forEach(({ text, color }, index) => {
+      if (index) paragraph.append(element("br"));
+      const bold = element("strong", "", text);
+      if (color) {
+        const span = element("span");
+        span.style.color = color;
+        span.append(bold);
+        paragraph.append(span);
+      } else paragraph.append(bold);
+    });
+    for (const line of summary) paragraph.append(element("br"), element("br"), line);
+    const link = element("a", "", "Открыть отчёт");
+    link.href = url;
+    paragraph.append(element("br"), element("br"), detail, element("br"), link);
+    return paragraph.outerHTML;
+  }
+
   function statusTag(status) {
     const tag = element("span", "report-tag", status || "Статус не указан");
     tag.dataset.tone = statusMeta(status).tone;
@@ -1016,5 +1041,5 @@
 
   root.QaReportView = { statuses, statusKey, statusMeta, statusTag, externalLink, renderOverview, createSection, createSectionHeadingObserver, syncSectionHeadings, appendStatusOptions, createEmptyState,
     lineCountLabel, formatReportCode, createCodePreview, createPreview, createColumnPins, createColumnResizer, createColumnResizers, arrangeTableColumns, createOverviewControl,
-    statusFilterLabel, createOrderControl };
+    statusFilterLabel, createOrderControl, reportStatusSummary, reportCommentHtml };
 })(window);

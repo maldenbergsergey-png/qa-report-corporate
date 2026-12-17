@@ -2822,6 +2822,79 @@
     return rework.checked ? "rework" : "passed";
   }
 
+  function retestComment(report) {
+    const { pending, issues } = Retest.review(report.workflow);
+    const checked = report.workflow.results.filter(result => result.status && result.status !== "НЕ ПРОВЕРЕНО");
+    const pointStatuses = [...checked.map(result => result.status), ...pending.map(() => "НЕ ПРОВЕРЕНО")];
+    const { reportStatusSummary, reportCommentHtml } = window.QaReportView;
+    const counts = reportStatusSummary(pointStatuses);
+    const label = report.publicationKind === "remarks" ? "Замечания" : "Пункты";
+    const summary = counts ? [label + ": " + counts] : [];
+    if (issues.length) {
+      const issueKeys = new Set(issues.map(ids => answerKey(...ids)));
+      const numbers = report.sections.flatMap((section, sectionIndex) => section.rows
+        .map((row, rowIndex) => issueKeys.has(answerKey(section.id, row.id)) && (row.number || `${sectionIndex + 1}.${rowIndex + 1}`))
+        .filter(Boolean));
+      if (numbers.length) summary.push("С замечаниями: " + numbers.join(", "));
+    }
+
+    const environment = report.environment?.trim();
+    const result = "РЕ-ТЕСТ — НЕ ОК";
+    const color = "#de350b";
+    const heading = [...(environment ? [{ text: "Проверено на " + environment }] : []), { text: result, color }];
+    const detail = "Пункты, требующие внимания, доступны по ссылке:";
+    const url = `${location.origin}/shared-report/${reportId}#${token}`;
+    const html = reportCommentHtml({ heading, summary, detail, url });
+    const escapeWiki = text => text.replace(/\s*\n\s*/g, " ").replace(/[\\*|\[\]{}]/g, "\\$&");
+    const wikiHeading = [...(environment ? [`*Проверено на ${escapeWiki(environment)}*`] : []), `{color:${color}}*${result}*{color}`];
+    const wiki = [wikiHeading.join("\n"), ...summary.map(escapeWiki), `${detail}\n[Открыть отчёт|${url}]`].join("\n\n");
+    return { html, wiki };
+  }
+
+  function configureRetestComment() {
+    if (workflow.phase !== "corrections" || workflow.archived || !workflow.handoff?.corrections) return;
+    const copy = document.getElementById("workflow-copy-retest");
+    copy.hidden = false;
+    let comment;
+    async function load() {
+      if (comment || copy.disabled) return;
+      copy.disabled = true;
+      workflowNotice.textContent = "Загружаем результаты ретеста…";
+      try {
+        const { report } = await (await request("?round=" + (workflow.round - 1))).json();
+        comment = retestComment(report);
+        workflowNotice.textContent = "";
+      } catch {
+        workflowNotice.textContent = "Не удалось загрузить результаты ретеста. Попробуйте ещё раз.";
+      } finally {
+        copy.disabled = false;
+      }
+    }
+    workflowBar.addEventListener("toggle", () => {
+      if (workflowBar.open) void load();
+    });
+    copy.onclick = async () => {
+      if (!comment) {
+        await load();
+        if (comment) workflowNotice.textContent = "Результаты загружены. Теперь можно скопировать комментарий.";
+        return;
+      }
+      try {
+        try {
+          await navigator.clipboard.write([new ClipboardItem({
+            "text/html": new Blob([comment.html], { type: "text/html" }),
+            "text/plain": new Blob([comment.wiki], { type: "text/plain" }),
+          })]);
+        } catch {
+          await copyText(comment.wiki, workflowPopover, copy);
+        }
+        workflowNotice.textContent = "Комментарий ретеста скопирован.";
+      } catch {
+        workflowNotice.textContent = "Не удалось скопировать комментарий ретеста.";
+      }
+    };
+  }
+
   function configureWorkflow(report) {
     workflow = report.workflow;
     if (!workflow) return;
@@ -2864,6 +2937,7 @@
     document.getElementById("workflow-stage").textContent = stage;
     workflowBar.querySelector("summary").setAttribute("aria-label", stage + ". История этапов");
     renderWorkflowHistory();
+    configureRetestComment();
     for (const item of workflow.history || []) archivedTimeline.set(answerKey(item.sectionId, item.rowId), item.rounds);
     for (const result of workflow.results) retests.set(answerKey(result.sectionId, result.rowId), result);
     for (const file of workflow.files || []) rememberAnswerFile(file);

@@ -134,7 +134,6 @@
 }
 .qa-report-view .report-view-reset:hover { background: var(--reading-subtle); }
 .qa-report-view .report-view-reset:focus-visible { outline: 1px solid var(--reading-accent); outline-offset: 2px; }
-.qa-report-view .report-section:not([hidden]) ~ .report-section:not([hidden]) { margin-top: 18px; }
 .qa-report-view .report-section h2 { margin: 0 0 7px; font-size: .97rem; overflow-wrap: anywhere; }
 .qa-report-view .point-index { font-variant-numeric: tabular-nums; color: var(--muted); }
 .qa-report-view .table-frame {
@@ -623,6 +622,14 @@
 .qa-report-view .report-section > h2::after {
   right: -1px;
   background: radial-gradient(circle at 0 100%, transparent calc(var(--radius-surface, 12px) - 1px), var(--canvas) var(--radius-surface, 12px));
+}
+/* Inline headings share a border with the preceding table. */
+:is(.report-preview, #report) .report-section:not([hidden]) ~ .report-section > h2:not(.is-stuck) {
+  border-start-start-radius: 0;
+  border-start-end-radius: 0;
+  border-block-start-color: transparent;
+  box-shadow: none;
+  &::before, &::after { display: none; }
 }
 .report-preview:is(:has(#previewOverview[hidden]), :has(#previewOverview .overview-pin[aria-pressed="true"])) .report-section > h2.is-stuck::after,
 #report:is(:has(#report-overview[hidden]), :has(#report-overview-pin[aria-pressed="true"])) .report-section > h2.is-stuck::after { display: none; }

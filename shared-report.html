@@ -12,7 +12,7 @@
     <link rel="stylesheet" href="/checklist-tags.css?v=23&amp;view=shared" />
     <link rel="stylesheet" href="/report-view.css?v=24&amp;view=shared" />
     <link rel="stylesheet" href="/status-palette.css?v=2&amp;view=shared" />
-    <link rel="stylesheet" href="/shared-report.css?v=87&amp;view=shared" />
+    <link rel="stylesheet" href="/shared-report.css?v=88&amp;view=shared" />
     <link rel="stylesheet" href="/dialog-controls.css?v=3&amp;view=shared" />
     <link rel="stylesheet" href="/mcp-settings.css?v=7&amp;view=shared" />
     <link rel="stylesheet" href="/ui-radius.css?v=1&amp;view=shared" />
@@ -96,9 +96,9 @@
                       </summary>
                       <div class="toolbar-popover report-filter-panel">
                         <div id="retest-filter-controls" hidden>
-                          <div class="ui-mode-switch" id="report-filter-source" role="group" aria-label="По какому статусу отбирать пункты">
-                            <button class="ui-mode-option" type="button" value="original" aria-pressed="true">Статус в чек-листе</button>
-                            <button class="ui-mode-option" type="button" value="retest" aria-pressed="false">Результат ретеста</button>
+                          <div id="report-filter-source" role="group" aria-label="По какому статусу отбирать пункты">
+                            <button class="settings-tab" type="button" value="original" aria-pressed="true">Статус в чек-листе</button>
+                            <button class="settings-tab" type="button" value="retest" aria-pressed="false">Результат ретеста</button>
                           </div>
                           <label><input type="checkbox" id="hide-retest-ok"><span>Скрыть прошедшие ретест</span></label>
                           <p id="retest-filter-feedback" aria-live="polite" hidden></p>

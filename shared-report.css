@@ -109,9 +109,23 @@ button:where(:not(.button, .icon-button)):hover:not(:disabled) { background: var
 #report-round-filter { margin-bottom: 4px; }
 #report-filter-reset:disabled { cursor: default; }
 #retest-filter-controls:not([hidden]) { display: grid; gap: 10px; padding: 0 2px 10px; border-bottom: 1px solid var(--line); margin-bottom: 8px; }
-.report-filter-panel:has(#retest-filter-controls:not([hidden])) { width: 316px; }
-#report-filter-source { font-size: .84rem; }
-#report-filter-source .ui-mode-option { white-space: normal; text-wrap: balance; }
+.report-filter-panel:has(#retest-filter-controls:not([hidden])) { width: 352px; }
+#report-filter-source { display: flex; gap: 4px; min-width: 0; font-size: .84rem; }
+#report-filter-source .settings-tab {
+  flex: 1 1 auto;
+  min-width: 0;
+  min-height: 34px;
+  padding: 4px;
+  border-radius: var(--radius-control);
+  background: transparent;
+  text-wrap: balance;
+}
+@media (forced-colors: active) {
+  #report-filter-source .settings-tab[aria-pressed="true"]::after {
+    background: Highlight;
+    forced-color-adjust: none;
+  }
+}
 #retest-filter-controls label { display: flex; align-items: center; gap: 8px; padding: 2px 5px; color: var(--text); font-size: .82rem; cursor: pointer; }
 #retest-filter-controls input { flex: none; accent-color: var(--accent); }
 #retest-filter-feedback { margin: -4px 5px 0; color: var(--muted); font-size: .78rem; line-height: 1.4; }
@@ -1368,6 +1382,9 @@ body:has(.shared-viewer[open]) { overflow: hidden; }
   box-shadow: 0 10px 24px #0004;
 }
 #report .toolbar-settings:not([open]) .toolbar-settings-panel { display: none; }
+#report .toolbar-settings-panel:has(#report-filter[open] #retest-filter-controls:not([hidden])) {
+  width: min(372px, calc(100vw - 24px));
+}
 #report .toolbar-settings-panel :is(.toolbar-layout, .toolbar-filters) {
   display: grid;
   grid-template-columns: minmax(0, 1fr);

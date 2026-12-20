@@ -44,6 +44,7 @@ async function main() {
   async function chooseFilter(id, value) {
     await page.click(`#${id}Button`);
     await page.locator(`.history-filter-popover:popover-open button[data-value="${value}"]`).click();
+    await page.locator('.history-filter-popover:visible').first().waitFor({ state: 'hidden' });
   }
   const errors = [];
   page.on('pageerror', error => errors.push(error.message));
@@ -93,12 +94,20 @@ async function main() {
     fs.mkdirSync(process.env.QA_REPORT_SCREENSHOTS, { recursive: true });
     await page.screenshot({ path: path.join(process.env.QA_REPORT_SCREENSHOTS, `${name}.png`) });
   };
-  const controlsFit = selector => page.locator(selector).evaluate(modal => {
+  const controlsFit = selector => page.locator(selector).evaluate(async modal => {
+    await Promise.allSettled(modal.getAnimations().map(animation => animation.finished));
     const bounds = modal.getBoundingClientRect();
     return modal.scrollWidth <= modal.clientWidth && [...modal.querySelectorAll('input, select, button, .history-item')]
       .filter(node => node.getBoundingClientRect().width > 0).every(node => {
+        // On mobile the navigation is a horizontally scrollable tab strip.
+        const nav = node.closest('.settings-sidebar');
+        const scrollable = nav && getComputedStyle(nav).overflowX === 'auto';
+        const initial = nav?.scrollLeft;
+        if (scrollable) node.scrollIntoView({ inline: 'nearest', block: 'nearest', behavior: 'instant' });
         const rect = node.getBoundingClientRect();
-        return rect.left >= bounds.left - 1 && rect.right <= bounds.right + 1;
+        const area = scrollable ? nav.getBoundingClientRect() : bounds;
+        if (scrollable) nav.scrollLeft = initial;
+        return rect.left >= Math.max(bounds.left, area.left) - 1 && rect.right <= Math.min(bounds.right, area.right) + 1;
       });
   });
   await seed();

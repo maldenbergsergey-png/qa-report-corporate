@@ -22,7 +22,7 @@
   }
   const currentPath = (localId, publicId) => binding?.localId === localId ? cloudPath(binding.id) : `/report/${publicId}`;
 
-  function create({ headers, capture, records, restore, loadAttachment, notify, blocked, operation, signIn, onStatus = () => {}, requestTimeout = 60_000 }) {
+  function create({ headers, capture, record, restore, loadAttachment, notify, blocked, operation, signIn, onStatus = () => {}, requestTimeout = 60_000 }) {
     const $ = id => document.getElementById(id);
     const dialog = $('personalCloudDialog');
     let state, ownerId = '', generation = 0, busy = false, entries = [];
@@ -177,14 +177,16 @@
       }
       onStatus();
     }
-    function historyStatus(source) {
+    function historyStatus(source, localContent) {
       if (!source) return { state: 'unknown', label: 'Проверить облачную копию' };
       const link = state?.signedIn ? links()[source.reportId] : null;
       if (!state) return { state: 'unknown', label: 'Проверить облачную копию' };
       if (!link?.savedAt) return { state: 'local', label: 'Сохранить отчёт в личное облако' };
       const saved = new Date(link.savedAt).toLocaleString('ru-RU');
       if (link.conflict) return { state: 'conflict', label: `В облаке есть другая версия. Последнее сохранение ${saved}` };
-      const current = link.content === fingerprint(source);
+      if (localContent === null) return { state: 'unknown', label: 'Не удалось сравнить с облачной копией' };
+      if (localContent === undefined && !source.sections) return { state: 'checking', label: 'Проверяем облачную копию…' };
+      const current = link.content === (localContent ?? fingerprint(source));
       return { state: current ? 'saved' : 'dirty', label: `${current ? 'Личная облачная копия сохранена' : 'Есть правки для сохранения в облако'} · ${saved}` };
     }
 
@@ -330,11 +332,12 @@
       await run(async () => {
         await availability();
         if (!state.canSave) return;
-        const saved = await records();
-        const current = capture();
-        const byId = new Map(saved.map(record => [record.id, record.document])); byId.set(current.reportId, current);
+        const owner = ownerId, version = generation, current = capture();
         for (const [id, link] of Object.entries(links())) {
-          if (link.auto && !link.conflict && byId.has(id)) await save(byId.get(id), { silent: true });
+          if (!link.auto || link.conflict) continue;
+          const source = current.reportId === id ? current : (await record(id))?.document;
+          assertCurrent(owner, version);
+          if (source?.reportId === id) await save(source, { silent: true });
         }
       }, { label: 'Проверяем сохранение изменений…' });
     }
@@ -376,7 +379,7 @@
     if (routeId()) queueMicrotask(() => { void openRoute(); });
     const interval = setInterval(tick, 60_000);
     root.addEventListener('online', () => { if (routeId()) void openRoute().then(tick); else void tick(); });
-    return { open, reset, tick, openRoute, historyStatus, refreshHistory: () => run(availability, { wait: true, label: 'Проверяем облачные копии…' }), close: () => clearInterval(interval) };
+    return { open, reset, tick, openRoute, historyStatus, fingerprint, refreshHistory: () => run(availability, { wait: true, label: 'Проверяем облачные копии…' }), close: () => clearInterval(interval) };
   }
   root.QaReportCloud = { create, routeId, keepRoute, currentPath };
 })(window);

@@ -176,6 +176,7 @@ async function main() {
   assert.equal(await page.evaluate(() => document.activeElement.id), 'introEditor');
   assert.equal(await page.locator('#introHome').isHidden(), true);
   await intro.fill('Edited in focus mode');
+  await introPanel.evaluate(node => Promise.allSettled(node.getAnimations().map(animation => animation.finished)));
   const introHeight = await intro.evaluate(node => node.offsetHeight);
   await page.locator('#introResize').press('ArrowDown');
   assert.equal(await intro.evaluate(node => node.offsetHeight), introHeight + 16);
@@ -183,7 +184,8 @@ async function main() {
   await page.waitForFunction(() => {
     const panel = document.getElementById('introQuickPanel');
     const selection = document.getElementById('selectionToolbar');
-    return !panel.hidden && !selection.hidden && selection.getBoundingClientRect().top >= panel.getBoundingClientRect().bottom;
+    // The selection toolbar sits above the quick intro in the sticky editor dock.
+    return !panel.hidden && !selection.hidden && selection.getBoundingClientRect().bottom <= panel.getBoundingClientRect().top;
   });
   await page.locator('#selectionExit').click();
   await intro.press('Escape');
@@ -199,8 +201,7 @@ async function main() {
   await page.locator('#focusModeButton').click();
   assert.equal(await page.locator('#introHome #introEditor').innerText(), 'Edited in focus mode');
   assert.deepEqual(errors, []);
-  // Trimming must preserve the latest 50 reports, including the previous tie
-  // order, without loading any document bodies or altering their attachments.
+  // Keep reports older than the first 50, even after another save.
   await page.evaluate(async () => {
     await dbTransaction('readwrite', store => {
       for (let index = 0; index < 55; index++) {
@@ -211,29 +212,32 @@ async function main() {
       }
     });
     const before = await getAllReports();
-    const expected = before.slice(0, HISTORY_LIMIT);
+    await saveReportSnapshot("after-55");
+    const expected = before.filter(report => report.id.startsWith('history-fixture-'));
+    if (expected.length !== 55) throw Error('Missing fixtures');
     const originalGetAll = IDBObjectStore.prototype.getAll;
     const originalGet = IDBObjectStore.prototype.get;
     const originalCursor = IDBObjectStore.prototype.openCursor;
-    const rejectRead = () => { throw Error('History trimming read a report body'); };
-    IDBObjectStore.prototype.getAll = rejectRead;
-    IDBObjectStore.prototype.get = rejectRead;
-    IDBObjectStore.prototype.openCursor = rejectRead;
-    try { await trimReportHistory(); }
-    finally {
+    const guarded = method => function (...args) {
+      if (this.name === REPORT_STORE) throw Error('History list read report documents');
+      return method.apply(this, args);
+    };
+    IDBObjectStore.prototype.getAll = guarded(originalGetAll);
+    IDBObjectStore.prototype.get = guarded(originalGet);
+    IDBObjectStore.prototype.openCursor = guarded(originalCursor);
+    try {
+      const list = await getAllHistoryReports();
+      if (list.length !== before.length || list.some(entry => entry.document?.intro)) throw Error('Invalid summaries');
+    } finally {
       IDBObjectStore.prototype.getAll = originalGetAll;
       IDBObjectStore.prototype.get = originalGet;
       IDBObjectStore.prototype.openCursor = originalCursor;
     }
-    const after = await getAllReports();
+    const after = (await getAllReports()).filter(report => report.id.startsWith('history-fixture-'));
     if (JSON.stringify(after) !== JSON.stringify(expected)) throw Error('History contents changed');
-    const originalKeyCursor = IDBIndex.prototype.openKeyCursor;
-    IDBIndex.prototype.openKeyCursor = () => { throw Error('History within the limit was scanned'); };
-    try { await trimReportHistory(); }
-    finally { IDBIndex.prototype.openKeyCursor = originalKeyCursor; }
   });
   console.log('PASS: large-report input, autosave, typing after autosave, summary, attachments, undo/redo, report fields and reload');
-  console.log('PASS: history limit, equal timestamps, intact attachments and comments, no document reads');
+  console.log('PASS: 55 older reports, intact attachments and comments, no document reads');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   await browser?.close();

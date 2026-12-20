@@ -36,7 +36,7 @@
       if (!options.has(identity)) options.set(identity, { value, label: `${projectKey} · ${provider === "eva" ? "Eva" : "Jira"} · ${trackerUrl}` });
     }
     for (const item of published) add(item.projectKey, item.provider, item.trackerUrl, item.id);
-    const records = typeof getAllReports === "function" ? await getAllReports().catch(() => []) : [];
+    const records = typeof getAllHistoryReports === "function" ? await getAllHistoryReports().catch(() => []) : [];
     if (typeof draft !== "undefined" && draft?.issueUrl) records.push(draft);
     for (const record of records) {
       const value = record.document?.issueUrl || record.issueUrl || record.issueKey;

@@ -120,6 +120,8 @@ async function main() {
   assert.equal(await first.locator('.history-publication-link').filter({ hasText: 'Обновить' }).count(), 2);
   assert.equal(await first.locator('.history-publication-update:disabled').count(), 2);
   const changed = page.locator('.history-item').filter({ has: page.locator('h3', { hasText: /^QA-3$/ }) });
+  await changed.scrollIntoViewIfNeeded();
+  await changed.locator('.history-publication-tracker[data-state="dirty"]').waitFor();
   assert.equal(await changed.locator('.history-publication-tracker').getAttribute('data-state'), 'dirty');
   await changed.getByRole('button', { name: 'Какие правки есть' }).hover();
   await page.waitForSelector('.history-details-popover:popover-open');
@@ -138,6 +140,7 @@ async function main() {
   assert.equal(await more.evaluate(node => document.activeElement === node), true);
   await more.click();
   await page.click('#historyTitle');
+  await first.getByRole('menu').waitFor({ state: 'hidden' });
   assert.equal(await first.getByRole('menu').isVisible(), false);
   await more.click();
   await page.locator('#historyList').evaluate(node => { node.scrollTop += 60; });

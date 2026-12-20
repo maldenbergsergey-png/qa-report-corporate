@@ -148,6 +148,12 @@ async function main() {
   const commented = await record('sort-2');
   assert.ok(commented.updatedAt > edited.updatedAt);
   assert.equal(await third.locator('time').nth(1).getAttribute('datetime'), commented.updatedAt);
+  await page.fill('#historySearch', 'changed history comment');
+  await page.waitForFunction(() => document.querySelectorAll('.history-item h3').length === 1);
+  assert.deepEqual(await order(), ['APP-3']);
+  await page.fill('#historySearch', '');
+  await page.waitForFunction(() => document.querySelectorAll('.history-item h3').length === 3);
+  assert.deepEqual(await order(), ['APP-3', 'SHOP-2', 'SHOP-1']);
   await close(); await open();
   assert.deepEqual(await order(), ['APP-3', 'SHOP-2', 'SHOP-1']);
   // Both themes and the graphite palette use explicit, theme-aware button surfaces.

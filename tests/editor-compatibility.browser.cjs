@@ -222,7 +222,7 @@ async function main() {
   for (const tab of [repairPage, secondRepairPage]) {
     const repaired = await tab.evaluate(async () => {
       const db = await openDatabase();
-      const transaction = db.transaction(['fixture', 'reports'], 'readonly');
+      const transaction = db.transaction(['fixture', 'reports', 'historySummaries'], 'readonly');
       const indexNames = Array.from(transaction.objectStore('reports').indexNames);
       const preserved = await new Promise((resolve, reject) => {
         const request = transaction.objectStore('fixture').get('record');
@@ -231,7 +231,7 @@ async function main() {
       });
       return { version: db.version, indexNames, preserved };
     });
-    assert.deepEqual(repaired, { version: 2, indexNames: ['updatedAt'], preserved: 'keep me' });
+    assert.deepEqual(repaired, { version: 2, indexNames: ['checklistRuns', 'updatedAt'], preserved: 'keep me' });
   }
   await repairPage.locator('#clearButton').click();
   await repairPage.getByText('Создан новый отчёт', { exact: true }).waitFor({ state: 'visible' });

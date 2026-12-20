@@ -144,7 +144,7 @@
     catch { find("options").open = true; code.focus(); code.select(); state.textContent = "Скопируйте выделенное подключение вручную."; }
   });
   async function browserCatalog() {
-    const records = await getAllReports();
+    const records = await getAllHistoryReports();
     if (draft?.reportId) {
       const index = records.findIndex(item => item.id === draft.reportId), item = { id: draft.reportId, document: draft };
       if (index >= 0) records[index] = item; else records.push(item);
@@ -153,7 +153,7 @@
       const value = record.document || record, id = record.id || value.reportId;
       const aliases = typeof sharedPublications === "function" ? sharedPublications(id).map(item => "/shared-report/" + item.id) : [];
       if (draft.reportId === id && root.QaReportCloud.routeId()) aliases.push("/cloud-report/" + root.QaReportCloud.routeId());
-      return { id, publicId: value.publicId || record.publicId, title: record.title || value.sections?.[0]?.title || "Чек-лист", issueUrl: value.issueUrl || record.issueUrl || "", issueKey: root.QaReportTrackerLinks?.parse(value.issueUrl || record.issueUrl)?.key || issueKeyFromUrl(value.issueUrl || record.issueUrl), environment: value.environment || record.environment || "", updatedAt: value.updatedAt || record.updatedAt || "", aliases };
+      return { id, publicId: value.publicId || record.publicId, title: record.title || value.firstSectionTitle || value.sections?.[0]?.title || "Чек-лист", issueUrl: value.issueUrl || record.issueUrl || "", issueKey: root.QaReportTrackerLinks?.parse(value.issueUrl || record.issueUrl)?.key || issueKeyFromUrl(value.issueUrl || record.issueUrl), environment: value.environment || record.environment || "", updatedAt: value.updatedAt || record.updatedAt || "", aliases };
     }).filter(item => /^[a-f0-9]{7,8}$/.test(item.publicId));
   }
   function browserState(text) {

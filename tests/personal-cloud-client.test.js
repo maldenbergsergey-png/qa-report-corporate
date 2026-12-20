@@ -5,7 +5,7 @@ const vm = require('node:vm');
 const { documentFields } = require('../report-file');
 const { contentFingerprint } = require('../history-content');
 const fixture = () => ({ reportId: 'local', publicId: 'abc12345', schemaVersion: 3, issueUrl: '', environment: '', overallStatus: '', intro: '', numberingMode: 'section', sections: [{ id: 's', title: 'Текущий чек-лист', columns: [{ id: 'check', title: 'Проверка' }], rows: [{ id: 'r', status: 'OK', cells: { check: 'Локальные данные' } }] }] });
-function harness({ hang = false, failList = false } = {}) {
+function harness({ hang = false, failList = false, record = async () => undefined } = {}) {
   const elements = new Map(), stored = new Map();
   function element() {
     return { textContent: '', dataset: {}, hidden: false, children: [], open: false, disabled: false, attributes: {}, events: {},
@@ -29,7 +29,7 @@ function harness({ hang = false, failList = false } = {}) {
   vm.runInNewContext(fs.readFileSync(require.resolve('../personal-cloud-client'), 'utf8'), context);
   let operations = 0;
   const client = root.QaReportCloud.create({ requestTimeout: hang ? 20 : 500, headers: () => hang ? new Promise(() => {}) : {},
-    capture: fixture, records: async () => [], restore() {}, loadAttachment() {}, notify() {}, blocked: () => false, operation: delta => operations += delta });
+    capture: fixture, record, restore() {}, loadAttachment() {}, notify() {}, blocked: () => false, operation: delta => operations += delta });
   return { client, elements, stored, operations: () => operations, ready: () => { hang = false; failList = false; } };
 }
 
@@ -88,6 +88,10 @@ test('history cloud state uses the verified owner and the selected report conten
   assert.equal(h.client.historyStatus(source).state, 'unknown');
   await h.client.refreshHistory();
   assert.equal(h.client.historyStatus(source).state, 'saved');
+  const summary = { reportId: source.reportId };
+  assert.equal(h.client.historyStatus(summary).state, 'checking');
+  assert.equal(h.client.historyStatus(summary, h.client.fingerprint(source)).state, 'saved');
+  assert.equal(h.client.historyStatus(summary, null).state, 'unknown');
   const changed = structuredClone(source);
   changed.sections[0].rows[0].cells.check = 'Изменённая проверка';
   assert.equal(h.client.historyStatus(changed).state, 'dirty');
@@ -103,4 +107,16 @@ test('history never takes a cloud badge from another account', async () => {
   } }));
   await h.client.refreshHistory();
   assert.equal(h.client.historyStatus(source).state, 'local');
+});
+
+test('autosave reads only enabled copies for the current owner and skips conflicts', async () => {
+  const requests = [];
+  const h = harness({ record: async id => { requests.push(id); return { document: { ...fixture(), reportId: id } }; } });
+  const content = contentFingerprint(documentFields(fixture()));
+  h.stored.set('qa-report-personal-cloud-v1', JSON.stringify({
+    other: { foreign: { auto: true } },
+    owner: { local: { auto: true, content }, saved: { auto: true, content }, skipped: { auto: false }, conflict: { auto: true, conflict: true } },
+  }));
+  await h.client.tick();
+  assert.deepEqual(requests, ['saved']);
 });

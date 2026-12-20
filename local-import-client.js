@@ -78,8 +78,8 @@
     session: () => { const value = currentSession(); return value?.expiresAt > Date.now() ? value : undefined; },
     sessions: () => [...sessions.values()].filter(item => item.expiresAt > Date.now()),
   };
-  function updateHistoryButtons() {
-    for (const button of document.querySelectorAll("[data-history-ai]")) {
+  function updateHistoryButtons(container = document) {
+    for (const button of container.querySelectorAll("[data-history-ai]")) {
       const session = sessions.get(button.dataset.historyAi);
       const active = Boolean(session && session.expiresAt > Date.now());
       const state = active ? "on" : "off";
@@ -90,7 +90,7 @@
       button.setAttribute("aria-description", active ? "Приём включён" : "Приём выключен");
       button.title = active ? "Приём включён: скопировать промпт или остановить" : "Настроить приём результатов от ИИ для этого чек-листа";
     }
-    for (const panel of document.querySelectorAll("[data-history-ai-panel]")) panel.__update?.();
+    for (const panel of container.querySelectorAll("[data-history-ai-panel]")) panel.__update?.();
   }
   function message(value, current = currentSession()) {
     if (current) current.note = value;

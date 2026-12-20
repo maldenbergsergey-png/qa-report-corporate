@@ -1,6 +1,6 @@
 // Corporate navigation ALWAYS reaches the server's existing session gate.
 // No editor HTML, user data, login responses or API results are cached.
-const CACHE_NAME = 'qa-report-corporate-assets-v398';
+const CACHE_NAME = 'qa-report-corporate-assets-v399';
 const SHELL = [
   "/popup-motion.css?v=1",
   "/remarks.css?v=23", "/remarks.js?v=7", "/remarks-ui.js?v=18",
@@ -8,11 +8,11 @@ const SHELL = [
   "/checklist-tags.js?v=17", "/checklist-tags.css?v=23",
   "/history-controls.js?v=4", "/history-controls.css?v=6",
   "/task-context.js?v=1", "/task-context-ui.js?v=8", "/task-context.css?v=14",
-  "/personal-mcp-settings.js?v=5",
-  "/project-mcp-settings.js?v=5",
+  "/personal-mcp-settings.js?v=6",
+  "/project-mcp-settings.js?v=6",
   "/corporate-profile.js?v=1",
   "/dialog-controls.css?v=3", "/ui-radius.css?v=1", "/ui-kit.css?v=18", "/ui-select.js?v=4", "/mcp-settings.css?v=7", "/mcp-settings.js?v=6", "/shared-mcp-setup.js?v=11",
-  "/personal-cloud-client.js?v=3",
+  "/personal-cloud-client.js?v=4",
   "/shared-table-layout.js?v=10", "/shared-comment-editor.js?v=7", "/retest.js?v=13", "/retest-timeline.css?v=2",
   "/status-palette.css?v=2",
   "/jira-upload-client.js?v=1",
@@ -31,13 +31,13 @@ const SHELL = [
   "/import-options.js?v=8", "/import-wizard.js?v=9",
   "/attachment-limits.js?v=1",
   "/jira-attachment-reuse.js?v=7",
-  "/attachment-import.js?v=6", "/local-import-client.js?v=15",
+  "/attachment-import.js?v=6", "/local-import-client.js?v=16",
   "/checklist-table.js?v=4",
   "/icons/icon-192.png?v=2", "/icons/icon-512.png?v=2",
   "/icons/brand-light.png?v=2", "/icons/brand-dark.png",
-  '/report-view.css?v=25', '/report-navigation.js?v=1', '/report-view.js?v=37', '/styles.css?v=231', '/app.js?v=280', '/pwa.js?v=7',
+  '/report-view.css?v=25', '/report-navigation.js?v=1', '/report-view.js?v=37', '/styles.css?v=231', '/app.js?v=281', '/pwa.js?v=7',
   '/jira-markup-import.js?v=15', '/checklist-selection.js?v=7',
-  '/checklist-numbering.js?v=4', '/release-notes.js?v=295',
+  '/checklist-numbering.js?v=4', '/release-notes.js?v=296',
   '/favicon.svg?v=2', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png',
 ];
 self.addEventListener('install', event => {

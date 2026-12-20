@@ -246,7 +246,9 @@ const CLIENT_ID_KEY = "qa-report-client-id-v1";
 const WORKSPACE_KEY_STORAGE_KEY = "qa-report-workspace-key-v1";
 const DB_NAME = "qa-report-editor";
 const REPORT_STORE = "reports";
-const HISTORY_LIMIT = 50;
+const HISTORY_STORE = "historySummaries";
+const HISTORY_PAGE_SIZE = 10;
+const staleHistoryIds = new Set();
 const REQUIRED_API_REVISION = 9;
 const ATTACHMENT_UPLOAD_BATCH_SIZE = 1;
 const { parseJiraMarkup, normalizeStatus, stripSectionNumber } = window.QaReportJiraImport;
@@ -699,6 +701,9 @@ let historySelectionMode = false;
 let historyDeleting = false;
 let historyFilteredReports = [];
 let historyReportsCache = null;
+let historyCheckObserver;
+let historyMoreObserver;
+let historyCheckQueue = Promise.resolve();
 let historyStoreRevision = 0;
 const selectedHistoryReportIds = new Set();
 let projectSettingsRequestId = 0;
@@ -1058,6 +1063,7 @@ function requestReportDatabase(version) {
     const request = indexedDB.open(DB_NAME, version);
     request.onupgradeneeded = () => {
       const db = request.result;
+      if (!db.objectStoreNames.contains(HISTORY_STORE)) db.createObjectStore(HISTORY_STORE, { keyPath: "id" });
       const store = db.objectStoreNames.contains(REPORT_STORE)
         ? request.transaction.objectStore(REPORT_STORE)
         : db.createObjectStore(REPORT_STORE, { keyPath: "id" });
@@ -1081,7 +1087,8 @@ function openDatabase() {
     historyStoreRevision++;
   };
   const opening = requestReportDatabase().then(async (db) => {
-    if (!db.objectStoreNames.contains(REPORT_STORE) || !db.transaction(REPORT_STORE).objectStore(REPORT_STORE).indexNames.contains("checklistRuns")) {
+    if (!db.objectStoreNames.contains(REPORT_STORE) || !db.objectStoreNames.contains(HISTORY_STORE)
+      || !db.transaction(REPORT_STORE).objectStore(REPORT_STORE).indexNames.contains("checklistRuns")) {
       // Repair older history databases and index linked runs in place.
       const version = db.version + 1;
       db.close();
@@ -1101,15 +1108,74 @@ function openDatabase() {
   return opening;
 }
 
+// Keep only fields used by the list. In particular, do not retain cells,
+// introductions or remark evidence, all of which may contain inline files.
+function historySummary(record) {
+  const { id, publicId, title, issueUrl, issueKey, taskInfo, environment, createdAt, updatedAt, historyComment } = record;
+  const doc = record.document;
+  return { id, publicId, title, issueUrl, issueKey, taskInfo, environment, createdAt, updatedAt, historyComment, source: "local",
+    ...(Object.hasOwn(record, "jiraPublication") && { jiraPublication: record.jiraPublication }),
+    document: doc && { reportId: doc.reportId, publicId: doc.publicId, issueUrl: doc.issueUrl,
+      environment: doc.environment, updatedAt: doc.updatedAt, firstSectionTitle: doc.sections?.[0]?.title,
+      ...(Object.hasOwn(doc, "taskInfo") && { taskInfo: doc.taskInfo }),
+      reportTitle: doc.reportTitle, releaseVersion: doc.releaseVersion, checklistRun: doc.checklistRun,
+      jiraPublication: doc.jiraPublication },
+  };
+}
+
+// Both stores are committed or rolled back together, including imports, copies
+// and linked runs. The full report remains the only editable document.
+function reportWriteStore(transaction) {
+  const reports = transaction.objectStore(REPORT_STORE);
+  const summaries = transaction.objectStore(HISTORY_STORE);
+  function write(method, record) {
+    const request = reports[method](record);
+    summaries.put(historySummary(record));
+    return request;
+  }
+  return {
+    get: id => reports.get(id),
+    getAll: () => reports.getAll(),
+    index: name => reports.index(name),
+    // Check for an existing task inside the same transaction as the insert.
+    // A report from an older editor may still be missing its summary.
+    findTask(issueUrl, done) {
+      const keys = reports.getAllKeys();
+      const list = summaries.getAll();
+      list.onsuccess = () => {
+        const byId = new Map(list.result.map(report => [report.id, report]));
+        const matches = report => window.QaReportTrackerLinks.identity(report.document?.issueUrl ?? report.issueUrl) === issueUrl;
+        const missing = [];
+        for (const id of keys.result) {
+          const report = byId.get(id);
+          if (!report || staleHistoryIds.has(id)) missing.push(id);
+          else if (matches(report)) return done(true);
+        }
+        function checkNext() {
+          if (!missing.length) return done(false);
+          const request = reports.get(missing.pop());
+          request.onsuccess = () => matches(request.result) ? done(true) : checkNext();
+        }
+        checkNext();
+      };
+    },
+    put: record => write("put", record),
+    add: record => write("add", record),
+    delete(id) { summaries.delete(id); return reports.delete(id); },
+    clear() { summaries.clear(); return reports.clear(); },
+  };
+}
+
 async function dbTransaction(mode, action) {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction(REPORT_STORE, mode);
-    const store = transaction.objectStore(REPORT_STORE);
+    const transaction = db.transaction(mode === "readwrite" ? [REPORT_STORE, HISTORY_STORE] : REPORT_STORE, mode);
+    const store = mode === "readwrite" ? reportWriteStore(transaction) : transaction.objectStore(REPORT_STORE);
     let result;
     try {
       result = action(store);
     } catch (error) {
+      transaction.abort();
       reject(error);
       return;
     }
@@ -1117,7 +1183,7 @@ async function dbTransaction(mode, action) {
       if (mode === "readwrite") { historyReportsCache = null; historyStoreRevision++; }
       resolve(result?.result);
     };
-    transaction.onerror = () => reject(transaction.error);
+    transaction.onabort = () => reject(transaction.error || new Error("Не удалось обновить историю"));
   });
 }
 
@@ -1388,14 +1454,10 @@ async function saveReportSnapshot(reason = "manual", candidate = null, { expecte
   let conflict, duplicate;
   await dbTransaction("readwrite", (store) => {
     if (uniqueTask) {
-      const request = store.openCursor();
-      request.onsuccess = () => {
-        const cursor = request.result;
-        if (!cursor) { store.add(record); return; }
-        const report = cursor.value;
-        duplicate = window.QaReportTrackerLinks.identity(report.document?.issueUrl ?? report.issueUrl) === snapshot.issueUrl;
-        if (!duplicate) cursor.continue();
-      };
+      store.findTask(snapshot.issueUrl, found => {
+        duplicate = found;
+        if (!found) store.add(record);
+      });
       return;
     }
     if (expectedDocument === undefined && snapshot.checklistRun) return store.put(record);
@@ -1425,8 +1487,6 @@ async function saveReportSnapshot(reason = "manual", candidate = null, { expecte
   });
   if (conflict) throw conflict;
   if (duplicate) return null;
-  if (candidate) trimReportHistory().catch(() => {});
-  else await trimReportHistory();
   return record;
 }
 
@@ -1458,23 +1518,25 @@ async function getReportRecord(id) {
   });
 }
 
+function ensureReportPublicId(store, report) {
+  const publicId = normalizePublicId(report.publicId || report.document?.publicId) || createPublicId();
+  if (report.publicId !== publicId || (report.document && report.document.publicId !== publicId)) {
+    report.publicId = publicId;
+    if (report.document) report.document.publicId = publicId;
+    store.put(report);
+  }
+  return report;
+}
+
 async function getAllReports() {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction(REPORT_STORE, "readwrite");
-    const store = transaction.objectStore(REPORT_STORE);
+    const transaction = db.transaction([REPORT_STORE, HISTORY_STORE], "readwrite");
+    const store = reportWriteStore(transaction);
     const request = store.getAll();
     let reports = [];
     request.onsuccess = () => {
-      reports = (request.result || []).map((report) => {
-        const publicId = normalizePublicId(report.publicId || report.document?.publicId) || createPublicId();
-        if (report.publicId !== publicId || report.document?.publicId !== publicId) {
-          report.publicId = publicId;
-          if (report.document) report.document.publicId = publicId;
-          store.put(report);
-        }
-        return report;
-      });
+      reports = (request.result || []).map(report => ensureReportPublicId(store, report));
     };
     transaction.oncomplete = () => resolve(reports.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
     transaction.onerror = () => reject(transaction.error);
@@ -1500,8 +1562,9 @@ function updateChecklistUrl(publicId = draft.publicId, { replace = true } = {}) 
 }
 
 async function findLocalReportByPublicId(publicId) {
-  const reports = await getAllReports();
-  return reports.find((report) => normalizePublicId(report.publicId || report.document?.publicId) === publicId) || null;
+  const reports = await getAllHistoryReports();
+  const match = reports.find(report => report.publicId === publicId);
+  return match ? getReportRecord(match.id) : null;
 }
 
 async function openReportFromRoute({ sharedHandoff = false } = {}) {
@@ -1555,7 +1618,50 @@ function historyDatesMarkup(report) {
 
 
 async function getAllHistoryReports() {
-  return (await getAllReports()).map(report => ({ ...report, source: "local" }));
+  const db = await openDatabase();
+  const { ids, summaries } = await new Promise((resolve, reject) => {
+    const tx = db.transaction([REPORT_STORE, HISTORY_STORE], "readonly");
+    const keys = tx.objectStore(REPORT_STORE).getAllKeys();
+    const list = tx.objectStore(HISTORY_STORE).getAll();
+    tx.oncomplete = () => resolve({ ids: keys.result, summaries: list.result });
+    tx.onabort = () => reject(tx.error);
+  });
+  const byId = new Map(summaries.map(report => [report.id, report]));
+  // Earlier editors and the migration wizard can write just the original store.
+  // Backfill one record at a time so the first opening never holds all files.
+  const missing = ids.filter(id => {
+    const report = byId.get(id);
+    return staleHistoryIds.has(id) || !report?.publicId || normalizePublicId(report.publicId) !== report.publicId
+      || (report.document && report.document.publicId !== report.publicId);
+  });
+  for (const id of missing) {
+    staleHistoryIds.delete(id);
+    const summary = await indexHistoryReport(db, id);
+    if (summary) byId.set(id, summary);
+    else byId.delete(id);
+  }
+  return ids.map(id => byId.get(id)).filter(Boolean).sort((a, b) => String(b.updatedAt || "").localeCompare(a.updatedAt || ""));
+}
+
+function indexHistoryReport(db, id) {
+  return new Promise((resolve, reject) => {
+    const tx = db.transaction([REPORT_STORE, HISTORY_STORE], "readwrite");
+    const store = tx.objectStore(REPORT_STORE);
+    const request = store.get(id);
+    let summary;
+    request.onsuccess = () => {
+      if (!request.result) return;
+      summary = historySummary(ensureReportPublicId(store, request.result));
+      tx.objectStore(HISTORY_STORE).put(summary);
+    };
+    tx.oncomplete = () => resolve(summary);
+    tx.onabort = () => {
+      staleHistoryIds.add(id);
+      // Even a full disk must allow viewing and deleting old entries.
+      if (tx.error?.name === "QuotaExceededError" && summary) resolve(summary);
+      else reject(tx.error);
+    };
+  });
 }
 
 async function getFreshestStoredDraft() {
@@ -1580,40 +1686,22 @@ async function deleteReportRecord(id) {
 }
 
 async function updateLocalReportComment(id, historyComment) {
-  const record = await getReportRecord(id);
-  if (!record) return;
   const value = String(historyComment || "").slice(0, 1000);
-  if (value === (record.historyComment || "")) return record;
-  record.historyComment = value;
-  record.updatedAt = new Date().toISOString();
-  await dbTransaction("readwrite", (store) => store.put(record));
-  return record;
-}
-
-async function trimReportHistory() {
-  // Read only keys and dates; history documents may contain large attachments.
-  await dbTransaction("readwrite", (store) => {
-    const count = store.count();
-    count.onsuccess = () => {
-      if (count.result <= HISTORY_LIMIT) return;
-      const entries = [];
-      const runs = store.index("checklistRuns").getAllKeys();
-      const request = store.index("updatedAt").openKeyCursor();
-      request.onsuccess = () => {
-        const cursor = request.result;
-        if (cursor) {
-          entries.push({ id: cursor.primaryKey, updatedAt: cursor.key });
-          cursor.continue();
-          return;
-        }
-        // A forward cursor keeps the previous primary-key order for equal dates.
-        entries.sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
-        const linkedRuns = new Set(runs.result);
-        entries.filter(({ id }) => !linkedRuns.has(id)).slice(HISTORY_LIMIT).forEach(({ id }) => store.delete(id));
-      };
+  // Read and patch in the same transaction. A concurrent save in another tab
+  // must not be overwritten by an older copy of the report and its files.
+  let saved;
+  await dbTransaction("readwrite", store => {
+    const request = store.get(id);
+    request.onsuccess = () => {
+      saved = request.result;
+      if (!saved || value === (saved.historyComment || "")) return;
+      saved.historyComment = value;
+      saved.updatedAt = new Date().toISOString();
+      store.put(saved);
     };
-    return count;
+    return request;
   });
+  return saved;
 }
 
 async function clearReportHistory() {
@@ -1673,8 +1761,11 @@ function persistLocalDraft({ forceLocalCopy = false } = {}) {
       if (!applyingRemoteDraft) broadcastDraftUpdate(snapshot);
     }
     return true;
-  }, () => {
+  }, error => {
     if (isCurrent()) {
+      if (error?.name === "QuotaExceededError") {
+        showToast("В браузере не хватает места для истории. Скачайте резервные копии и удалите ненужные отчёты.", 10000);
+      }
       hasUnsavedLocalChanges = !localStorageSaved;
       if (!localStorageSaved) setSaveStatus("Ошибка сохранения");
       else if (!applyingRemoteDraft) broadcastDraftUpdate(snapshot, { localStorageOnly: true });
@@ -1713,6 +1804,7 @@ function readDraftLocation() {
 async function handleDraftSyncMessage(message) {
   if (message?.type !== "draft-updated" || message.storageKey !== STORAGE_KEY) return;
   historyReportsCache = null; historyStoreRevision++;
+  if (message.reportId) staleHistoryIds.add(message.reportId);
   // Accept messages from a tab that still runs the previous application version.
   if (message.draft) { handleRemoteDraftUpdate(message.draft); return; }
   if (!isSameDraftLineage(message) || !isNewerDraft(message) || message.tabId === tabId) return;
@@ -2429,8 +2521,8 @@ async function saveSelectionCopy(before, next) {
   let sourceRecord, copyRecord;
   // Either both history entries are durable, or neither write is committed.
   await new Promise((resolve, reject) => {
-    const transaction = db.transaction(REPORT_STORE, "readwrite");
-    const store = transaction.objectStore(REPORT_STORE);
+    const transaction = db.transaction([REPORT_STORE, HISTORY_STORE], "readwrite");
+    const store = reportWriteStore(transaction);
     const request = store.get(before.reportId);
     request.onsuccess = () => {
       try {
@@ -6079,7 +6171,8 @@ function updateHistorySelectionUi() {
   elements.deleteSelectedHistoryButton.hidden = !historySelectionMode;
   elements.deleteSelectedHistoryButton.disabled = busy || !selectedHistoryReportIds.size;
   elements.deleteSelectedHistoryButton.textContent = historyDeleting ? "Удаляем…" : "Удалить выбранные";
-  const visibleSelected = historyFilteredReports.filter(report => selectedHistoryReportIds.has(report.id)).length;
+  const visibleSelected = selectedHistoryReportIds.size
+    ? historyFilteredReports.filter(report => selectedHistoryReportIds.has(report.id)).length : 0;
   const hiddenSelected = selectedHistoryReportIds.size - visibleSelected;
   elements.historySelectionCount.textContent = `Выбрано: ${selectedHistoryReportIds.size}${hiddenSelected > 0 ? ` · Скрыто фильтром: ${hiddenSelected}` : ""}`;
   elements.historySelectAll.checked = historyFilteredReports.length > 0 && visibleSelected === historyFilteredReports.length;
@@ -6101,8 +6194,8 @@ function updateHistorySelectionUi() {
     checkbox.closest(".history-item").classList.toggle("selected", checkbox.checked);
   });
   elements.historyList.querySelectorAll(".history-publications").forEach(group => { group.inert = historyDeleting; });
-  elements.historyList.querySelectorAll(".history-item-actions button, .history-comment-field, .history-note-edit, .history-cloud-button").forEach(control => {
-    control.disabled = historyDeleting;
+  elements.historyList.querySelectorAll(".history-item-actions button, .history-comment-field, .history-note-edit, .history-cloud-button, [data-history-more]").forEach(control => {
+    if (control.disabled !== historyDeleting) control.disabled = historyDeleting;
   });
 }
 
@@ -6112,7 +6205,11 @@ async function setHistorySelectionMode(enabled) {
   if (!enabled) selectedHistoryReportIds.clear();
   updateHistorySelectionUi();
   await flushVisibleHistoryComments();
-  await renderHistoryList({ reuseReports: true });
+  if (elements.historyModal.hidden) return;
+  const cache = historyReportsCache;
+  if (!cache?.visible || !cache.candidates) return renderHistoryList({ reuseReports: true });
+  for (const report of cache.visible) syncHistoryCheckbox(cache.cards.get(report).item, report);
+  updateHistorySelectionUi();
 }
 
 async function deleteHistoryReport(report) {
@@ -6144,7 +6241,8 @@ async function deleteSelectedHistoryReports() {
   updateHistorySelectionUi();
   try {
     await flushVisibleHistoryComments();
-    const reports = (await getAllHistoryReports()).filter(report => selectedHistoryReportIds.has(report.id));
+    const ids = await dbTransaction("readonly", store => store.getAllKeys());
+    const reports = ids.filter(id => selectedHistoryReportIds.has(id)).map(id => ({ id }));
     if (!reports.length) {
       selectedHistoryReportIds.clear();
       await renderHistoryList();
@@ -6187,11 +6285,23 @@ async function saveHistoryCommentNow(report, commentField) {
   const key = `${report.source}:${report.id}`;
   clearTimeout(historyCommentTimers.get(key));
   historyCommentTimers.delete(key);
+  if (commentField.__saving) await commentField.__saving;
   const value = commentField.value;
   if (value === (report.historyComment || "")) return;
-  const saved = await updateLocalReportComment(report.id, value);
-  report.historyComment = value;
+  const cache = historyReportsCache;
+  commentField.__saving = updateLocalReportComment(report.id, value);
+  let saved;
+  try { saved = await commentField.__saving; }
+  finally { commentField.__saving = null; }
+  report.historyComment = saved?.historyComment ?? value;
   if (saved?.updatedAt) report.updatedAt = saved.updatedAt;
+  if (saved && !historyReportsCache && !elements.historyModal.hidden && cache?.revision + 1 === historyStoreRevision
+    && cache.search?.has(report)) {
+    cache.search.set(report, historySearchText(report, cache.names));
+    cache.revision = historyStoreRevision;
+    cache.candidates = null;
+    historyReportsCache = cache;
+  }
   const dates = commentField.closest(".history-item")?.querySelector(".history-dates");
   if (dates) dates.innerHTML = historyDatesMarkup(report);
   if (report.id === draft.reportId) setSaveStatus("Комментарий сохранён");
@@ -6208,6 +6318,8 @@ function closeHistory() {
   historySelectionMode = false;
   selectedHistoryReportIds.clear();
   historyFilteredReports = [];
+  historyCheckObserver?.disconnect();
+  historyMoreObserver?.disconnect();
   flushVisibleHistoryComments().catch(() => setSaveStatus("Ошибка комментария"));
   historyRenderRequestId++;
   setHistoryLoading(false);
@@ -6342,37 +6454,96 @@ async function historyReportAction(report, action) {
   finally { historyActionBusy = false; elements.historyList.inert = false; }
 }
 
-function updateHistoryStorage() {
-  for (const button of elements.historyList.querySelectorAll("[data-history-cloud]")) {
+function updateHistoryCloudButton(button) {
+  const status = personalCloud.historyStatus(button.__report.document, button.__content);
+  button.dataset.state = status.state;
+  button.title = status.label;
+  button.setAttribute("aria-label", status.label);
+  button.querySelector("use").setAttribute("href", status.state === "saved" ? "#icon-cloud-check" : "#icon-cloud-upload");
+}
+
+// Process visible cards one at a time. Only the comparison result lives as long
+// as the card. A filtered out or closed card cannot start a new document read.
+function queueHistoryCheck(item) {
+  const button = item.querySelector("[data-history-cloud]");
+  if (!button || button.__checking) return;
+  button.__checking = true;
+  historyCheckQueue = historyCheckQueue.then(async () => {
+    if (!item.isConnected || !item.__inView) return;
     const report = button.__report;
-    const source = report.id === draft.reportId ? draft : report.document;
-    const status = personalCloud.historyStatus(source);
-    button.dataset.state = status.state;
-    button.title = status.label;
-    button.setAttribute("aria-label", status.label);
-    button.querySelector("use").setAttribute("href", status.state === "saved" ? "#icon-cloud-check" : "#icon-cloud-upload");
+    const group = item.querySelector(".history-publication-info[data-state=checking]")?.closest(".history-publications");
+    if (!group && button.dataset.state !== "checking") return;
+    const source = report.id === draft.reportId ? draft : (await getReportRecord(report.id).catch(() => null))?.document;
+    if (!item.isConnected || !item.__inView) return;
+    if (group) {
+      let channels;
+      try { channels = historyPublicationChannels(report, source || null); }
+      catch { channels = historyPublicationChannels(report, null); }
+      const updated = createHistoryPublications(report, channels);
+      updated.inert = historyDeleting;
+      group.replaceWith(updated);
+    }
+    if (button.dataset.state === "checking") {
+      try { button.__content = source ? personalCloud.fingerprint(source) : null; }
+      catch { button.__content = null; }
+      updateHistoryCloudButton(button);
+    }
+  }).catch(() => {
+    // One unreadable record must not block comparisons on subsequent cards.
+    button.title = "Не удалось сравнить версии";
+  }).finally(() => { button.__checking = false; });
+}
+
+function updateHistoryStorage(container = elements.historyList) {
+  for (const button of container.querySelectorAll("[data-history-cloud]")) {
+    updateHistoryCloudButton(button);
+    const item = button.closest(".history-item");
+    if (button.dataset.state !== "checking" && !item.querySelector(".history-publication-info[data-state=checking]")) continue;
+    if (typeof IntersectionObserver !== "function") {
+      item.__inView = true;
+      queueHistoryCheck(item);
+      continue;
+    }
+    historyCheckObserver ||= new IntersectionObserver(entries => {
+      for (const { target, isIntersecting } of entries) {
+        target.__inView = isIntersecting;
+        clearTimeout(target.__checkTimer);
+        // Skip transient cards during a fast scroll or rapidly changing query.
+        if (isIntersecting) target.__checkTimer = setTimeout(() => queueHistoryCheck(target), 100);
+      }
+    });
+    clearTimeout(item.__checkTimer);
+    item.__inView = false;
+    historyCheckObserver.unobserve(item);
+    historyCheckObserver.observe(item);
   }
 }
 
-function createHistoryPublications(report) {
-  const source = report.id === draft.reportId ? draft : report.document;
-  const group = document.createElement("div");
-  group.className = "history-publications";
-  group.setAttribute("aria-label", "Публикации отчёта");
-  if (!source) return group;
+function historyPublicationChannels(report, source = report.id === draft.reportId ? draft : undefined) {
+  const metadata = source || report.document;
+  if (!metadata) return [];
+  const pending = source === null ? { state: "unknown", label: "Не удалось сравнить версии" }
+    : { state: "checking", label: "Сравниваем версии…" };
   const tracker = historyPublication(report);
   const [shared] = sharedPublications(report.id);
   const channels = [];
   if (shared) channels.push({ type: "link", publication: shared,
-    state: sharePublicationState(shared, report.id, { source }) });
+    state: source ? sharePublicationState(shared, report.id, { source }) : pending });
   if (tracker) {
-    const matches = window.QaReportJiraPublication.matching(tracker, report.id, source.issueUrl);
+    const matches = window.QaReportJiraPublication.matching(tracker, report.id, metadata.issueUrl);
     let state = { state: "missing", label: "Задача изменена", details: ["Публикация связана с прежней задачей. Откройте отчёт, чтобы выбрать дальнейшее действие."] };
     if (matches) state = tracker.contentSnapshot
-      ? trackerPublicationState(tracker, window.QaReportJiraPublication.target(source.issueUrl), source)
+      ? (source ? trackerPublicationState(tracker, window.QaReportJiraPublication.target(source.issueUrl), source) : pending)
       : { state: "unknown", label: "Версия не сравнена", details: ["Откройте отчёт, чтобы сравнить и обновить публикацию."] };
     channels.push({ type: "tracker", publication: tracker, state });
   }
+  return channels;
+}
+
+function createHistoryPublications(report, channels = historyPublicationChannels(report)) {
+  const group = document.createElement("div");
+  group.className = "history-publications";
+  group.setAttribute("aria-label", "Публикации отчёта");
   for (const channel of channels) {
     const { type, publication, state } = channel;
     const provider = publication.provider === "eva" ? "EVA" : "Jira";
@@ -6450,7 +6621,7 @@ function createHistoryPublications(report) {
       }
     }), false, "upload");
     update.className = "history-publication-link history-publication-update";
-    update.disabled = ["current", "busy", "missing"].includes(state.state);
+    update.disabled = ["current", "busy", "missing", "checking"].includes(state.state);
     update.title = state.state === "current" ? "Публикация содержит все сохранённые правки" : "Открыть обновление этой публикации";
     actions.append(open, copy, update);
     row.append(heading, dates, actions);
@@ -6459,12 +6630,12 @@ function createHistoryPublications(report) {
   return group;
 }
 
-async function renderHistoryList({ showLoading = false, saveSnapshot = false, reuseReports = false } = {}) {
+async function renderHistoryList({ showLoading = false, saveSnapshot = false, reuseReports = false, searchOnly = false, more = false } = {}) {
   if (reuseReports && elements.historyModal.hidden) return;
   closeHistoryActionMenus();
   const requestId = ++historyRenderRequestId;
   if (showLoading) setHistoryLoading(true);
-  let reports;
+  let cache;
   try {
     if (saveSnapshot) {
       // Let the loading cards paint before collecting a potentially large report.
@@ -6474,15 +6645,17 @@ async function renderHistoryList({ showLoading = false, saveSnapshot = false, re
     }
     if (requestId !== historyRenderRequestId) return;
     const revision = historyStoreRevision;
-    // View-only changes must not clone every saved attachment again. Any completed
-    // local write or message from another tab invalidates this open-window snapshot.
-    reports = reuseReports && historyReportsCache?.revision === revision
-      ? historyReportsCache.reports : await getAllHistoryReports();
-    if (requestId === historyRenderRequestId && !elements.historyModal.hidden) {
-      historyReportsCache = { reports, revision };
+    cache = reuseReports && historyReportsCache?.revision === revision ? historyReportsCache : null;
+    if (!cache) {
+      // Share even an in-flight read when typing immediately after a save.
+      cache = { revision, load: getAllHistoryReports(), cards: new Map(), limit: HISTORY_PAGE_SIZE,
+        names: loadProjectNames(), colors: loadProjectColors() };
+      if (!elements.historyModal.hidden) historyReportsCache = cache;
     }
+    cache.reports ||= await cache.load;
   } catch {
     if (requestId !== historyRenderRequestId) return;
+    historyReportsCache = null;
     setHistoryLoading(false);
     elements.historyUsage.textContent = "";
     elements.historyList.innerHTML = `<div class="history-empty" role="status"><p>Не удалось загрузить историю</p><button class="button button-secondary" type="button" data-retry-history>Повторить</button></div>`;
@@ -6490,10 +6663,25 @@ async function renderHistoryList({ showLoading = false, saveSnapshot = false, re
     return;
   }
   if (requestId !== historyRenderRequestId) return;
-  setHistoryLoading(false);
-  const names = loadProjectNames();
-  const colors = loadProjectColors();
-  renderHistoryProjectFilter(reports, names);
+  if (historyLoading) setHistoryLoading(false);
+  if (!cache.search) {
+    cache.search = new Map(cache.reports.map(report => [report, historySearchText(report, cache.names)]));
+    renderHistoryProjectFilter(cache.reports, cache.names);
+    const availableIds = new Set(cache.reports.map(report => report.id));
+    for (const id of selectedHistoryReportIds) if (!availableIds.has(id)) selectedHistoryReportIds.delete(id);
+  }
+  if (!searchOnly || !cache.candidates) cache.candidates = historyCandidates(cache.reports);
+  renderHistoryResults(cache, searchOnly, more);
+}
+
+function historySearchText(report, names) {
+  const projectKey = reportProjectKey(report);
+  const taskInfo = window.QaReportTaskContext.forReport(report);
+  const taskSearch = [window.QaReportTaskContext.label(taskInfo), window.QaReportTaskContext.label(taskInfo?.parent)].join(" ");
+  return `${taskSearch} ${reportIssueLabel(report)} ${report.title} ${report.issueKey} ${report.document?.reportTitle || ""} ${historyReportRelease(report)} ${report.document?.issueUrl ?? report.issueUrl} ${report.historyComment || ""} ${names[projectKey] || projectKey}`.toLowerCase();
+}
+
+function historyCandidates(reports) {
   const selectedProject = elements.historyProjectFilter.value;
   const projectReports = selectedProject
     ? reports.filter(report => reportProjectKey(report) === (selectedProject === "none" ? "" : selectedProject)) : reports;
@@ -6501,23 +6689,48 @@ async function renderHistoryList({ showLoading = false, saveSnapshot = false, re
   renderHistoryReleaseFilter(projectReports);
   window.QaReportTaskUI.historyRelease(projectReports);
   const selectedRelease = elements.historyReleaseFilter.value;
-  const query = elements.historySearch.value.trim().toLowerCase();
-  const filtered = sortHistoryReports(projectReports.filter((report) => {
+  return sortHistoryReports(projectReports.filter(report => {
     const release = historyReportRelease(report);
     if (selectedRelease && selectedRelease !== (release ? `release:${release}` : "none") && !window.QaReportTaskUI.matchesLoadedRelease(report)) return false;
-    if (!window.QaReportTaskUI.historyMatches(report)) return false;
-    const projectKey = reportProjectKey(report);
-    const taskInfo = window.QaReportTaskContext.forReport(report);
-    const taskSearch = [window.QaReportTaskContext.label(taskInfo), window.QaReportTaskContext.label(taskInfo?.parent)].join(" ");
-    return `${taskSearch} ${reportIssueLabel(report)} ${report.title} ${report.issueKey} ${report.document?.reportTitle || ""} ${release} ${report.document?.issueUrl ?? report.issueUrl} ${report.historyComment || ""} ${names[projectKey] || projectKey}`.toLowerCase().includes(query);
+    return window.QaReportTaskUI.historyMatches(report);
   }), elements.historySort.value);
-  const availableIds = new Set(reports.map(report => report.id));
-  for (const id of selectedHistoryReportIds) if (!availableIds.has(id)) selectedHistoryReportIds.delete(id);
+}
+
+function renderHistoryResults(cache, searchOnly, more) {
+  const { reports, candidates, cards } = cache;
+  const query = elements.historySearch.value.trim().toLowerCase();
+  const filtered = query ? candidates.filter(report => cache.search.get(report).includes(query)) : candidates;
+  const filter = JSON.stringify([query, elements.historyProjectFilter.value, elements.historyParentFilter.value,
+    elements.historyReleaseFilter.value, elements.historySort.value]);
+  if (cache.filter !== filter) {
+    cache.limit = HISTORY_PAGE_SIZE;
+    if (elements.historyList.scrollTop) elements.historyList.scrollTop = 0;
+    cache.filter = filter;
+  } else if (more) cache.limit += HISTORY_PAGE_SIZE;
+  const visible = filtered.slice(0, cache.limit);
   historyFilteredReports = filtered;
-  elements.historyUsage.textContent = historyHasFilters() ? `Показано: ${filtered.length} из ${reports.length}` : `Всего: ${reports.length}`;
-  elements.historyList.innerHTML = "";
-  updateHistorySelectionUi();
+  const usage = visible.length < filtered.length
+    ? `Показано: ${visible.length} из ${filtered.length}${historyHasFilters() ? ` · Всего: ${reports.length}` : ""}`
+    : historyHasFilters() ? `Показано: ${filtered.length} из ${reports.length}` : `Всего: ${reports.length}`;
+  if (elements.historyUsage.textContent !== usage) elements.historyUsage.textContent = usage;
+  if (searchOnly && !more && cache.visible?.length === visible.length && visible.every((report, i) => report === cache.visible[i])
+    && cache.total === filtered.length) {
+    // Later pages can contain different selected reports even if the first page is unchanged.
+    if (selectedHistoryReportIds.size) updateHistorySelectionUi();
+    return;
+  }
+  const appendFrom = more && cache.visible && cache.visible.every((report, i) => report === visible[i])
+    ? cache.visible.length : 0;
+  cache.visible = visible;
+  cache.total = filtered.length;
+  historyMoreObserver?.disconnect();
+  if (appendFrom) elements.historyList.querySelector("[data-history-more]")?.remove();
+  else {
+    historyCheckObserver?.disconnect();
+    elements.historyList.innerHTML = "";
+  }
   if (!filtered.length) {
+    updateHistorySelectionUi();
     const title = reports.length ? "Ничего не найдено" : "Отчётов пока нет";
     elements.historyList.innerHTML = `<div class="history-empty"><p>${title}</p><button class="button button-primary" type="button" data-create-empty-report>Создать</button></div>`;
     window.QaReportTaskUI.renderInventory(elements.historyList);
@@ -6527,171 +6740,223 @@ async function renderHistoryList({ showLoading = false, saveSnapshot = false, re
     });
     return;
   }
-  filtered.forEach((report) => {
-    const item = document.createElement("article");
-    item.className = "history-item";
-    if (report.id === draft.reportId) {
-      item.classList.add("current");
-      item.setAttribute("aria-current", "true");
+  for (const report of visible.slice(appendFrom)) {
+    let card = cards.get(report);
+    const fresh = !card;
+    if (!card) {
+      card = createHistoryCard(report, cache.names, cache.colors);
+      cards.set(report, card);
     }
-    item.addEventListener("click", event => {
-      if (!historySelectionMode || historyDeleting || event.target.closest("input, textarea, button, a, .history-note")) return;
-      item.querySelector("[data-history-select]")?.click();
-    });
-    const info = document.createElement("div");
-    info.className = "history-item-info";
-    const publicId = reportPublicId(report);
-    const issueLabel = reportIssueLabel(report);
-    const projectKey = reportProjectKey(report);
-    const projectName = names[projectKey] || projectKey || "Без проекта";
-    const projectStyle = colors[projectKey] ? ` style="--project-color:${colors[projectKey]}"` : "";
-    info.innerHTML = `<div class="history-item-heading"><h3>${escapeHtml(issueLabel)}</h3><span class="history-project-label"${projectStyle} title="${escapeHtml(projectKey || "Без проекта")}">${escapeHtml(projectName)}</span></div><div class="history-item-meta"><div class="history-record-identity"><code>${escapeHtml(publicId)}</code><span class="history-storage"><svg class="ui-icon" role="img" aria-label="В этом браузере"><title>Сохранён в этом браузере</title><use href="#icon-monitor"></use></svg></span></div><span class="history-dates">${historyDatesMarkup(report)}</span></div>`;
-    window.QaReportTaskUI.decorateHistory(info.querySelector(".history-item-heading"), report);
-    if (report.document?.checklistRun) {
-      const run = document.createElement("span");
-      run.textContent = checklistRunLabel(report.environment, report.document.checklistRun.number);
-      info.querySelector(".history-record-identity").append(run);
-    }
-    const cloudButton = createSmallButton("", () => historyReportAction(report, () => personalCloud.open()), false, "cloud-upload");
-    cloudButton.className = "icon-button history-cloud-button";
-    cloudButton.dataset.historyCloud = report.id;
-    cloudButton.__report = report;
-    info.querySelector(".history-storage").append(cloudButton);
-    if (historySelectionMode) {
-      const checkbox = document.createElement("input");
-      checkbox.type = "checkbox";
-      checkbox.className = "history-select-checkbox";
-      checkbox.dataset.historySelect = report.id;
-      checkbox.checked = selectedHistoryReportIds.has(report.id);
-      checkbox.setAttribute("aria-label", `Выбрать чек-лист ${issueLabel}, ${publicId}`);
-      checkbox.addEventListener("change", () => {
-        if (checkbox.checked) selectedHistoryReportIds.add(report.id);
-        else selectedHistoryReportIds.delete(report.id);
-        updateHistorySelectionUi();
-      });
-      info.querySelector(".history-item-heading").prepend(checkbox);
-      item.classList.toggle("selected", checkbox.checked);
-    }
-    const commentField = document.createElement("textarea");
-    commentField.className = "history-comment-field";
-    commentField.rows = 2;
-    commentField.hidden = true;
-    commentField.setAttribute("aria-label", `Заметка к отчёту ${issueLabel}`);
-    const note = document.createElement("div");
-    note.className = "history-note";
-    const editNote = createSmallButton(report.historyComment || "Добавить заметку", () => {
-      editNote.hidden = true;
-      commentField.hidden = false;
-      commentField.focus();
-      commentField.setSelectionRange(commentField.value.length, commentField.value.length);
-    }, false, "pencil");
-    editNote.className = "button button-ghost history-note-edit";
-    editNote.title = "Изменить заметку";
-    commentField.addEventListener("input", () => {
-      editNote.querySelector("span").textContent = commentField.value || "Добавить заметку";
-    });
-    commentField.addEventListener("keydown", event => {
-      if (event.key === "Escape") { event.stopPropagation(); commentField.blur(); }
-    });
-    note.append(editNote, commentField);
-    commentField.placeholder = "Комментарий к отчёту";
-    commentField.value = report.historyComment || "";
-    commentField.__saveHistoryComment = () => saveHistoryCommentNow(report, commentField);
-    commentField.addEventListener("input", () => {
-      const key = `${report.source}:${report.id}`;
-      clearTimeout(historyCommentTimers.get(key));
-      historyCommentTimers.set(
-        key,
-        setTimeout(() => {
-          saveHistoryCommentNow(report, commentField).catch(() => setSaveStatus("Ошибка комментария"));
-        }, 500),
-      );
-    });
-    commentField.addEventListener("blur", () => {
-      commentField.hidden = true;
-      editNote.hidden = false;
-      saveHistoryCommentNow(report, commentField).catch(() => setSaveStatus("Ошибка комментария"));
-    });
-    const actions = document.createElement("div");
-    actions.className = "history-item-actions";
-    const openButton = createSmallButton("Редактор", async () => {
-      openButton.disabled = true;
-      try {
-        await openHistoryReport(report);
-        showToast("Отчёт восстановлен из истории");
-      } catch (error) { showToast(`Не удалось открыть отчёт: ${error.message}`, 9000); }
-      finally { openButton.disabled = false; }
-    }, false, "eye");
-    openButton.classList.add("history-open-button");
-    const aiButton = createSmallButton("AI", () => {}, false, "robot");
-    aiButton.classList.remove("button-ghost");
-    aiButton.setAttribute("data-history-ai", report.id);
-    aiButton.setAttribute("aria-label", `Приём результатов от ИИ для ${issueLabel}, ${publicId}`);
-    aiButton.setAttribute("aria-haspopup", "dialog");
-    const aiPanel = window.QaHistoryControls?.ai(report, aiButton);
-    const copyButton = createSmallButton("Создать копию", async () => {
-      copyButton.disabled = true;
-      try {
-        await flushVisibleHistoryComments();
-        await saveReportSnapshot("before-copy-history");
-        const fullReport = await getReportRecord(report.id);
-        if (!fullReport?.document) throw new Error("Отчёт больше не доступен в истории");
-        draft = normalizeDraft(clone(fullReport.document));
-        delete draft.checklistRun;
-        draft.draftId = crypto.randomUUID();
-        draft.reportId = crypto.randomUUID();
-        draft.jiraPublication = null;
-        draft.publicId = createPublicId();
-        historyCurrent = serializeDraft();
-        undoStack = [];
-        redoStack = [];
-        render();
-        updateChecklistUrl(draft.publicId);
-        saveDraft();
-        closeHistory();
-        showToast("Создана копия отчёта");
-      } catch (error) { showToast(`Не удалось создать копию: ${error.message}`, 9000); }
-      finally { copyButton.disabled = false; }
-    }, false, "copy");
-    const deleteButton = createSmallButton("Удалить из браузера", async () => {
-      const confirmed = await askConfirmation(`Удалить отчёт «${report.title}»?`, {
-        title: "Удаление отчёта",
-        confirmText: "Удалить",
-        danger: true,
-      });
-      if (!confirmed) return;
-      try {
-        await flushVisibleHistoryComments();
-        await deleteHistoryReport(report);
-      } catch (error) {
-        showToast(`Не удалось удалить чек-лист: ${error.message}`, 9000);
-      }
-      await renderHistoryList();
-    }, true, "trash");
-    const linkButton = createSmallButton("Копировать локальную ссылку", async () => {
-      const id = normalizePublicId(report.publicId || report.document?.publicId);
-      if (!id) { showToast("У отчёта пока нет ссылки"); return; }
-      await writeClipboardText(new URL(`/report/${id}`, window.location.origin).href,
-        report.source === "local" ? "Ссылка скопирована — локальный отчёт доступен в этом браузере" : "Ссылка на отчёт скопирована");
-    }, false, "link");
-    linkButton.title = report.source === "local" ? "Локальный отчёт: ссылка работает в этом браузере" : "Скопировать ссылку на этот отчёт";
-    const cloudMenuButton = createSmallButton("Сохранить в облако", () => historyReportAction(report, () => personalCloud.open()), false, "cloud-upload");
-    actions.append(openButton, aiButton, ...(aiPanel ? [aiPanel] : []), createHistoryMoreMenu(report, [linkButton, copyButton, cloudMenuButton, deleteButton]));
-    item.append(info, actions, note);
-    const publications = createHistoryPublications(report);
-    if (publications.children.length) item.append(publications);
+    const { item, retestEntry } = card;
+    syncHistoryCheckbox(item, report);
     elements.historyList.append(item);
-    const retestEntry = document.createElement("div");
-    retestEntry.className = "retest-entry";
-    retestEntry.dataset.retestReport = report.id;
-    retestEntry.setAttribute("aria-live", "polite");
-    info.querySelector(".history-item-heading").append(retestEntry);
-    renderRetestEntry(retestEntry, report.id, true);
+    if (fresh || retestEntry.dataset.retestPublication) renderRetestEntry(retestEntry, report.id, fresh);
+    updateHistoryStorage(item);
+    window.QaLocalImport?.updateHistoryButtons(item);
+  }
+  if (visible.length < filtered.length) {
+    const next = document.createElement("button");
+    next.type = "button";
+    next.className = "button button-secondary";
+    next.dataset.historyMore = "";
+    next.textContent = `Показать ещё ${Math.min(HISTORY_PAGE_SIZE, filtered.length - visible.length)}`;
+    const loadMore = async () => {
+      if (historyDeleting || next.disabled || !next.isConnected) return;
+      const restoreFocus = document.activeElement === next;
+      next.disabled = true;
+      await renderHistoryList({ reuseReports: true, searchOnly: true, more: true });
+      if (restoreFocus) {
+        const added = elements.historyList.querySelectorAll(".history-item")[visible.length];
+        added?.querySelector("[data-history-select], .history-open-button")?.focus({ preventScroll: true });
+      }
+    };
+    next.addEventListener("click", loadMore);
+    elements.historyList.append(next);
+    if (typeof IntersectionObserver === "function") {
+      historyMoreObserver = new IntersectionObserver(entries => {
+        if (entries.some(entry => entry.isIntersecting)) loadMore();
+      }, { root: matchMedia("(max-height: 560px)").matches ? elements.historyList.parentElement : elements.historyList,
+        rootMargin: "0px 0px 160px" });
+      historyMoreObserver.observe(next);
+    }
+  }
+  if (!appendFrom) {
+    window.QaReportTaskUI.renderInventory(elements.historyList);
+    updateHistorySelectionUi();
+  }
+}
+
+function syncHistoryCheckbox(item, report) {
+  const previous = item.querySelector("[data-history-select]");
+  if (!historySelectionMode) {
+    previous?.remove();
+    item.classList.remove("selected");
+    return;
+  }
+  item.classList.toggle("selected", selectedHistoryReportIds.has(report.id));
+  if (previous) {
+    previous.checked = selectedHistoryReportIds.has(report.id);
+    return;
+  }
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.className = "history-select-checkbox";
+  checkbox.dataset.historySelect = report.id;
+  checkbox.checked = selectedHistoryReportIds.has(report.id);
+  checkbox.setAttribute("aria-label", `Выбрать чек-лист ${reportIssueLabel(report)}, ${reportPublicId(report)}`);
+  checkbox.addEventListener("change", () => {
+    if (checkbox.checked) selectedHistoryReportIds.add(report.id);
+    else selectedHistoryReportIds.delete(report.id);
+    updateHistorySelectionUi();
   });
-  window.QaReportTaskUI.renderInventory(elements.historyList);
-  updateHistoryStorage();
-  window.QaLocalImport?.updateHistoryButtons();
-  updateHistorySelectionUi();
+  item.querySelector(".history-item-heading").prepend(checkbox);
+}
+
+function createHistoryCard(report, names, colors) {
+  const item = document.createElement("article");
+  item.className = "history-item";
+  if (report.id === draft.reportId) {
+    item.classList.add("current");
+    item.setAttribute("aria-current", "true");
+  }
+  item.addEventListener("click", event => {
+    if (!historySelectionMode || historyDeleting || event.target.closest("input, textarea, button, a, .history-note")) return;
+    item.querySelector("[data-history-select]")?.click();
+  });
+  const info = document.createElement("div");
+  info.className = "history-item-info";
+  const publicId = reportPublicId(report);
+  const issueLabel = reportIssueLabel(report);
+  const projectKey = reportProjectKey(report);
+  const projectName = names[projectKey] || projectKey || "Без проекта";
+  const projectStyle = colors[projectKey] ? ` style="--project-color:${colors[projectKey]}"` : "";
+  info.innerHTML = `<div class="history-item-heading"><h3>${escapeHtml(issueLabel)}</h3><span class="history-project-label"${projectStyle} title="${escapeHtml(projectKey || "Без проекта")}">${escapeHtml(projectName)}</span></div><div class="history-item-meta"><div class="history-record-identity"><code>${escapeHtml(publicId)}</code><span class="history-storage"><svg class="ui-icon" role="img" aria-label="В этом браузере"><title>Сохранён в этом браузере</title><use href="#icon-monitor"></use></svg></span></div><span class="history-dates">${historyDatesMarkup(report)}</span></div>`;
+  window.QaReportTaskUI.decorateHistory(info.querySelector(".history-item-heading"), report);
+  if (report.document?.checklistRun) {
+    const run = document.createElement("span");
+    run.textContent = checklistRunLabel(report.environment, report.document.checklistRun.number);
+    info.querySelector(".history-record-identity").append(run);
+  }
+  const cloudButton = createSmallButton("", () => historyReportAction(report, () => personalCloud.open()), false, "cloud-upload");
+  cloudButton.className = "icon-button history-cloud-button";
+  cloudButton.dataset.historyCloud = report.id;
+  cloudButton.__report = report;
+  info.querySelector(".history-storage").append(cloudButton);
+  const commentField = document.createElement("textarea");
+  commentField.className = "history-comment-field";
+  commentField.rows = 2;
+  commentField.maxLength = 1000;
+  commentField.hidden = true;
+  commentField.setAttribute("aria-label", `Заметка к отчёту ${issueLabel}`);
+  const note = document.createElement("div");
+  note.className = "history-note";
+  const editNote = createSmallButton(report.historyComment || "Добавить заметку", () => {
+    editNote.hidden = true;
+    commentField.hidden = false;
+    commentField.focus();
+    commentField.setSelectionRange(commentField.value.length, commentField.value.length);
+  }, false, "pencil");
+  editNote.className = "button button-ghost history-note-edit";
+  editNote.title = "Изменить заметку";
+  commentField.addEventListener("input", () => {
+    editNote.querySelector("span").textContent = commentField.value || "Добавить заметку";
+  });
+  commentField.addEventListener("keydown", event => {
+    if (event.key === "Escape") { event.stopPropagation(); commentField.blur(); }
+  });
+  note.append(editNote, commentField);
+  commentField.placeholder = "Комментарий к отчёту";
+  commentField.value = report.historyComment || "";
+  commentField.__saveHistoryComment = () => saveHistoryCommentNow(report, commentField);
+  commentField.addEventListener("input", () => {
+    const key = `${report.source}:${report.id}`;
+    clearTimeout(historyCommentTimers.get(key));
+    historyCommentTimers.set(
+      key,
+      setTimeout(() => {
+        saveHistoryCommentNow(report, commentField).catch(() => setSaveStatus("Ошибка комментария"));
+      }, 500),
+    );
+  });
+  commentField.addEventListener("blur", () => {
+    commentField.hidden = true;
+    editNote.hidden = false;
+    saveHistoryCommentNow(report, commentField).catch(() => setSaveStatus("Ошибка комментария"));
+  });
+  const actions = document.createElement("div");
+  actions.className = "history-item-actions";
+  const openButton = createSmallButton("Редактор", async () => {
+    openButton.disabled = true;
+    try {
+      await openHistoryReport(report);
+      showToast("Отчёт восстановлен из истории");
+    } catch (error) { showToast(`Не удалось открыть отчёт: ${error.message}`, 9000); }
+    finally { openButton.disabled = false; }
+  }, false, "eye");
+  openButton.classList.add("history-open-button");
+  const aiButton = createSmallButton("AI", () => {}, false, "robot");
+  aiButton.classList.remove("button-ghost");
+  aiButton.setAttribute("data-history-ai", report.id);
+  aiButton.setAttribute("aria-label", `Приём результатов от ИИ для ${issueLabel}, ${publicId}`);
+  aiButton.setAttribute("aria-haspopup", "dialog");
+  const aiPanel = window.QaHistoryControls?.ai(report, aiButton);
+  const copyButton = createSmallButton("Создать копию", async () => {
+    copyButton.disabled = true;
+    try {
+      await flushVisibleHistoryComments();
+      await saveReportSnapshot("before-copy-history");
+      const fullReport = await getReportRecord(report.id);
+      if (!fullReport?.document) throw new Error("Отчёт больше не доступен в истории");
+      draft = normalizeDraft(clone(fullReport.document));
+      delete draft.checklistRun;
+      draft.draftId = crypto.randomUUID();
+      draft.reportId = crypto.randomUUID();
+      draft.jiraPublication = null;
+      draft.publicId = createPublicId();
+      historyCurrent = serializeDraft();
+      undoStack = [];
+      redoStack = [];
+      render();
+      updateChecklistUrl(draft.publicId);
+      saveDraft();
+      closeHistory();
+      showToast("Создана копия отчёта");
+    } catch (error) { showToast(`Не удалось создать копию: ${error.message}`, 9000); }
+    finally { copyButton.disabled = false; }
+  }, false, "copy");
+  const deleteButton = createSmallButton("Удалить из браузера", async () => {
+    const confirmed = await askConfirmation(`Удалить отчёт «${report.title}»?`, {
+      title: "Удаление отчёта",
+      confirmText: "Удалить",
+      danger: true,
+    });
+    if (!confirmed) return;
+    try {
+      await flushVisibleHistoryComments();
+      await deleteHistoryReport(report);
+    } catch (error) {
+      showToast(`Не удалось удалить чек-лист: ${error.message}`, 9000);
+    }
+    await renderHistoryList();
+  }, true, "trash");
+  const linkButton = createSmallButton("Копировать локальную ссылку", async () => {
+    const id = normalizePublicId(report.publicId || report.document?.publicId);
+    if (!id) { showToast("У отчёта пока нет ссылки"); return; }
+    await writeClipboardText(new URL(`/report/${id}`, window.location.origin).href,
+      report.source === "local" ? "Ссылка скопирована — локальный отчёт доступен в этом браузере" : "Ссылка на отчёт скопирована");
+  }, false, "link");
+  linkButton.title = report.source === "local" ? "Локальный отчёт: ссылка работает в этом браузере" : "Скопировать ссылку на этот отчёт";
+  const cloudMenuButton = createSmallButton("Сохранить в облако", () => historyReportAction(report, () => personalCloud.open()), false, "cloud-upload");
+  actions.append(openButton, aiButton, ...(aiPanel ? [aiPanel] : []), createHistoryMoreMenu(report, [linkButton, copyButton, cloudMenuButton, deleteButton]));
+  item.append(info, actions, note);
+  const publications = createHistoryPublications(report);
+  if (publications.children.length) item.append(publications);
+  const retestEntry = document.createElement("div");
+  retestEntry.className = "retest-entry";
+  retestEntry.dataset.retestReport = report.id;
+  retestEntry.setAttribute("aria-live", "polite");
+  info.querySelector(".history-item-heading").append(retestEntry);
+  return { item, retestEntry };
 }
 
 function createSmallButton(label, action, danger = false, icon = "") {
@@ -9493,6 +9758,7 @@ function sharedPublications(reportId, { includeRevoked = false } = {}) {
 function rememberSharedPublication(reportId, publication) {
   if (!validSharedPublication(publication)) throw new Error("Сервер не вернул ссылку. Повторите попытку.");
   const key = sharedReportPrefix(reportId) + publication.id;
+  historyReportsCache = null;
   retestEntries.delete(publication.id);
   try {
     const existing = JSON.parse(localStorage.getItem(key));
@@ -9686,6 +9952,8 @@ function guardPublishedEdit(next = draft, resume, movedPoints, confirmChange) {
 
 window.addEventListener("storage", event => {
   const prefix = sharedReportPrefix(draft.reportId);
+  if (event.key === null || event.key?.startsWith(SHARED_REPORTS_KEY)
+    || event.key === HISTORY_PROJECT_NAMES_KEY || event.key === HISTORY_PROJECT_COLORS_KEY) historyReportsCache = null;
   if (event.key?.startsWith(prefix) && (/^[a-f0-9]{32}$/.test(event.key.slice(prefix.length)) || event.key === prefix + "edit-consent")) resetPublishedEditGuard();
 });
 
@@ -10335,16 +10603,18 @@ function sharePublicationState(publication, reportId = draft.reportId, { checkPe
   if (!before || reportId !== source.reportId) return unknown;
   const scope = { ...window.QaReportJiraPublication.attachmentOptions(publication), remarkScope: publication.remarkScope, tagFilter: publication.tagFilter, excludedRows: sharedExcludedRows(publication) };
   const key = JSON.stringify([localEditGeneration, scope]);
-  if (sharedContentCheck?.source !== source || sharedContentCheck?.key !== key) {
+  let check = sharedContentCheck;
+  if (check?.source !== source || check?.key !== key) {
     let snapshot;
     try {
       const checklist = window.QaReportRetest.withoutServiceColumns(source);
       snapshot = sharedContentSnapshot(checklist, sharedSnapshotOptions(checklist, scope));
     } catch {}
-    sharedContentCheck = { source, key, snapshot };
+    check = { source, key, snapshot };
+    if (source === draft) sharedContentCheck = check;
   }
-  if (!sharedContentCheck.snapshot) return unknown;
-  const changes = window.QaReportJiraPublication.contentChanges(before, sharedContentCheck.snapshot);
+  if (!check.snapshot) return unknown;
+  const changes = window.QaReportJiraPublication.contentChanges(before, check.snapshot);
   return changes.length
     ? { state: "dirty", label: "Есть изменения", action: "Обновить по ссылке", details: changes }
     : { state: "current", label: "Нет изменений" };
@@ -11388,7 +11658,7 @@ async function openPortableDocument(document) {
   const before = clone(draft), beforeContent = serializeDraft();
   // Save both documents atomically before changing the editor or localStorage.
   await new Promise((resolve, reject) => {
-    const transaction = db.transaction(REPORT_STORE, "readwrite"), store = transaction.objectStore(REPORT_STORE);
+    const transaction = db.transaction([REPORT_STORE, HISTORY_STORE], "readwrite"), store = reportWriteStore(transaction);
     const request = store.get(before.reportId);
     request.onsuccess = () => {
       try {
@@ -11700,9 +11970,9 @@ function recordChecklistRun(source, choices, store, done, failed) {
 async function saveChecklistRun(source, choices) {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
-    const transaction = db.transaction(REPORT_STORE, "readwrite");
+    const transaction = db.transaction([REPORT_STORE, HISTORY_STORE], "readwrite");
     let next, failure;
-    recordChecklistRun(source, choices, transaction.objectStore(REPORT_STORE), value => { next = value; }, error => {
+    recordChecklistRun(source, choices, reportWriteStore(transaction), value => { next = value; }, error => {
       failure = error;
       transaction.abort();
     });
@@ -13502,7 +13772,7 @@ function refreshHistoryFilters() {
 
 elements.historySearch.addEventListener("input", () => {
   updateHistoryResetButton();
-  if (!historyLoading) renderHistoryList({ reuseReports: true }).catch(() => {});
+  if (!historyLoading) renderHistoryList({ reuseReports: true, searchOnly: true }).catch(() => {});
 });
 elements.historyProjectFilter.addEventListener("change", () => {
   elements.historyParentFilter.value = "";
@@ -14390,7 +14660,7 @@ const personalCloud = window.QaReportCloud.create({
   },
   signIn: () => location.assign(`/login?callbackUrl=${encodeURIComponent(location.pathname)}`),
   capture: (collect = true) => { if (collect) flushDraftFromDom(); return copyDraftValue(draft); },
-  records: getAllReports, loadAttachment: reportAttachmentLoader, notify: showToast,
+  record: getReportRecord, loadAttachment: reportAttachmentLoader, notify: showToast,
   blocked: () => Boolean(importBusy || reportFileBusy || pwaPendingOperations || publishInProgress),
   operation: delta => { pwaPendingOperations += delta; },
   restore: async document => {

@@ -38,7 +38,7 @@ function element() {
     replaceChildren(...items) { this.children = items; },
     setAttribute(name, value) { (this.attributes ||= {})[name] = value; },
     getAttribute(name) { return this.attributes?.[name]; },
-    addEventListener() {}, querySelector() { return element(); }, querySelectorAll() { return []; },
+    addEventListener() {}, remove() {}, querySelector() { return element(); }, querySelectorAll() { return []; },
   };
 }
 
@@ -49,7 +49,7 @@ function harness(records = new Map(), preferences = new Map()) {
     HISTORY_PROJECT_NAMES_KEY: "qa-report-project-names-v1",
     localStorage: { getItem: key => preferences.get(key) || null, setItem: (key, value) => preferences.set(key, value) },
     URL, Option: function (text, value) { Object.assign(this, { text, value }); }, localEditGeneration: 0, historyRenderRequestId: 0, historyLoading: false, historySelectionMode: false, historyDeleting: false,
-    historyFilteredReports: [], historyReportsCache: null, historyStoreRevision: 0, selectedHistoryReportIds: new Set(), pendingHistoryServerSaves: new Map(), document: { createElement: element, querySelectorAll: () => [] },
+    historyCheckObserver: null, historyMoreObserver: null, HISTORY_PAGE_SIZE: 10, historyFilteredReports: [], historyReportsCache: null, historyStoreRevision: 0, selectedHistoryReportIds: new Set(), pendingHistoryServerSaves: new Map(), document: { createElement: element, querySelectorAll: () => [] },
     window: { QaReportJiraPublication: JiraPublication, QaReportTaskContext: require("../task-context"),
       QaReportTaskUI: { historyParents() {}, historyRelease() {}, historyMatches: () => true, matchesLoadedRelease: () => false,
         decorateHistory() {}, renderInventory() {}, disableHistoryActions() {} } },
@@ -69,18 +69,19 @@ function harness(records = new Map(), preferences = new Map()) {
     getReportRecord: async id => structuredClone(records.get(id)),
     dbTransaction: async (mode, action) => {
       const request = action({
+        get: id => ({ result: structuredClone(records.get(id)) }),
         index: () => ({ getKey: () => ({}) }),
         put: record => records.set(record.id, structuredClone(record)),
       });
       request?.onsuccess?.();
     },
     checklistRunRange: id => id,
-    trimReportHistory: async () => {}, queueServerReportSave() {},
-    getAllReports: async () => [...records.values()].map(record => structuredClone(record)),
+    queueServerReportSave() {},
+    getAllHistoryReports: async () => [...records.values()].map(record => ctx.historySummary(structuredClone(record))),
     getServerReports: async () => [], reportPublicId: report => report.publicId,
   });
   for (const name of ["copyDraftValue", "issueKeyFromUrl", "collectDocumentFields", "collectSectionsFromDom", "flushDraftFromDom",
-    "historyTimestamp", "sortHistoryReports", "historyDate", "historyDatesMarkup", "updateLocalReportComment", "getReportMetadata", "saveReportSnapshot", "reportIssueLabel", "getAllHistoryReports", "historyHasFilters", "updateHistoryResetButton", "updateHistorySelectionUi", "setHistoryLoading", "openHistory", "closeHistory", "flushVisibleHistoryComments", "reportProjectKey", "loadProjectNames", "normalizeProjectColor", "loadProjectColors", "historyProjectKeys", "renderHistoryProjectFilter", "historyReportRelease", "renderHistoryReleaseFilter", "renderHistoryList", "createSmallButton", "createHistoryMoreMenu", "closeHistoryActionMenus", "historyPublication", "publicationInfoMarkup", "escapeHtml"]) {
+    "historyTimestamp", "sortHistoryReports", "historyDate", "historyDatesMarkup", "updateLocalReportComment", "getReportMetadata", "saveReportSnapshot", "reportIssueLabel", "historySummary", "historyCandidates", "historySearchText", "renderHistoryResults", "createHistoryCard", "syncHistoryCheckbox", "historyHasFilters", "updateHistoryResetButton", "updateHistorySelectionUi", "setHistoryLoading", "openHistory", "closeHistory", "flushVisibleHistoryComments", "reportProjectKey", "loadProjectNames", "normalizeProjectColor", "loadProjectColors", "historyProjectKeys", "renderHistoryProjectFilter", "historyReportRelease", "renderHistoryReleaseFilter", "renderHistoryList", "createSmallButton", "createHistoryMoreMenu", "closeHistoryActionMenus", "historyPublication", "publicationInfoMarkup", "escapeHtml"]) {
     vm.runInContext(functionSource("app.js", name), ctx);
   }
   return ctx;
@@ -299,7 +300,7 @@ test("bulk delete confirms the full selection, including hidden records, and kee
   ctx.selectedHistoryReportIds.add("SHOP-1");
   ctx.selectedHistoryReportIds.add("APP-2");
   ctx.historyFilteredReports = [historyRecord("APP-2")];
-  ctx.getAllHistoryReports = async () => [historyRecord("SHOP-1"), historyRecord("APP-2"), historyRecord("OTHER-3")];
+  ctx.dbTransaction = async (mode, action) => action({ getAllKeys: () => ["SHOP-1", "APP-2", "OTHER-3"] });
   let confirmedText = "", deleted = [];
   ctx.askConfirmation = async text => { confirmedText = text; return true; };
   ctx.deleteHistoryReport = async report => {
@@ -414,6 +415,18 @@ test("metadata worker detects legacy content off the UI thread without returning
   assert.equal(metadata.document.revision, 5);
   assert.equal(metadata.document.sections, undefined);
   assert.doesNotMatch(JSON.stringify(metadata), /data:/);
+});
+
+test("history summaries keep searchable metadata without file bodies or stale task fallback", () => {
+  const ctx = harness();
+  const issueUrl = "https://jira.example.test/browse/QA-7";
+  const summary = ctx.historySummary({ id: "check", publicId: "abc00007", taskInfo: { issueUrl, summary: "Old title" },
+    historyComment: "Note", document: { reportId: "check", issueUrl, taskInfo: null, releaseVersion: "2.1", reportTitle: "Payments",
+      intro: "data:big", sections: [{ title: "Checks", rows: [{ cells: { file: "data:big" } }] }], remarks: [{ evidence: "data:big" }] } });
+  assert.doesNotMatch(JSON.stringify(summary), /data:big/);
+  const search = ctx.historySearchText(summary, { QA: "Quality" });
+  for (const part of ["payments", "qa-7", "2.1", "note", "quality"]) assert.ok(search.includes(part));
+  assert.doesNotMatch(search, /old title/);
 });
 
 test("history contains local copies only and retains local dates", async () => {

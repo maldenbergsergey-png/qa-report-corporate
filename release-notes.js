@@ -1,5 +1,15 @@
 window.QaReportReleases = [
   {
+    version: "0.47.10", date: "2026-12-21",
+    changes: {
+      new: [],
+      improvements: [
+        "После входа в QA Report можно создать ссылку на отчёт и обновлять его по тому же адресу без настройки QA Report Connect.",
+      ],
+      fixes: [],
+    }
+  },
+  {
     version: "0.47.9", date: "2026-12-20",
     changes: {
       new: [],

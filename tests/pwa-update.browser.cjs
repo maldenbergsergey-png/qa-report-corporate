@@ -256,6 +256,40 @@ async function main() {
   assert.deepEqual(errors, []);
   console.log('PASS: shared assets bypass the old editor cache; background updates preserve the checklist and viewport and defer while blocked.');
   console.log('PASS: incomplete build is rejected; one click loads the latest build across skipped releases with two tabs open; both checklists and edits survive');
+
+  // The offline page must work before login without loading any other assets.
+  const offline = await context.newPage();
+  const reportUrl = `${origin}/shared-report/${'b'.repeat(32)}?view=test#${'c'.repeat(43)}`;
+  await page.evaluate(() => {
+    localStorage.setItem('qa-report-theme', 'unknown');
+    localStorage.setItem('qa-report-shared-theme', 'light');
+  });
+  await context.setOffline(true);
+  async function checkOffline(url, theme, width) {
+    await offline.setViewportSize({ width, height: 732 });
+    const failure = await (url === offline.url() ? offline.reload() : offline.goto(url));
+    assert.equal(failure.status(), 503);
+    assert.equal(failure.fromServiceWorker(), true);
+    assert.equal(await offline.locator('html').getAttribute('data-theme'), theme);
+    assert.equal(await offline.locator('h1').innerText(), 'Нет связи с сервером');
+    assert.equal(await offline.evaluate(() => document.documentElement.scrollWidth <= innerWidth &&
+      getComputedStyle(document.body).display === 'grid' && !performance.getEntriesByType('resource').length), true);
+    if (process.env.QA_OFFLINE_SCREENSHOTS) {
+      await offline.screenshot({ path: path.join(process.env.QA_OFFLINE_SCREENSHOTS, `${theme}-${width}.png`) });
+    }
+  }
+  await checkOffline(origin + '/login', 'graphite', 964);
+  await page.evaluate(() => localStorage.setItem('qa-report-theme', 'dark'));
+  await checkOffline(origin + '/', 'dark', 964);
+  await checkOffline(origin + '/report/abcd1234', 'dark', 320);
+  await checkOffline(reportUrl, 'light', 964);
+  await checkOffline(reportUrl, 'light', 390);
+  await context.setOffline(false);
+  const retry = offline.waitForNavigation();
+  await offline.getByRole('button', { name: 'Попробовать снова' }).click();
+  assert.equal((await retry).status(), 200);
+  assert.equal(offline.url(), reportUrl);
+  console.log('PASS: offline themes, standalone layout and retry with the full report URL.');
 }
 main().catch(error => { console.error(error); process.exitCode = 1; }).finally(async () => {
   await browser?.close();

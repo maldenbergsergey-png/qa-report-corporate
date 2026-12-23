@@ -1,5 +1,6 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
+const { createHash } = require('node:crypto');
 const fs = require('node:fs');
 const vm = require('node:vm');
 const path = require('node:path');
@@ -49,10 +50,30 @@ test('navigation preserves server authorization redirect even with a cached edit
 });
 test('offline navigation is a connection message, never the editor', async () => {
   const w = worker(async () => { throw new Error('offline'); });
-  const result = await dispatch(w, 'fetch', { request: { url: 'https://qa.test/', method: 'GET', mode: 'navigate' } });
+  const url = 'https://qa.test/shared-report/private-id?view=private-query#private-token';
+  const result = await dispatch(w, 'fetch', { request: { url, method: 'GET', mode: 'navigate' } });
   assert.equal(result.status, 503);
+  assert.equal(result.headers.get('Cache-Control'), 'no-store');
+  assert.equal(result.headers.get('Referrer-Policy'), 'no-referrer');
   const html = await result.text();
-  assert.match(html, /проверить вход/); assert.doesNotMatch(html, /app\.js|contenteditable|localStorage|indexedDB/);
+  assert.match(html, /Нет связи с сервером/);
+  assert.match(html, /корпоративный VPN/);
+  assert.match(html, /Попробовать снова/);
+  assert.doesNotMatch(html, /app\.js|contenteditable|indexedDB|private-|\b(?:src|href)=|<form/i);
+  const script = html.match(/<script>([^]*?)<\/script>/)[1];
+  const style = html.match(/<style>([^]*?)<\/style>/)[1];
+  assert.doesNotMatch(script.replace(/localStorage\.getItem\('qa-report-(?:shared-)?theme'\)/g, ''), /localStorage/);
+  const hash = text => createHash('sha256').update(text).digest('base64');
+  assert.equal(result.headers.get('Content-Security-Policy'),
+    "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'; " +
+    `style-src 'sha256-${hash(style)}'; script-src 'sha256-${hash(script)}'`);
+  assert.equal(w.stored.size, 0);
+});
+test('offline page does not replace errors returned by the server', async () => {
+  const response = new Response('maintenance', { status: 503 });
+  const w = worker(async () => response);
+  const request = { url: 'https://qa.test/', method: 'GET', mode: 'navigate' };
+  assert.equal(await dispatch(w, 'fetch', { request }), response);
 });
 test('cached script does not override server denial', async () => {
   const response = new Response(null, { status: 401 });

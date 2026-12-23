@@ -91,12 +91,53 @@ async function checkMoves(page, { section, row, excluded }) {
   await page.evaluate(() => setSelectionMode(false));
 }
 
+async function checkTabSwitch(page) {
+  const { row, col } = await page.evaluate(() => {
+    const doc = createBlankChecklist({ numberingMode: "manual", sectionNumberingMode: "manual" });
+    const section = doc.sections[0], row = section.rows[0], col = section.columns[0].id;
+    row.cells[col] = createFileCardHtml({ id: "file", name: "test.txt", type: "text/plain", size: 1,
+      dataUrl: "data:text/plain;base64,YQ==" }) + codeSnippetHtml("json", '{"value":1}');
+    applyDraftLocally(doc);
+    rememberSharedPublication(doc.reportId, { id: "c".repeat(32), replyToken: "r".repeat(43),
+      ownerToken: "o".repeat(43), createdAt: new Date().toISOString(), publishedPoints: [publishedPointId(section.id, row.id)] });
+    return { row: row.id, col };
+  });
+  const editor = page.locator(`tr[data-row-id="${row}"] .cell-editor[data-column-id="${col}"]`);
+  const modal = page.locator("#confirmModal");
+  const switchTab = () => page.evaluate(async () => {
+    window.dispatchEvent(new Event("blur"));
+    Object.defineProperty(document, "visibilityState", { configurable: true, value: "hidden" });
+    document.dispatchEvent(new Event("visibilitychange"));
+    delete document.visibilityState;
+    document.dispatchEvent(new Event("visibilitychange"));
+    window.dispatchEvent(new Event("focus"));
+    await draftWriteQueue;
+  });
+  const before = await page.evaluate(() => serializeDraft());
+  await switchTab();
+  assert.ok(await modal.isHidden(), "Returning to the published checklist must not prompt for an edit");
+  assert.equal(await page.evaluate(() => serializeDraft()), before);
+  await editor.locator(".cell-file").click({ modifiers: ["Shift"] });
+  await switchTab();
+  assert.ok(await modal.isHidden(), "Selecting a file must not change the published point");
+  assert.equal(await page.evaluate(() => serializeDraft()), before);
+  await editor.fill("Первая правка после возврата");
+  await modal.getByRole("heading", { name: "Изменить опубликованный чек-лист?" }).waitFor();
+  await switchTab();
+  assert.equal(await page.evaluate(() => serializeDraft()), before);
+  await modal.getByRole("button", { name: "Отмена", exact: true }).click();
+  await switchTab();
+  assert.ok(await modal.isHidden());
+  assert.equal(await page.evaluate(() => serializeDraft()), before);
+}
+
 async function checkEditor(page) {
   const { server, origin } = await start(path.resolve(__dirname, ".."));
   try {
     await page.route("**/*", route => new URL(route.request().url()).origin === origin ? route.continue() : route.abort());
     await page.goto(origin);
     await page.waitForSelector("#settingsButton");
+    await checkTabSwitch(page);
     const setup = async legacy => page.evaluate(({ legacy }) => {
       const doc = createBlankChecklist();
       const section = doc.sections[0], [row, excluded] = section.rows, col = section.columns[0].id;
@@ -127,7 +168,9 @@ async function checkEditor(page) {
       await page.setViewportSize({ width, height: 900 });
       assert.ok(await dialog.evaluate(node =>
         node.scrollWidth <= node.clientWidth && node.getBoundingClientRect().right <= innerWidth));
-      const [left, right] = await Promise.all([cancel.boundingBox(), proceed.boundingBox()]);
+      // Measure both buttons in the same animation frame while the dialog opens.
+      const [left, right] = await cancel.or(proceed).evaluateAll(buttons =>
+        buttons.map(button => button.getBoundingClientRect().toJSON()));
       assert.equal(left.y, right.y);
       assert.ok(left.x + left.width < right.x);
       if (process.env.QA_REPORT_CONFIRM_SCREENSHOT) {

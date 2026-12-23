@@ -7091,6 +7091,7 @@ function cleanEditorHtml(editor) {
     figure.removeAttribute("tabindex");
   });
   clone.querySelectorAll(".cell-file").forEach((card) => {
+    card.classList.remove("file-selected");
     card.removeAttribute("tabindex");
   });
   return sanitizeRichHtml(clone.innerHTML);
@@ -9795,6 +9796,9 @@ function resetPublishedEditGuard() {
   if (acceptedPublishedEdits.has(reportId)) return;
   const links = sharedPublications(reportId);
   if (!links.length) return;
+  // Compare the same rendered values that autosave reads on blur, including
+  // empty manual numbers and the markup added when preparing media and code.
+  collectSectionsFromDom();
   state.before = publishedEditSnapshot();
   const localPoints = new Set(publishedPointIds(draft));
   const lookups = [];
